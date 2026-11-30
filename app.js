@@ -2300,6 +2300,12 @@
   }
 
   // ---------- folha da unidade ----------
+  // Vídeo do decorado da mesma metragem: item de info.material com tipo 'video' e m2 [de, até], em m² (mp4 do próprio site; capa opcional)
+  function decoradoDaUnidade(det, a){
+    const ar = areaU(a), ms = det && det.info && Array.isArray(det.info.material) ? det.info.material : [];
+    if(!(ar > 0)) return null;
+    return ms.find(m => m && m.tipo === 'video' && Array.isArray(m.m2) && m.m2.length === 2 && ar >= +m.m2[0] - 0.005 && ar <= +m.m2[1] + 0.005 && urlSegura(m.u) && /\.mp4(?:[?#]|$)/i.test(m.u)) || null;
+  }
   function unidadeCorpoHtml(p, det, c, a){
     const n = String(a[0]), ex = exDe(a), pc = precosCampos(det).slice(0, 3), ar = areaU(a), tl = tipologiaU(det, a), m = recentesDe(det).get(n), st = stDe(det, a, m);
     const vg = vagaDe(det, a), fin = finalNum(det, a), vi = (det.dados.vistas || []).find(v => +a[5] >= +v.col_ini && +a[5] <= +v.col_fim);
@@ -2315,6 +2321,8 @@
     const luz = [];
     let mid = '';
     if(pl){ const ip = luz.push({src: pl.src, t: pl.t + (pl.sub ? ', ' + pl.sub : '')}) - 1; if(pl.opcao) luz.push(pl.opcao); mid += '<figure class="planta un-planta"><button type="button" class="mos-item" data-acao="luz-un" data-i="' + ip + '" aria-label="' + esc('Ampliar a ' + pl.t) + '">' + imgTag(pl.src, pl.t, '', {w: 900, semSet: true}) + '</button><figcaption>' + esc(pl.exata ? pl.t : pl.t + ' (da tipologia)') + (pl.sub ? '<small>' + esc(pl.sub) + '</small>' : '') + (pl.duvida ? '<small>Há outra planta com essa metragem: confirme com a construtora.</small>' : '') + (pl.opcao ? '<small>Tem opção de planta: amplie para ver.</small>' : '') + '</figcaption></figure>'; }
+    const dv = decoradoDaUnidade(det, a);   // ao lado da planta
+    if(dv){ const capa = urlSegura(dv.capa); mid += '<figure class="planta un-video"><video src="' + esc(dv.u + (capa ? '' : '#t=0.1')) + '"' + (capa ? ' poster="' + esc(capa) + '" preload="none"' : ' preload="metadata"') + ' controls playsinline aria-label="' + esc(dv.t) + '"></video><figcaption>' + esc(dv.t) + (dv.sub ? '<small>' + esc(dv.sub) + '</small>' : '') + '</figcaption></figure>'; }
     const pv = ad ? null : pavimentoDaUnidade(det, a);
     if(pv){ luz.push({src: pv.src, t: 'Planta do andar' + (pv.sub ? ', ' + pv.sub : '')}); mid += '<figure class="planta un-planta"><button type="button" class="mos-item" data-acao="luz-un" data-i="' + (luz.length - 1) + '" aria-label="Ampliar a planta do andar">' + imgTag(pv.src, 'Planta do ' + andarTxt(a[4]), '', {w: 1200, semSet: true}) + '</button><figcaption>Planta do andar' + (pv.sub ? '<small>' + esc(maiusc1(pv.sub)) + '</small>' : '') + '</figcaption></figure>'; }
     if(ad){ luz.push({src: ad.src, t: 'Posição no andar'}); mid += '<figure class="planta un-andar-f"><button type="button" class="un-andar" data-acao="luz-un" data-i="' + (luz.length - 1) + '" aria-label="Ampliar a planta do andar">' + imgTag(ad.src, 'Planta do ' + andarTxt(a[4]), '', {w: 1200, semSet: true}) + ad.rs.map(r => '<i style="left:' + r.x.toFixed(2) + '%;top:' + r.y.toFixed(2) + '%;width:' + r.w.toFixed(2) + '%;height:' + r.h.toFixed(2) + '%"></i>').join('') + '</button><figcaption>Posição no andar<small>Unidade ' + esc(n) + ' em destaque</small></figcaption></figure>'; }

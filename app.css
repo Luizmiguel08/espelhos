@@ -851,6 +851,7 @@ textarea.legenda{min-height:160px}
 .un-fatos dd{margin:2px 0 0;font-size:15px;line-height:20px;font-weight:600;overflow-wrap:anywhere}
 .un-midia{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
 .un-planta .mos-item,.un-vista .mos-item{aspect-ratio:4/3}
+.un-video video{display:block;width:100%;aspect-ratio:1;object-fit:contain;background:#111;border-radius:var(--r2);box-shadow:inset 0 0 0 1px var(--linha)}
 .un-vista .mos-item img{object-fit:cover;padding:0}
 .un-andar{position:relative;display:block;width:100%;padding:0;border:0;border-radius:var(--r2);overflow:hidden;background:var(--placa);box-shadow:inset 0 0 0 1px var(--linha);cursor:zoom-in}
 .un-andar img{display:block;width:100%;height:auto}
@@ -863,6 +864,7 @@ textarea.legenda{min-height:160px}
   dialog.folha.folha-un{max-width:760px}
   .folha-un .un-fatos{grid-template-columns:repeat(4,minmax(0,1fr))}
   .folha-un .un-midia{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .folha-un .un-video video{aspect-ratio:4/3}
   .folha-un .un-midia > :only-child{grid-column:1 / -1;max-width:520px}
 }
 
