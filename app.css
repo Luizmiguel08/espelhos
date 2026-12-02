@@ -1662,3 +1662,34 @@ button.pag-item:hover{border-color:var(--apoio)}
 .promo-proj .nota{margin:6px 0 0}
 .promo-proj .link-mais{margin-top:8px}
 @media (prefers-reduced-motion:reduce){.bf-anel{animation:none}.bf-card,.bf-trilho i,.bf-chip{transition:none}}
+/* Natal Fortal (1º/12 a 6/1, html[data-estacao="natal"]): pinho, ouro da Fortal e vermelho de Natal; chuva de dinheiro no cartão do Início */
+:root{--natal-pinho:#0F3D2E;--natal-pinho-2:#0A2C21;--natal-verm:#B3261E;--natal-creme:#F6EFDF}
+:root[data-estacao="natal"]:not([data-tema="claro"]){--fundo:#0A110D;--sup:#111B15;--sup2:#18241D;--linha:#243229;--barra-vazia:#243229;--s-vend:#18241D;--apoio:#A3AB9F;--contorno:#6E7C71}
+:root[data-estacao="natal"][data-tema="claro"]{--fundo:#F2F4EE;--sup:#FCFDF9;--sup2:#E7ECE2;--linha:#D8DFD1;--barra-vazia:#D8DFD1;--s-vend:#E5E9DF}
+:root[data-estacao="natal"] .selo.promo,:root[data-estacao="natal"] .bf-mini,:root[data-estacao="natal"] .tag-promo{background:var(--natal-verm);border-color:var(--natal-verm);color:#FFF6E0}
+.bf.natal{background:var(--natal-pinho-2);color:var(--natal-creme)}
+.bf.natal .bf-cabeca{position:relative;overflow:hidden;background:var(--natal-pinho);color:var(--natal-creme);box-shadow:inset 0 5px 0 var(--natal-verm)}
+.bf.natal .bf-marca{color:var(--bf-ouro-claro);font-size:clamp(50px,14.6vw,104px);text-shadow:0 2px 0 var(--natal-pinho-2),0 0 18px var(--natal-pinho)}
+.natal-voto{margin:12px 0 0;max-width:30ch;font-size:18px;line-height:25px;font-weight:620;text-shadow:0 1px 2px var(--natal-pinho-2)}
+.natal-rot{margin:18px 0 0;font-size:14px;line-height:20px;font-weight:650;color:var(--natal-creme)}
+.bf.natal .bf-chips{margin-top:10px}
+.bf.natal .bf-chip{border-color:rgba(246,239,223,.55);color:var(--natal-creme)}
+.bf.natal .bf-chip[aria-pressed="true"]{background:var(--bf-ouro);border-color:var(--bf-ouro);color:var(--natal-pinho-2)}
+.bf.natal .bf-chip:focus-visible,.bf.natal .bf-pausa:focus-visible,.bf.natal .bf-seta:focus-visible{outline-color:var(--bf-ouro-claro)}
+.bf.natal .bf-sub,.bf.natal .bf-rel-rot{color:var(--natal-creme)}
+.bf.natal .bf-rel-n b,.bf.natal .bf-pct{background:var(--natal-verm);color:#FFF6E0}
+.bf.natal .bf-cons{background:var(--natal-pinho-2);color:var(--natal-creme)}
+.bf.natal .bf-corpo{background:linear-gradient(180deg,rgba(10,44,33,0) 0,rgba(10,44,33,.84) 40%,rgba(10,44,33,.97) 100%)}
+.bf.natal.so-voto .bf-cabeca{padding-bottom:28px}
+.natal-enfeites{display:flex;justify-content:space-between;align-items:flex-start;height:76px;margin:-20px 0 4px;pointer-events:none}
+.natal-enfeites span{position:relative;flex:none;width:var(--w);padding-top:var(--f);transform-origin:50% 0}
+.natal-enfeites span::before{content:'';position:absolute;left:50%;top:0;width:1.5px;height:calc(var(--f) + 3px);margin-left:-.75px;background:rgba(233,203,120,.8)}
+.natal-enfeites svg{display:block;width:100%;height:auto;filter:drop-shadow(0 3px 3px rgba(5,20,15,.5))}
+.natal-enfeites span:nth-child(n+9){display:none}
+.natal-enfeites.cai span{animation:natal-cai .5s cubic-bezier(.22,1,.36,1) calc(var(--i) * 70ms) both,natal-balanca 1.4s ease-out calc(var(--i) * 70ms + .5s) forwards}
+@keyframes natal-cai{from{transform:translateY(-110%);opacity:0}to{transform:none;opacity:1}}
+@keyframes natal-balanca{0%{transform:rotate(0)}25%{transform:rotate(5deg)}55%{transform:rotate(-3deg)}80%{transform:rotate(1.5deg)}100%{transform:rotate(0)}}
+@media (prefers-reduced-motion:reduce){.natal-enfeites.cai span{animation:none}}
+.un-promo{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:10px 0 0;font-size:14px;line-height:20px;color:var(--apoio2)}
+.un-promo .tag-promo{margin:0}
+@media (min-width:1024px){.bf.natal .bf-marca{font-size:clamp(64px,6vw,104px)}.natal-voto{font-size:20px;line-height:28px}.natal-enfeites{height:92px;margin-top:-30px}.natal-enfeites span:nth-child(n+9){display:block}}

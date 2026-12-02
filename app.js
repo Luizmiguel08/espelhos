@@ -500,7 +500,7 @@
     const selos = [];
     if(p.vh) selos.push('<span class="selo ouro">' + esc(plural(p.vh, 'venda', 'vendas')) + ' hoje</span>');
     else if(p.v7) selos.push('<span class="selo ouro">' + esc(plural(p.v7, 'venda', 'vendas')) + ' na semana</span>');
-    if(S.promoP.has(p.id)) selos.unshift('<span class="selo promo">Black Fortal</span>');
+    if(S.promoP.has(p.id)) selos.unshift('<span class="selo promo">' + MARCA_PROMO + '</span>');
     if(p.fase && !o.semFase) selos.push('<span class="selo">' + esc(FASE_CURTA[p.fase] || p.fase) + '</span>');
     const info = [tiposTxt(p.tipos, p.amin, p.amax), maiusc1(entregaTxt(p))].filter(Boolean).join('. ');
     return '<a class="card' + (o.cls ? ' ' + o.cls : '') + '" href="#/p/' + esc(p.id) + '">' +
@@ -539,6 +539,23 @@
   // ================= promoção do mês =================
   // corretor_promocoes: um card por projeto, as unidades em promoção e as campanhas; fica guardado para abrir sem internet
   const K_PROMO = 'corretor-promo-v1';
+  // Natal Fortal: de 1º/12 a 6/1 o app fica com o tema de Natal (cores, cartão no topo do Início e marca das promoções)
+  const NATAL = (() => { const d = new Date(), m = d.getMonth(); return m === 11 || (m === 0 && d.getDate() <= 6); })();
+  if(NATAL) document.documentElement.setAttribute('data-estacao', 'natal');
+  const MARCA_PROMO = NATAL ? 'Natal Fortal' : 'Oferta Fortal';
+  const NATAL_ICO = {   // dinheiro desenhado aqui (moeda, nota, saco e a palavra PIX), sem logotipo de ninguém
+    moeda: '<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="15" fill="#C8A24A"/><circle cx="16" cy="16" r="11.5" fill="none" stroke="#8A6A1F" stroke-width="1.6"/><text x="16" y="20.4" text-anchor="middle" font-size="11" font-weight="800" fill="#46340A" font-family="Mona Sans,system-ui,sans-serif">R$</text></svg>',
+    nota: '<svg viewBox="0 0 48 26"><rect x="1" y="1" width="46" height="24" rx="3" fill="#3E8E5C"/><rect x="4.5" y="4.5" width="39" height="17" rx="2" fill="none" stroke="#A9D8B4" stroke-width="1.2"/><circle cx="24" cy="13" r="6.5" fill="#2A6943"/><text x="24" y="16.1" text-anchor="middle" font-size="8" font-weight="800" fill="#E6F4E8" font-family="Mona Sans,system-ui,sans-serif">R$</text></svg>',
+    saco: '<svg viewBox="0 0 32 36"><path d="M11 3h10l-2.5 5h-5z" fill="#B48A33"/><path d="M12.5 8h7c6 4 10.5 10 10.5 16 0 6.5-5.5 10-14 10S2 30.5 2 24c0-6 4.5-12 10.5-16z" fill="#D9B65E"/><text x="16" y="27" text-anchor="middle" font-size="10" font-weight="800" fill="#57410E" font-family="Mona Sans,system-ui,sans-serif">R$</text></svg>',
+    pix: '<svg viewBox="0 0 40 20"><rect x="1" y="1" width="38" height="18" rx="9" fill="#F6EFDF"/><text x="20" y="14.2" text-anchor="middle" font-size="10.5" font-weight="800" fill="#0F3D2E" font-family="Mona Sans,system-ui,sans-serif">PIX</text></svg>',
+    estrela: '<svg viewBox="0 0 24 24"><path d="M12 1.5l2.9 6.6 7.1.6-5.4 4.7 1.6 7-6.2-3.7-6.2 3.7 1.6-7L2 8.7l7.1-.6z" fill="#E9CB78"/></svg>'
+  };
+  const NATAL_ENFEITES = [   // [ícone, largura px, fio px]: enfeites de dinheiro pendurados na fita do cartão (no celular aparecem os 8 primeiros)
+    ['estrela', 26, 6], ['moeda', 30, 30], ['nota', 50, 12], ['saco', 32, 38], ['moeda', 24, 16], ['pix', 44, 30], ['nota', 46, 8], ['moeda', 28, 34],
+    ['estrela', 22, 20], ['saco', 30, 10], ['moeda', 26, 28], ['nota', 48, 18], ['pix', 40, 6], ['moeda', 30, 32]
+  ];
+  const natalEnfeites = cai => '<div class="natal-enfeites' + (cai ? ' cai' : '') + '" aria-hidden="true">' + NATAL_ENFEITES.map(([ic, w, f], i) =>
+    '<span style="--w:' + w + 'px;--f:' + f + 'px;--i:' + i + '">' + NATAL_ICO[ic] + '</span>').join('') + '</div>';
   S.promo = null; S.promoP = new Map(); S.promoUn = new Map(); S.promoVer = 0; S.promoEm = 0;
   const promoCamp = c => (S.promo && S.promo.campanhas && S.promo.campanhas[c]) || {};
   function aplicarPromo(r){
@@ -579,8 +596,9 @@
       if(!it) continue;
       if(!ex){ ex = {}; a[7] = ex; }
       const [de, por, ov, ob, c] = it;
-      ex._promo = {c: c || '', ob: ob || '', ov: ov > 0 ? ov : null};
-      if(por > 0 && de > 0 && por < de){
+      const avista = !(ov > 0) && /^à vista/i.test(ob || '');   // preço só à vista: o parcelado da tabela continua, e o à vista aparece no aviso da promoção
+      ex._promo = {c: c || '', ob: ob || '', ov: ov > 0 ? ov : (avista && por > 0 ? por : null)};
+      if(!avista && por > 0 && de > 0 && por < de){
         for(const k of ['pp', 'pv', 'pt']) ex['_' + k + '0'] = ex[k] == null ? null : ex[k];
         ex.pt = de; ex.pp = por;
         const pv = Number(ex.pv);   // o à vista da tabela continua valendo, mas nunca acima do preço da promoção (Luiz, 05/11)
@@ -600,7 +618,7 @@
     }
     for(const pid of S.promoP.keys()){ const p = S.byId.get(pid); if(p && !String(p.flags || '').includes('o')) p.flags = String(p.flags || '') + 'o'; }
   }
-  const tagPromo = a => '<span class="tag-promo">' + (exDe(a)._promo ? 'Black Fortal' : 'Promoção') + '</span>';
+  const tagPromo = a => '<span class="tag-promo">' + (exDe(a)._promo ? MARCA_PROMO : 'Promoção') + '</span>';
   const emPromo = a => { const ex = exDe(a); return !!(ex._promo || ex.pr == 1 || ex.pr === true || /promo/i.test(String(a[3] || ''))); };
   const dePromo = (a, v) => { const t = +exDe(a).pt; return t > 0 && v && t > v ? t : null; };
   const pctPromo = it => it.de > it.por ? Math.round((1 - it.por / it.de) * 100) : 0;
@@ -613,7 +631,7 @@
     for(const l of g.values()) l.sort((a, b) => (pctPromo(b) - pctPromo(a)) || (a.por - b.por));
     return [...g.entries()].sort((a, b) => ((promoCamp(a[0]).ordem || 99) - (promoCamp(b[0]).ordem || 99)));
   }
-  // ================= Black Fortal: vitrine no topo do Início =================
+  // ================= vitrine de ofertas no topo do Início (no Natal, cartão Feliz Natal Fortal) =================
   // A vitrine passa sozinha a cada 5 s (o anel em volta do botão de pausa mostra o tempo) e segura quando a pessoa
   // toca, rola, passa o mouse ou foca um card. O relógio conta até o fim da campanha. Com movimento reduzido, não passa sozinha.
   S.bfFiltro = ''; S.bfPausa = false;
@@ -634,8 +652,12 @@
   }
   setInterval(() => { if(document.hidden) return; const el = document.querySelector('.bf-rel-n'); if(el) el.innerHTML = bfRelTxt(+el.dataset.fim); }, 1000);
   function promoHtml(){
-    if(!S.promo || !S.promoP.size) return '';
-    const gs = promoGrupos(); if(!gs.length) return '';
+    const gs = S.promo && S.promoP.size ? promoGrupos() : [];
+    const chove = NATAL && !S.natalChoveu; if(NATAL) S.natalChoveu = true;   // os enfeites de dinheiro descem uma vez por abertura do app
+    const marca = NATAL ? 'Feliz Natal Fortal' : 'Ofertas Fortal';
+    const voto = NATAL ? '<p class="natal-voto">Neste Natal, a gente deseja muito PIX e dinheiro para todos.</p>' : '';
+    if(!gs.length) return NATAL ? '<section class="bf natal so-voto" aria-labelledby="bf-t"><div class="bf-cabeca">' + natalEnfeites(chove) +
+      '<div class="bf-topo"><h2 class="bf-marca" id="bf-t">' + marca + '</h2></div>' + voto + '</div></section>' : '';
     const tot = gs.reduce((s, x) => s + x[1].length, 0);
     const f = gs.some(g => g[0] === S.bfFiltro) ? S.bfFiltro : '';
     const atual = f ? gs.find(g => g[0] === f)[1] : gs.flatMap(g => g[1]);
@@ -643,8 +665,9 @@
     const chip = (k, rot, n, on) => '<button type="button" class="bf-chip" data-acao="bf-filtro" data-c="' + esc(k) + '" aria-pressed="' + on + '">' + esc(rot) + '<span class="num">' + n + '</span></button>';
     const rel = fim > Date.now() ? '<p class="bf-relogio"><span class="sr">' + esc('Acaba em ' + new Date(fim).toLocaleDateString('pt-BR', {day: 'numeric', month: 'long'}) + ', às 23h59.') + '</span>' +
       '<span class="bf-rel-rot" aria-hidden="true">Acaba em</span><span class="bf-rel-n num" aria-hidden="true" data-fim="' + fim + '">' + bfRelTxt(fim) + '</span></p>' : (cp.selo ? '<p class="bf-relogio"><span class="bf-rel-rot">' + esc(cp.selo) + '</span></p>' : '');
-    return '<section class="bf' + (S.bfPausa || !mov ? ' parado' : '') + '" aria-labelledby="bf-t">' +
-      '<div class="bf-cabeca"><div class="bf-topo"><h2 class="bf-marca" id="bf-t">Black Fortal</h2>' + rel + '</div>' +
+    return '<section class="bf' + (NATAL ? ' natal' : '') + (S.bfPausa || !mov ? ' parado' : '') + '" aria-labelledby="bf-t">' +
+      '<div class="bf-cabeca">' + (NATAL ? natalEnfeites(chove) : '') + '<div class="bf-topo"><h2 class="bf-marca" id="bf-t">' + marca + '</h2>' + rel + '</div>' + voto +
+      (NATAL ? '<p class="natal-rot">Promoções de Natal das construtoras</p>' : '') +
       '<div class="bf-chips" role="group" aria-label="Ofertas por construtora">' + chip('', 'Todas', tot, !f) + gs.map(([k, l]) => chip(k, k, l.length, f === k)).join('') + '</div>' +
       (f && cp.sub ? '<p class="bf-sub">' + esc(cp.sub) + '</p>' : '') + '</div>' +
       '<div class="bf-palco"><div class="bf-faixa" id="bf-faixa">' + atual.map((it, i) => bfCard(it, promoCamp(it.c), i)).join('') + '</div>' +
@@ -700,7 +723,8 @@
     const p = S.byId.get(it.p), id = esc(p.id), pct = pctPromo(it), nome = semRevenda(p.nome);
     const tl = it.tl ? it.tl.charAt(0).toLowerCase() + it.tl.slice(1) : '';
     const un = [p.bairro || '', tl ? tl + (it.a ? ' de ' + fmtM2(it.a) : '') : (it.a ? fmtM2(it.a) : ''), it.un ? 'unidade ' + it.un : ''].filter(Boolean).join(', ');
-    const extra = [it.ov > 0 ? nbsp(BRL(it.ov)) + ' ' + (it.ob || '') : it.ent > 0 && it.ent < it.por ? 'Entrada de ' + nbsp(BRL(it.ent)) : '',
+    const avista = !(it.ov > 0) && /^à vista/i.test(it.ob || '');   // preço só à vista (campanha para investidor)
+    const extra = [it.ov > 0 ? nbsp(BRL(it.ov)) + ' ' + (it.ob || '') : avista ? 'Preço ' + it.ob : it.ent > 0 && it.ent < it.por ? 'Entrada de ' + nbsp(BRL(it.ent)) : '',
       it.n > 1 ? plural(it.n, 'unidade', 'unidades') + ' ' + (cp.nrot || 'na oferta') + (it.ate > pct ? ', até ' + it.ate + '% de desconto' : '') : ''].filter(Boolean).map(x => x + '.').join(' ');
     const quem = /revenda/i.test(it.c || '') ? 'Revenda ' + quemDe(p) : quemDe(p), cai = it.de > it.por;
     return '<article class="bf-card' + (i === 0 ? ' ativo' : '') + '" aria-labelledby="bf-' + id + '">' +
@@ -714,14 +738,23 @@
       '<div class="bf-btns"><a class="bf-btn bf-btn-pri" href="#/p/' + id + '">Ver projeto</a>' +
       '<button type="button" class="bf-btn" data-acao="enviar" data-id="' + id + '" aria-label="' + esc('Mandar o ' + nome + ' pro cliente') + '">' + ICO.enviar + 'Mandar</button></div></div></article>';
   }
-  function promoProjHtml(p, det){   // bloco na página do projeto: só para promoção com preço "de/por"
-    const us = ((det && det.dados && det.dados.unidades) || []).filter(a => a[6] === 'disponivel' && exDe(a)._promo && dePromo(a, precoU(a, 'pp')));
-    if(!us.length) return '';
+  function promoProjHtml(p, det){   // bloco na página do projeto: promoção com preço "de/por" ou só à vista
+    const livres = ((det && det.dados && det.dados.unidades) || []).filter(a => a[6] === 'disponivel' && exDe(a)._promo);
+    const us = livres.filter(a => dePromo(a, precoU(a, 'pp')));
+    if(!us.length){
+      const av = livres.filter(a => exDe(a)._promo.ov > 0 && /^à vista/i.test(exDe(a)._promo.ob || '')).sort((x, y) => exDe(x)._promo.ov - exDe(y)._promo.ov);
+      if(!av.length) return '';
+      const a = av[0], ex = exDe(a), cp = promoCamp(ex._promo.c), tam = [tipologiaU(det, a), areaU(a) ? fmtM2(areaU(a)) : ''].filter(Boolean).join(' de ');
+      return '<div class="promo-proj"><p class="promo-proj-t"><span class="bf-mini">' + MARCA_PROMO + '</span><span>' + esc(ex._promo.c + (cp.ate ? ', até ' + cp.ate : '')) + '</span></p>' +
+        '<p class="promo-proj-v">' + esc(plural(av.length, 'unidade livre', 'unidades livres') + ' com preço ' + ex._promo.ob + '. A mais barata é a ' + a[0] + (tam ? ' (' + tam.toLowerCase() + ')' : '') + ':') +
+        ' <b class="num">' + esc(nbsp(BRL(ex._promo.ov))) + '</b> à vista.</p>' +
+        '<a class="link-mais" href="#/tabelas/' + esc(p.id) + '">Ver as unidades na tabela ' + ICO.seta + '</a></div>';
+    }
     us.sort((x, y) => precoU(x, 'pp') - precoU(y, 'pp'));
     const a = us[0], ex = exDe(a), v = precoU(a, 'pp'), de = dePromo(a, v), cp = promoCamp(ex._promo.c);
     const tam = [tipologiaU(det, a), areaU(a) ? fmtM2(areaU(a)) : ''].filter(Boolean).join(' de ');
-    return '<div class="promo-proj"><p class="promo-proj-t"><span class="bf-mini">Black Fortal</span><span>' + esc(ex._promo.c + (cp.ate ? ', até ' + cp.ate : '')) + '</span></p>' +
-      '<p class="promo-proj-v">' + esc(plural(us.length, 'unidade livre', 'unidades livres') + ' com preço Black Fortal. A mais barata é a ' + a[0] + (tam ? ' (' + tam.toLowerCase() + ')' : '') + ':') +
+    return '<div class="promo-proj"><p class="promo-proj-t"><span class="bf-mini">' + MARCA_PROMO + '</span><span>' + esc(ex._promo.c + (cp.ate ? ', até ' + cp.ate : '')) + '</span></p>' +
+      '<p class="promo-proj-v">' + esc(plural(us.length, 'unidade livre', 'unidades livres') + ' com ' + (NATAL ? 'preço de Natal' : 'preço de oferta') + '. A mais barata é a ' + a[0] + (tam ? ' (' + tam.toLowerCase() + ')' : '') + ':') +
       ' de <s>' + esc(nbsp(BRL(de))) + '</s> por <b class="num">' + esc(nbsp(BRL(v))) + '</b>.</p>' +
       (ex._promo.ov ? '<p class="nota">' + esc(BRL(ex._promo.ov) + ' ' + (ex._promo.ob || '') + '.') + '</p>' : '') +
       '<a class="link-mais" href="#/tabelas/' + esc(p.id) + '">Ver as unidades na tabela ' + ICO.seta + '</a></div>';
@@ -730,7 +763,7 @@
     const us = ((det && det.dados && det.dados.unidades) || []).filter(a => a[6] === 'disponivel' && emPromo(a));
     if(!us.length) return '';
     const c = (us.map(a => exDe(a)._promo).find(Boolean) || {}).c, cp = promoCamp(c);
-    return '<p class="promo-tab-nota"><span class="tag-promo">' + (c ? 'Black Fortal' : 'Promoção') + '</span><span>' + esc(plural(us.length, 'unidade livre', 'unidades livres') + (c ? ' no Black Fortal (' + c + (cp.ate ? ', até ' + cp.ate : '') + ')' : ' em promoção') + ', marcadas em dourado.') + '</span></p>';
+    return '<p class="promo-tab-nota"><span class="tag-promo">' + (c ? MARCA_PROMO : 'Promoção') + '</span><span>' + esc(plural(us.length, 'unidade livre', 'unidades livres') + (c ? ' no ' + MARCA_PROMO + ' (' + c + (cp.ate ? ', até ' + cp.ate : '') + ')' : ' em promoção') + ', marcadas em dourado.') + '</span></p>';
   }
   function telaInicio(){
     const pf = perfil(), st = stats(), nome = primeiroNome(pf.nome);
@@ -2314,6 +2347,8 @@
     const precos = pc.map(x => ({l: x.label, v: precoU(a, x.k)})).filter(x => x.v);
     if(precos.length) h += '<div class="un-precos">' + precos.map(x => '<div><span>' + esc(x.l) + '</span><b class="num">' + esc(BRL(x.v)) + '</b></div>').join('') + (base && ar ? '<div><span>Por m²</span><b class="num">' + esc(BRL(base / ar)) + '</b></div>' : '') + '</div>';
     else if(a[6] === 'disponivel') h += '<p class="aviso fino">' + esc(det.dados.sem_tabela || 'Unidade sem preço na tabela. Confirme o valor com a construtora.') + '</p>';
+    const pr = ex._promo;   // promoção da construtora: o valor extra (SICAQ, à vista para investidor) aparece aqui
+    if(pr && pr.ov > 0 && a[6] === 'disponivel') h += '<p class="un-promo"><span class="tag-promo">' + esc(MARCA_PROMO) + '</span><span>' + esc(nbsp(BRL(pr.ov)) + ' ' + (pr.ob || '') + '.') + '</span></p>';
     const fatos = [['Andar', andarTxt(a[4])], ['Tipologia', tl], ['Área', ar ? fmtM2(ar) : ''], ['Planta', a[1] ? String(a[1]).replace(/^TIPO /i, 'Tipo ') : ''], ['Enquadramento', a[3] ? catNomeDe(det, a[3]) : ''],
       ['Vaga', vg != null ? vagaRot(vg) : ''], ['Final', fin != null ? String(fin).padStart(2, '0') : ''], ['Vista', vi ? vi.label : ''], ['Mobiliado', ex.mob || mobProj(det) ? 'Sim' : ''], ['PCD', ex.pcd ? 'Adaptável' : '']].filter(x => x[1]);
     h += '<dl class="un-fatos">' + fatos.map(x => '<div><dt>' + esc(x[0]) + '</dt><dd>' + esc(x[1]) + '</dd></div>').join('') + '</dl>';
