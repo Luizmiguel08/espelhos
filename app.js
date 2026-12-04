@@ -1083,6 +1083,17 @@
   // computador: painel de filtros em cima, tudo escolhido em lista (sem digitar bairro, região ou empreendimento); o resto fica em "Mais filtros"
   const PRECOS_F = [150, 200, 250, 300, 350, 400, 450, 500, 600, 700, 800, 1000, 1200, 1500, 2000, 3000].map(x => x * 1000);
   const AREAS_F = [20, 25, 30, 35, 40, 50, 60, 70, 80, 100, 120, 150, 200];
+  // Tipo (pedido do Luiz em 04/12, pelo print de outro espelho): uma escolha só, que troca a tipologia (Studio, Loja),
+  // o enquadramento (NR, HIS, HMP, R2V) e os extras (Garden, Cobertura) e deixa o resto dos filtros como está
+  const TIPO_F = [['tipos', 'S', 'Studio'], ['cats', 'N', 'NR (não residencial)'], ['cats', 'H', 'HIS'], ['cats', 'P', 'HMP'], ['cats', 'R', 'R2V'], ['extras', 'gd', 'Garden'], ['extras', 'cob', 'Cobertura / Duplex'], ['tipos', 'L', 'Loja / Sala']];
+  const tipoAplica = (f, v) => {
+    const n = Object.assign({}, f, {tipos: f.tipos.filter(x => x !== 'S' && x !== 'L'), cats: [], extras: f.extras.filter(x => x !== 'gd' && x !== 'cob')});
+    const t = TIPO_F.find(x => x[0] + ':' + x[1] === v);
+    if(t) n[t[0]] = n[t[0]].concat(t[1]);
+    return n;
+  };
+  const tipoLigados = f => TIPO_F.filter(([g, v]) => f[g].includes(v)).map(([g, v, t]) => [g + ':' + v, t])
+    .concat(f.cats.filter(c => !TIPO_F.some(x => x[0] === 'cats' && x[1] === c)).map(c => ['*', CAT_TXT[c] || c]));
   const ordemOpts = f => ORDEM_TXT.map(o => '<option value="' + o[0] + '"' + (f.ordem === o[0] ? ' selected' : '') + (o[0] === 'perto' && !f.perto ? ' disabled' : '') + '>' + o[1] + '</option>').join('');
   const selF = (ff, opcoes, val, rot) => '<select class="sel" data-ff="' + ff + '" aria-label="' + esc(rot) + '">' + opcoes.map(([v, t, dis]) =>
     '<option value="' + esc(v) + '"' + (String(v) === String(val) ? ' selected' : '') + (dis ? ' disabled' : '') + '>' + esc(t) + '</option>').join('') + '</select>';
@@ -1098,7 +1109,10 @@
     const precos = (rot0, v) => [['0', rot0]].concat(PRECOS_F.map(x => [String(x), milTxt(x)]));
     const areas = rot0 => [['0', rot0]].concat(AREAS_F.map(x => [String(x), x + ' m²']));
     const L = filtrosAtivos(f).filter(x => x[0] !== 'q');
-    const outros = L.filter(x => !/^(preco$|modo$|tipos:|area$|ent$|fases:|zonas:|bairros:|cons:)/.test(x[0])).length;
+    const outros = L.filter(x => !/^(preco$|modo$|tipos:|area$|ent$|fases:|zonas:|bairros:|cons:|cats:|extras:(gd|cob)$)/.test(x[0])).length;
+    const tl = tipoLigados(f), tn = {};
+    TIPO_F.forEach(([g, v]) => { tn[g + ':' + v] = resultado(tipoAplica(f, g + ':' + v), null, null).length; });
+    const tipoOpts = [['', 'Todos']].concat(tl.length > 1 ? [['*', 'Vários (' + tl.length + ')', true]] : tl.length && tl[0][0] === '*' ? [['*', tl[0][1], true]] : [], TIPO_F.map(([g, v, t]) => [g + ':' + v, t + n(tn, g + ':' + v)]));
     return '<div class="ffiltros" role="group" aria-label="Filtros">' +
       campoF('Região', selF('zona', [['', 'Todas']].concat(varios(f.zonas), zonas.map(z => [z, ZONA[z] + n(fc.zonas, z)])), um(f.zonas), 'Região')) +
       campoF('Bairro', selF('bairro', [['', 'Todos']].concat(varios(f.bairros), bairros.map(b => [b, b + n(fc.bairros, b)])), um(f.bairros), 'Bairro')) +
@@ -1107,11 +1121,12 @@
       campoF('Entrega', selF('ent', [['', 'Tanto faz'], ['pronto', 'Pronto para morar' + n(fc.ent, 'pronto')]].concat(['2026', '2027', '2028', '2029', '2030'].map(a => [a, 'Até ' + a + n(fc.ent, a)])), f.ent, 'Entrega')) +
       campoF('Preço', '<div class="ff-3">' + selF('modo', [['pp', 'Parcelado'], ['pv', 'À vista']], f.modo, 'Tipo de preço') + selF('pmin', precos('De'), f.pmin, 'Preço a partir de') + selF('pmax', precos('Até'), f.pmax, 'Preço até') + '</div>', 'ff-larga') +
       campoF('Metragem', '<div class="ff-2">' + selF('amin', areas('De'), f.amin, 'Metragem a partir de') + selF('amax', areas('Até'), f.amax, 'Metragem até') + '</div>') +
+      campoF('Tipo', selF('tipo', tipoOpts, tl.length > 1 ? '*' : tl.length ? tl[0][0] : '', 'Tipo')) +
       campoF('Ordenar por', '<select id="ordem" data-input="ordem" class="sel" aria-label="Ordenar por">' + ordemOpts(f) + '</select>') +
       campoF('Empreendimento', selF('proj', [['', 'Ir para um empreendimento']].concat(projs.map(p => [p.id, p.nome])), '', 'Ir para um empreendimento')) +
-      campoF('Tipologia', '<div class="pilulas">' + TIPOS.map(([k, t]) => chipF('tipos', k, t, f.tipos.includes(k), (fc.tipos || {})[k])).join('') + '</div>', 'ff-tipos') +
-      '<div class="ff ff-acoes"><button type="button" class="btn btn-peq btn-fino" data-acao="filtro-sec" data-v="">' + ICO.filtro + 'Mais filtros' + (outros ? ' (' + outros + ')' : '') + '</button>' +
-      (L.length ? '<button type="button" class="btn btn-peq btn-fino" data-acao="limpar-tudo">' + ICO.x + 'Limpar ' + L.length + '</button>' : '') + '</div></div>';
+      campoF('Tipologia', '<div class="ff-linha"><div class="pilulas">' + TIPOS.map(([k, t]) => chipF('tipos', k, t, f.tipos.includes(k), (fc.tipos || {})[k])).join('') + '</div>' +
+        '<div class="ff-acoes"><button type="button" class="btn btn-peq btn-fino" data-acao="filtro-sec" data-v="">' + ICO.filtro + 'Mais filtros' + (outros ? ' (' + outros + ')' : '') + '</button>' +
+        (L.length ? '<button type="button" class="btn btn-peq btn-fino" data-acao="limpar-tudo">' + ICO.x + 'Limpar ' + L.length + '</button>' : '') + '</div></div>', 'ff-tipos') + '</div>';
   }
   function pintarFiltrosTopo(){   // repinta guardando o foco no mesmo campo
     const fb = $('#imv-fbar'); if(!fb) return;
@@ -1136,6 +1151,7 @@
       case 'pmax': f.pmax = +v || 0; if(f.pmin && f.pmax && f.pmin > f.pmax) f.pmin = 0; break;
       case 'amin': f.amin = +v || 0; if(f.amax && f.amin > f.amax) f.amax = 0; break;
       case 'amax': f.amax = +v || 0; if(f.amin && f.amax && f.amin > f.amax) f.amin = 0; break;
+      case 'tipo': Object.assign(f, tipoAplica(f, v)); break;
       default: return;
     }
     mudouFiltro();

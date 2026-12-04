@@ -1714,7 +1714,8 @@ button.pag-item:hover{border-color:var(--apoio)}
 .ff-2{grid-template-columns:repeat(2,minmax(0,1fr))}
 .ff-3{grid-template-columns:minmax(0,1.05fr) minmax(0,1fr) minmax(0,1fr)}
 .ff-larga{grid-column:span 2}
-.ff-tipos{grid-column:span 3}
-.ff-acoes{grid-column:span 2;flex-direction:row;align-items:flex-end;justify-content:flex-end;gap:8px}
+.ff-tipos{grid-column:span 4}
+.ff-linha{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px}
+.ff-acoes{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-left:auto}
 .ff-acoes .btn svg{width:18px;height:18px}
 @media (min-width:1024px){.imv-grade.topo-f .seg-pag{display:none}}
