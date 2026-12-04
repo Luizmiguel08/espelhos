@@ -1062,6 +1062,9 @@
   }
 
   // ================= IMÓVEIS =================
+  // Imóveis tem duas abas: os espelhos ao vivo e o resto do mercado (Órulo), que antes ficava num item próprio do menu
+  const fonteHtml = atual => S.mercadoPronto ? '<nav class="fonte-seg" aria-label="Onde buscar"><a href="#/imoveis"' + (atual === 'espelhos' ? ' aria-current="page"' : '') + '>Nos espelhos</a>' +
+    '<a href="#/mercado"' + (atual === 'mercado' ? ' aria-current="page"' : '') + '>No mercado</a></nav>' : '';
   function telaImoveis(){
     const f = S.f;
     pos.push(() => {
@@ -1071,7 +1074,7 @@
       if(S.abrirFiltros){ S.abrirFiltros = false; if(!largo()) abrirFiltros(); else { const p = $('#painel-f'); if(p) p.scrollIntoView({block: 'start'}); } }
     });
     const n = nFiltros(f);
-    return '<header class="pg-cab"><div><h1 class="t-1">Imóveis</h1><p class="sub" id="imv-sub">' + esc(plural(S.P.length, 'projeto', 'projetos') + ' nos espelhos, ao vivo') + '</p></div>' +
+    return '<header class="pg-cab"><div><h1 class="t-1">Imóveis</h1><p class="sub" id="imv-sub">' + esc(plural(S.P.length, 'projeto', 'projetos') + ' nos espelhos, ao vivo') + '</p><div id="imv-fonte">' + fonteHtml('espelhos') + '</div></div>' +
       '<div class="cab-acoes"><a class="btn btn-peq btn-fino" href="#/comparar">' + ICO.comparar + 'Comparar</a><div class="seg seg-ver" role="group" aria-label="Ver por">' + [['projetos', 'Projetos', ICO.grade], ['unidades', 'Unidades', ICO.lista]].map(x => '<button type="button" data-acao="f-ver" data-v="' + x[0] + '" aria-pressed="' + (f.ver === x[0]) + '">' + x[2] + x[1] + '</button>').join('') + '</div></div></header>' +
       '<div class="busca-linha"><label class="busca"><span class="sr">Buscar projeto, bairro, rua ou metrô</span>' + ICO.lupa +
       '<input id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="Projeto, bairro, rua ou metrô" value="' + esc(f.q) + '" data-input="q">' +
@@ -1116,9 +1119,9 @@
         (bolsoLigado(f) ? bolsoVazio(f) : '') + '<button type="button" class="btn" data-acao="limpar-tudo">Limpar os filtros</button></div>';
     }else if(f.ver === 'unidades') box.innerHTML = unidadesHtml(res) + barraSelHtml();
     else{
-      const mostra = res.slice(0, f.mostra);
+      const mostra = res;   // todos os projetos de uma vez (as fotos carregam conforme a rolagem)
       box.innerHTML = '<div class="grade-cards">' + mostra.map(r => cardProj(r.p, {min: r.us ? r.min : null, n: r.us ? r.n : null, dist: r.dist, bolso: bolsoCard(r)})).join('') + '</div>' +
-        (res.length > f.mostra ? '<button type="button" class="btn btn-largo" data-acao="mais-res">Mostrar mais ' + Math.min(12, res.length - f.mostra) + ' de ' + (res.length - f.mostra) + '</button>' : '') + barraSelHtml();
+        barraSelHtml();
     }
     atualizarPainel();
   }
@@ -3755,12 +3758,17 @@
     {aba: 'avisos', href: '#/avisos', rotulo: 'Avisos', desc: 'Buscas salvas e notificações no celular', ico: IX.sino, lateral: true},
     {aba: 'enviadas', href: '#/enviadas', rotulo: 'Enviadas', desc: 'Links que você mandou e quem abriu', ico: IX.enviadas, lateral: true},
     {aba: 'docs', href: '#/docs', rotulo: 'Documentos', desc: 'Book, memorial, convenção e contratos', ico: IX.docs, lateral: true},
-    {aba: 'mercado', href: '#/mercado', rotulo: 'Mercado', desc: 'O resto do mercado pela Órulo', ico: IX.mercado, lateral: true, quando: () => !!S.mercadoPronto},
     {aba: 'resumo', href: '#/resumo', rotulo: 'Resumo do dia', desc: 'O que mexeu nos espelhos ontem e hoje', ico: IX.resumo, lateral: true},
     {aba: 'escritorio', href: '#/escritorio', rotulo: 'Escritório', desc: 'Os agentes trabalhando ao vivo', ico: IX.escritorio, lateral: true, quando: () => !!S.admin},
     {aba: 'perfil', href: '#/perfil', rotulo: 'Perfil e ajustes', desc: 'Assinatura, tema, instalar e código do time', ico: IX.perfil}
   );
   const maisVisiveis = () => MAIS_X.filter(i => !i.quando || i.quando());
+  // listas longas (unidades no filtro e tabela do projeto) carregam sozinhas ao chegar perto do fim; o botão fica para teclado e leitor de tela
+  if('IntersectionObserver' in window){
+    const autoMais = new IntersectionObserver(es => es.forEach(e => { if(e.isIntersecting && e.target.isConnected){ autoMais.unobserve(e.target); e.target.click(); } }), {rootMargin: '0px 0px 900px 0px'});
+    const SEL_AUTO = 'button[data-acao="mais-unid"],button[data-acao="tab-mais"]';
+    new MutationObserver(ms => { for(const m of ms) for(const n of m.addedNodes){ if(n.nodeType !== 1) continue; if(n.matches(SEL_AUTO)) autoMais.observe(n); n.querySelectorAll(SEL_AUTO).forEach(b => autoMais.observe(b)); } }).observe(document.body, {childList: true, subtree: true});
+  }
   function telaMais(){
     return '<header class="pg-cab"><div><h1 class="t-1">Mais</h1><p class="sub">Tudo o que o app tem além das abas de baixo.</p></div></header>' +
       '<ul class="mais-lista">' + maisVisiveis().map(i => '<li><a href="' + i.href + '" data-aba-link="' + i.aba + '"><span class="mais-ico">' + i.ico + '</span>' +
@@ -3776,7 +3784,7 @@
     if(box.dataset.v !== html){ box.innerHTML = html; box.dataset.v = html; }
     $$('[data-aba]', box).forEach(a => { if(a.dataset.aba === abaAtual) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     const mais = $('#nav [data-aba="mais"]');
-    if(mais){ const naMais = ['mais', 'comparar', 'posts', 'avisos', 'enviadas', 'docs', 'mercado', 'resumo', 'escritorio', 'perfil'].includes(abaAtual); if(naMais) mais.setAttribute('aria-current', 'page'); else mais.removeAttribute('aria-current'); }
+    if(mais){ const naMais = ['mais', 'comparar', 'posts', 'avisos', 'enviadas', 'docs', 'resumo', 'escritorio', 'perfil'].includes(abaAtual); if(naMais) mais.setAttribute('aria-current', 'page'); else mais.removeAttribute('aria-current'); }
   }
   const _atualizarLateral = atualizarLateral;
   atualizarLateral = function(){ _atualizarLateral(); atualizarNavX(); };
@@ -5465,6 +5473,7 @@
       const pronto = !!s.pronto;
       if(pronto === !!S.mercadoPronto) return;
       S.mercadoPronto = pronto; atualizarLateral();
+      const fz = document.getElementById('imv-fonte'); if(fz) fz.innerHTML = fonteHtml(/^#\/mercado/.test(location.hash) ? 'mercado' : 'espelhos');
       if(location.hash === '#/mais' && !document.querySelector('dialog[open]')) render();
     }
     async function mkConferir(){ mkAplicarStatus(await mkStatus(true)); }
@@ -5659,7 +5668,7 @@
       if(mkFiltraPerfil() && !S.U) Promise.resolve(carregarUnidades()).then(() => { const b = $('#mk-nossos'); if(b && location.hash === '#/mercado') b.innerHTML = mkNossosHtml(); }).catch(() => {});
     }
     function telaMkLista(){
-      const cab = '<header class="pg-cab"><div><h1 class="t-1">Mercado</h1><p class="sub" id="mk-sub">' + esc(mkSubTxt()) + '</p></div></header>';
+      const cab = '<header class="pg-cab"><div><h1 class="t-1">Imóveis</h1><p class="sub" id="mk-sub">' + esc(mkSubTxt()) + '</p><div id="imv-fonte">' + fonteHtml('mercado') + '</div></div></header>';
       const g = mkPortaoHtml(location.hash); if(g != null) return cab + g;
       pos.push(() => { mkAtualizar(); mkDepoisLista(); });
       const n = mkNFiltros();
@@ -6209,7 +6218,7 @@
     document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible') mkPegarPendente(); });
 
     // ---------- registros ----------
-    ROTAS.push([/^#\/mercado(?:\/([A-Za-z0-9_.%-]{1,80}))?$/, 'mercado', arg => telaMercado(arg)]);
+    ROTAS.push([/^#\/mercado(?:\/([A-Za-z0-9_.%-]{1,80}))?$/, 'imoveis', arg => telaMercado(arg)]);
     HASH_X.push(h => {
       if(/^#mercado$/.test(h)) return '#/mercado';
       if(/^#orulo_(ok$|erro=)/.test(h)){ mkRetorno(h); return '#/mercado'; }
