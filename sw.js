@@ -1,6 +1,6 @@
 /* Service worker dos Espelhos de Vendas 3.0: abre sem internet, guarda as fotos das fichas e mostra os avisos de venda,
    reserva e buscas salvas. A casca é a do app do corretor; os avisos são os mesmos do app anterior. */
-const VERSAO = 'espelhos-casca-822251f586';
+const VERSAO = 'espelhos-casca-1961e8155c';
 const FOTOS = 'espelhos-fotos';
 const MAX_FOTOS = 250;
 const CASCA = [

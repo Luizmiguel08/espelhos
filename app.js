@@ -1065,14 +1065,20 @@
   // Imóveis tem duas abas: os espelhos ao vivo e o resto do mercado (Órulo), que antes ficava num item próprio do menu
   const fonteHtml = atual => S.mercadoPronto ? '<nav class="fonte-seg" aria-label="Onde buscar"><a href="#/imoveis"' + (atual === 'espelhos' ? ' aria-current="page"' : '') + '>Nos espelhos</a>' +
     '<a href="#/mercado"' + (atual === 'mercado' ? ' aria-current="page"' : '') + '>No mercado</a></nav>' : '';
-  const FBAR = [['preco', 'Preço', k => /^(preco|modo|m2)$/.test(k)], ['tipos', 'Tipologia', k => /^tipos:/.test(k)], ['ent', 'Entrega', k => k === 'ent' || /^fases:/.test(k)], ['regiao', 'Região', k => /^(zonas:|bairros:|perto$)/.test(k)]];
-  function fbarHtml(){   // filtros no topo da grade: cada botão abre a folha de filtros na seção dele e mostra o que está ligado
+  const FBAR = [   // todos os filtros da folha, na ordem dela: [seção, nome no botão, quais filtros ligados são dela]
+    ['preco', 'Preço', k => /^(preco|modo|m2)$/.test(k)], ['bolso', 'Cabe no bolso', k => k === 'bolso'], ['tipos', 'Tipologia', k => /^tipos:/.test(k)],
+    ['area', 'Metragem', k => k === 'area'], ['andar', 'Andar', k => k === 'andar'], ['vaga', 'Vaga', k => k === 'vaga'],
+    ['ent', 'Entrega', k => k === 'ent' || /^fases:/.test(k)], ['mob', 'Mobília', k => k === 'extras:mob'], ['regiao', 'Região', k => /^(zonas:|bairros:|perto$)/.test(k)],
+    ['cons', 'Construtora', k => /^cons:/.test(k)], ['cats', 'Enquadramento', k => /^cats:/.test(k)], ['extras', 'Extras', k => /^extras:/.test(k) && k !== 'extras:mob'],
+    ['mov', 'Movimento', k => k === 'mov'], ['estoque', 'Estoque', k => k === 'livres']
+  ];
+  function fbarHtml(){   // filtros no topo: um botão por filtro; cada um abre a folha de filtros na seção dele e mostra o que está ligado
     const L = filtrosAtivos(S.f).filter(x => x[0] !== 'q'), n = L.length;
     return '<div class="fbar" role="group" aria-label="Filtros">' + FBAR.map(([sec, rot, eh]) => {
       const at = L.filter(x => eh(String(x[0]))).map(x => x[1]);
       const txt = at.length ? (at.length > 1 ? at[0] + ' +' + (at.length - 1) : at[0]) : rot;
       return '<button type="button" class="pilula peq fbar-b' + (at.length ? ' ligado' : '') + '" data-acao="filtro-sec" data-v="' + sec + '"' + (at.length ? ' aria-label="' + esc(rot + ': ' + at.join(', ')) + '"' : '') + '>' + esc(txt) + '</button>';
-    }).join('') + '<button type="button" class="pilula peq fbar-b fbar-todos' + (n ? ' ligado' : '') + '" data-acao="filtro-sec" data-v="">' + ICO.filtro + (n ? 'Filtros (' + n + ')' : 'Todos os filtros') + '</button></div>';
+    }).join('') + (n ? '<button type="button" class="pilula peq fbar-b fbar-limpar" data-acao="limpar-tudo">' + ICO.x + 'Limpar ' + n + '</button>' : '') + '</div>';
   }
   function telaImoveis(){
     const f = S.f;
@@ -1090,7 +1096,7 @@
       '<button type="button" class="limpar" data-acao="limpar-q" aria-label="Limpar a busca"' + (f.q ? '' : ' hidden') + '>' + ICO.fechar + '</button></label>' +
       '<button type="button" class="btn-filtro so-estreito' + (n ? ' ligado' : '') + '" id="btn-filtros" data-acao="abrir-filtros" aria-label="' + (n ? 'Filtros, ' + n + (n === 1 ? ' ligado' : ' ligados') : 'Filtros') + '">' + ICO.filtro + (n ? '<span class="bolha" aria-hidden="true">' + n + '</span>' : '') + '</button></div>' +
       '<div class="imv-grade topo-f">' +
-      '<div class="imv-col"><div id="imv-fbar">' + (largo() ? fbarHtml() : '') + '</div><div id="imv-chips"></div><div id="imv-pag"></div>' +
+      '<div class="imv-col"><div id="imv-fbar">' + fbarHtml() + '</div><div id="imv-chips"></div><div id="imv-pag"></div>' +
       '<div class="contagem"><p id="imv-n" aria-live="polite"></p><label class="sr" for="ordem">Ordenar por</label>' +
       '<select id="ordem" data-input="ordem" class="sel">' + ORDEM_TXT.map(o => '<option value="' + o[0] + '"' + (f.ordem === o[0] ? ' selected' : '') + (o[0] === 'perto' && !f.perto ? ' disabled' : '') + '>' + o[1] + '</option>').join('') + '</select></div>' +
       '<div id="imv-aviso"></div><div id="imv-res"></div></div></div>';
@@ -1100,7 +1106,7 @@
     const f = S.f;
     const res = completar(resultado(f), f).sort(ORDENS[f.ordem] || ORDENS.vendidos);
     const L = filtrosAtivos(f);
-    const fb = $('#imv-fbar'); if(fb) fb.innerHTML = largo() ? fbarHtml() : '';
+    const fb = $('#imv-fbar'); if(fb) fb.innerHTML = fbarHtml();
     $('#imv-chips').innerHTML = L.length ? '<div class="pilulas ativos" aria-label="Filtros ligados">' + L.map(x => '<button type="button" class="pilula peq" data-acao="tirar" data-v="' + esc(x[0]) + '" aria-label="Tirar o filtro ' + esc(x[1]) + '">' + esc(x[1]) + ICO.x + '</button>').join('') +
       '<button type="button" class="link-mais" data-acao="limpar-tudo">Limpar tudo</button></div>' : '';
     { const pg = $('#imv-pag'); if(pg) pg.innerHTML = pagImoveisHtml(f); }
