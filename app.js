@@ -1080,6 +1080,66 @@
       return '<button type="button" class="pilula peq fbar-b' + (at.length ? ' ligado' : '') + '" data-acao="filtro-sec" data-v="' + sec + '"' + (at.length ? ' aria-label="' + esc(rot + ': ' + at.join(', ')) + '"' : '') + '>' + esc(txt) + '</button>';
     }).join('') + (n ? '<button type="button" class="pilula peq fbar-b fbar-limpar" data-acao="limpar-tudo">' + ICO.x + 'Limpar ' + n + '</button>' : '') + '</div>';
   }
+  // computador: painel de filtros em cima, tudo escolhido em lista (sem digitar bairro, região ou empreendimento); o resto fica em "Mais filtros"
+  const PRECOS_F = [150, 200, 250, 300, 350, 400, 450, 500, 600, 700, 800, 1000, 1200, 1500, 2000, 3000].map(x => x * 1000);
+  const AREAS_F = [20, 25, 30, 35, 40, 50, 60, 70, 80, 100, 120, 150, 200];
+  const ordemOpts = f => ORDEM_TXT.map(o => '<option value="' + o[0] + '"' + (f.ordem === o[0] ? ' selected' : '') + (o[0] === 'perto' && !f.perto ? ' disabled' : '') + '>' + o[1] + '</option>').join('');
+  const selF = (ff, opcoes, val, rot) => '<select class="sel" data-ff="' + ff + '" aria-label="' + esc(rot) + '">' + opcoes.map(([v, t, dis]) =>
+    '<option value="' + esc(v) + '"' + (String(v) === String(val) ? ' selected' : '') + (dis ? ' disabled' : '') + '>' + esc(t) + '</option>').join('') + '</select>';
+  const campoF = (rot, corpo, cls) => '<div class="ff' + (cls ? ' ' + cls : '') + '"><span class="ff-rot">' + esc(rot) + '</span>' + corpo + '</div>';
+  function formFiltrosHtml(){
+    const f = S.f, fc = facetas(f), n = (o, k) => o && o[k] ? ' (' + o[k] + ')' : '';
+    const um = arr => arr.length === 1 ? arr[0] : arr.length > 1 ? '*' : '';
+    const varios = arr => arr.length > 1 ? [['*', 'Vários (' + arr.length + ')', true]] : [];
+    const zonas = Object.keys(ZONA).filter(z => S.P.some(p => p.zona === z));
+    const bairros = [...new Set(S.P.filter(p => p.bairro && (!f.zonas.length || f.zonas.includes(p.zona))).map(p => p.bairro))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    const grupos = [...new Set(S.P.map(p => p.grupo).filter(Boolean))].sort((a, b) => nomeGrupo(a).localeCompare(nomeGrupo(b), 'pt-BR'));
+    const projs = S.P.slice().sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+    const precos = (rot0, v) => [['0', rot0]].concat(PRECOS_F.map(x => [String(x), milTxt(x)]));
+    const areas = rot0 => [['0', rot0]].concat(AREAS_F.map(x => [String(x), x + ' m²']));
+    const L = filtrosAtivos(f).filter(x => x[0] !== 'q');
+    const outros = L.filter(x => !/^(preco$|modo$|tipos:|area$|ent$|fases:|zonas:|bairros:|cons:)/.test(x[0])).length;
+    return '<div class="ffiltros" role="group" aria-label="Filtros">' +
+      campoF('Região', selF('zona', [['', 'Todas']].concat(varios(f.zonas), zonas.map(z => [z, ZONA[z] + n(fc.zonas, z)])), um(f.zonas), 'Região')) +
+      campoF('Bairro', selF('bairro', [['', 'Todos']].concat(varios(f.bairros), bairros.map(b => [b, b + n(fc.bairros, b)])), um(f.bairros), 'Bairro')) +
+      campoF('Construtora', selF('cons', [['', 'Todas']].concat(varios(f.cons), grupos.map(g => [g, nomeGrupo(g) + n(fc.cons, g)])), um(f.cons), 'Construtora')) +
+      campoF('Fase da obra', selF('fase', [['', 'Todas']].concat(varios(f.fases), Object.keys(FASE).map(k => [k, FASE[k] + n(fc.fases, k)])), um(f.fases), 'Fase da obra')) +
+      campoF('Entrega', selF('ent', [['', 'Tanto faz'], ['pronto', 'Pronto para morar' + n(fc.ent, 'pronto')]].concat(['2026', '2027', '2028', '2029', '2030'].map(a => [a, 'Até ' + a + n(fc.ent, a)])), f.ent, 'Entrega')) +
+      campoF('Preço', '<div class="ff-3">' + selF('modo', [['pp', 'Parcelado'], ['pv', 'À vista']], f.modo, 'Tipo de preço') + selF('pmin', precos('De'), f.pmin, 'Preço a partir de') + selF('pmax', precos('Até'), f.pmax, 'Preço até') + '</div>', 'ff-larga') +
+      campoF('Metragem', '<div class="ff-2">' + selF('amin', areas('De'), f.amin, 'Metragem a partir de') + selF('amax', areas('Até'), f.amax, 'Metragem até') + '</div>') +
+      campoF('Ordenar por', '<select id="ordem" data-input="ordem" class="sel" aria-label="Ordenar por">' + ordemOpts(f) + '</select>') +
+      campoF('Empreendimento', selF('proj', [['', 'Ir para um empreendimento']].concat(projs.map(p => [p.id, p.nome])), '', 'Ir para um empreendimento')) +
+      campoF('Tipologia', '<div class="pilulas">' + TIPOS.map(([k, t]) => chipF('tipos', k, t, f.tipos.includes(k), (fc.tipos || {})[k])).join('') + '</div>', 'ff-tipos') +
+      '<div class="ff ff-acoes"><button type="button" class="btn btn-peq btn-fino" data-acao="filtro-sec" data-v="">' + ICO.filtro + 'Mais filtros' + (outros ? ' (' + outros + ')' : '') + '</button>' +
+      (L.length ? '<button type="button" class="btn btn-peq btn-fino" data-acao="limpar-tudo">' + ICO.x + 'Limpar ' + L.length + '</button>' : '') + '</div></div>';
+  }
+  function pintarFiltrosTopo(){   // repinta guardando o foco no mesmo campo
+    const fb = $('#imv-fbar'); if(!fb) return;
+    const a = document.activeElement, dentro = a && fb.contains(a);
+    const chave = dentro ? (a.dataset.ff ? '[data-ff="' + a.dataset.ff + '"]' : a.id ? '#' + a.id : a.dataset.acao ? '[data-acao="' + a.dataset.acao + '"]' + (a.dataset.g ? '[data-g="' + a.dataset.g + '"]' : '') + (a.dataset.v != null ? '[data-v="' + CSS.escape(a.dataset.v) + '"]' : '') : '') : '';
+    fb.innerHTML = largo() ? formFiltrosHtml() : fbarHtml();
+    if(chave){ const e = fb.querySelector(chave); if(e) e.focus(); }
+  }
+  document.addEventListener('change', ev => {
+    const el = ev.target; if(!el || !el.dataset || !el.dataset.ff) return;
+    const f = S.f, k = el.dataset.ff, v = el.value;
+    if(v === '*') return;
+    switch(k){
+      case 'proj': if(v) location.hash = '#/p/' + v; return;
+      case 'zona': f.zonas = v ? [v] : []; if(v) f.bairros = f.bairros.filter(b => S.P.some(p => p.bairro === b && p.zona === v)); break;
+      case 'bairro': f.bairros = v ? [v] : []; break;
+      case 'cons': f.cons = v ? [v] : []; break;
+      case 'fase': f.fases = v ? [v] : []; break;
+      case 'ent': f.ent = v; break;
+      case 'modo': f.modo = v; break;
+      case 'pmin': f.pmin = +v || 0; if(f.pmax && f.pmin > f.pmax) f.pmax = 0; break;
+      case 'pmax': f.pmax = +v || 0; if(f.pmin && f.pmax && f.pmin > f.pmax) f.pmin = 0; break;
+      case 'amin': f.amin = +v || 0; if(f.amax && f.amin > f.amax) f.amax = 0; break;
+      case 'amax': f.amax = +v || 0; if(f.amin && f.amax && f.amin > f.amax) f.amin = 0; break;
+      default: return;
+    }
+    mudouFiltro();
+  });
   function telaImoveis(){
     const f = S.f;
     pos.push(() => {
@@ -1096,9 +1156,8 @@
       '<button type="button" class="limpar" data-acao="limpar-q" aria-label="Limpar a busca"' + (f.q ? '' : ' hidden') + '>' + ICO.fechar + '</button></label>' +
       '<button type="button" class="btn-filtro so-estreito' + (n ? ' ligado' : '') + '" id="btn-filtros" data-acao="abrir-filtros" aria-label="' + (n ? 'Filtros, ' + n + (n === 1 ? ' ligado' : ' ligados') : 'Filtros') + '">' + ICO.filtro + (n ? '<span class="bolha" aria-hidden="true">' + n + '</span>' : '') + '</button></div>' +
       '<div class="imv-grade topo-f">' +
-      '<div class="imv-col"><div id="imv-fbar">' + fbarHtml() + '</div><div id="imv-chips"></div><div id="imv-pag"></div>' +
-      '<div class="contagem"><p id="imv-n" aria-live="polite"></p><label class="sr" for="ordem">Ordenar por</label>' +
-      '<select id="ordem" data-input="ordem" class="sel">' + ORDEM_TXT.map(o => '<option value="' + o[0] + '"' + (f.ordem === o[0] ? ' selected' : '') + (o[0] === 'perto' && !f.perto ? ' disabled' : '') + '>' + o[1] + '</option>').join('') + '</select></div>' +
+      '<div class="imv-col"><div id="imv-fbar">' + (largo() ? formFiltrosHtml() : fbarHtml()) + '</div><div id="imv-chips"></div><div id="imv-pag"></div>' +
+      '<div class="contagem"><p id="imv-n" aria-live="polite"></p>' + (largo() ? '' : '<label class="sr" for="ordem">Ordenar por</label><select id="ordem" data-input="ordem" class="sel">' + ordemOpts(f) + '</select>') + '</div>' +
       '<div id="imv-aviso"></div><div id="imv-res"></div></div></div>';
   }
   function atualizarImoveis(){
@@ -1106,7 +1165,7 @@
     const f = S.f;
     const res = completar(resultado(f), f).sort(ORDENS[f.ordem] || ORDENS.vendidos);
     const L = filtrosAtivos(f);
-    const fb = $('#imv-fbar'); if(fb) fb.innerHTML = fbarHtml();
+    pintarFiltrosTopo();
     $('#imv-chips').innerHTML = L.length ? '<div class="pilulas ativos" aria-label="Filtros ligados">' + L.map(x => '<button type="button" class="pilula peq" data-acao="tirar" data-v="' + esc(x[0]) + '" aria-label="Tirar o filtro ' + esc(x[1]) + '">' + esc(x[1]) + ICO.x + '</button>').join('') +
       '<button type="button" class="link-mais" data-acao="limpar-tudo">Limpar tudo</button></div>' : '';
     { const pg = $('#imv-pag'); if(pg) pg.innerHTML = pagImoveisHtml(f); }

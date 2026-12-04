@@ -1705,3 +1705,16 @@ button.pag-item:hover{border-color:var(--apoio)}
 .fbar-limpar svg{width:16px;height:16px}
 @media (max-width:1023px){.fbar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 calc(var(--g) * -1) 12px;padding:0 var(--g)}.fbar::-webkit-scrollbar{display:none}}
 @media (min-width:1024px){.imv-grade.topo-f{grid-template-columns:minmax(0,1fr)}.imv-grade.topo-f .grade-cards{grid-template-columns:repeat(auto-fill,minmax(236px,1fr))}}
+/* Imóveis no computador: painel de filtros em cima (listas, sem digitar), no lugar da coluna da esquerda */
+.ffiltros{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px 14px;margin:0 0 14px;padding:16px 18px 18px;border:1px solid var(--linha);border-radius:var(--r3);background:var(--sup)}
+.ff{display:flex;flex-direction:column;gap:6px;min-width:0}
+.ff-rot{font-size:13px;line-height:18px;font-weight:620;color:var(--apoio)}
+.ff .sel{width:100%;max-width:none;min-width:0}
+.ff-2,.ff-3{display:grid;gap:8px}
+.ff-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.ff-3{grid-template-columns:minmax(0,1.05fr) minmax(0,1fr) minmax(0,1fr)}
+.ff-larga{grid-column:span 2}
+.ff-tipos{grid-column:span 3}
+.ff-acoes{grid-column:span 2;flex-direction:row;align-items:flex-end;justify-content:flex-end;gap:8px}
+.ff-acoes .btn svg{width:18px;height:18px}
+@media (min-width:1024px){.imv-grade.topo-f .seg-pag{display:none}}
