@@ -120,6 +120,15 @@ a{color:var(--accent)}
 .lazer .cartao ul{margin:0;padding-left:18px;color:var(--ink-2);font-size:14.5px}
 .lazer .cartao button{border:0;padding:0;background:transparent;margin-top:10px;cursor:zoom-in;width:100%}
 .lazer .cartao button img{border-radius:10px;width:100%;aspect-ratio:16/9;object-fit:cover;background:#fff}
+.img-pl-auto{display:block;width:100%;height:auto;max-height:72vh;background:#fff;border-radius:12px;cursor:zoom-in;object-fit:contain}
+.h4-vid{margin-top:18px}
+.vid-dec{display:block;width:100%;max-height:72vh;border-radius:12px;background:#000;margin-top:6px}
+.lz-tit{margin:26px 0 0;font-size:20px}
+.lazer-fotos{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin-top:12px}
+.lazer-fotos button{position:relative;border:0;padding:0;background:transparent;cursor:zoom-in;text-align:left}
+.lazer-fotos img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:10px;background:#eee}
+.lazer-fotos span{display:block;font-size:13px;color:var(--ink-2);margin-top:5px;line-height:1.3}
+.lazer-fotos .mais{position:absolute;left:0;right:0;top:0;aspect-ratio:4/3;display:grid;place-items:center;background:rgba(0,0,0,.55);color:#fff;font-size:20px;border-radius:10px}
 .lista-check{list-style:none;margin:0;padding:0;display:grid;gap:10px}
 @media (min-width:720px){.lista-check{grid-template-columns:1fr 1fr;column-gap:28px}}
 .lista-check li{display:flex;gap:10px;align-items:flex-start;color:var(--ink-2)}
@@ -229,6 +238,7 @@ footer p{margin:0 0 10px}
     <div class="carrossel" id="renders"></div>
     <dl class="fatos" id="fatos"></dl>
     <div class="lazer" id="lazer"></div>
+    <div id="lazer-fotos-bloco" hidden><h3 class="lz-tit">Lazer e áreas comuns</h3><div class="lazer-fotos" id="lazer-fotos"></div></div>
   </section>
 
   <section class="sec" id="s-apto">
@@ -245,7 +255,7 @@ footer p{margin:0 0 10px}
     <p class="intro" id="local-end"></p>
     <div class="perto" id="perto"></div>
     <p class="dica" id="perto-fonte"></p>
-    <div class="acoes"><a class="btn" id="mapa" target="_blank" rel="noopener">Ver no mapa</a><a class="btn" id="book" target="_blank" rel="noopener">Book completo (PDF)</a></div>
+    <div class="acoes"><a class="btn" id="mapa" target="_blank" rel="noopener">Ver no mapa</a><a class="btn" id="book" target="_blank" rel="noopener">Book completo (PDF)</a><a class="btn" id="site" target="_blank" rel="noopener" hidden>Site oficial</a></div>
   </section>
 
   <footer>
@@ -257,7 +267,7 @@ footer p{margin:0 0 10px}
 </main>
 
 <script>
-// versão 202610071818
+// versão 202612071900
 // Central de produto — utilidades comuns (corretor e cliente)
 window.NEX = (function(){
   'use strict';
@@ -592,10 +602,18 @@ window.NEX = (function(){
     const fotos = [];
     const add = (u, t) => { if(ehUrl(u) && !fotos.some(f => f.id === String(u))) fotos.push({id: String(u), t: String(t || '').slice(0, 80)}); };
     add(extra.capa || i.capa, 'Fachada');
-    for(const f of (Array.isArray(extra.fotos) ? extra.fotos : Array.isArray(i.fotos) ? i.fotos : [])) if(f) add(f.u, f.t);
+    const fontesF = Array.isArray(extra.fotos) ? extra.fotos : Array.isArray(i.fotos) ? i.fotos : [];
+    const ehPl = f => !!(f && (f.k === 'planta' || (/^\s*planta\b/i.test(String(f.t || '')) && !/implanta/i.test(String(f.t || '')))));
+    for(const f of fontesF) if(f && !ehPl(f)) add(f.u, f.t);   // as plantas vão para a unidade, fora da galeria
     const mat = (Array.isArray(i.material) ? i.material : []).filter(x => x && ehUrl(x.u));
     mat.filter(x => x.tipo === 'foto').forEach(x => add(x.u, x.t));
     const plantas = mat.filter(x => x.tipo === 'planta').map((x, k) => ({id: String(x.u), t: String(x.t || 'Planta ' + (k + 1)).slice(0, 80)}));
+    // planta da unidade, vídeo do decorado, book e lazer (projeto sem ficha da central)
+    const plMarcadas = fontesF.filter(f => f && ehUrl(f.u) && ehPl(f));
+    const plOutras = (Array.isArray(i.plantas) ? i.plantas : []).filter(x => x && ehUrl(x.u)).concat(mat.filter(x => x.tipo === 'planta'));
+    const livro = (mat.find(x => x.tipo === 'pdf' && /book/i.test(String(x.t || ''))) || {}).u || '';
+    const itensLz = (Array.isArray(i.lazer) ? i.lazer : []).filter(x => typeof x === 'string' && x.trim()).map(x => x.trim());
+    const lazerFotos = fotos.slice(1).filter(f => !/fachada|implanta/i.test(f.t || ''));
     // metragens e unidades do espelho
     const areas = (Array.isArray(E.unidades) ? E.unidades : []).map(areaU).filter(a => a > 0);
     const fmtA = v => (Math.round(v * 10) / 10).toLocaleString('pt-BR');
@@ -626,7 +644,8 @@ window.NEX = (function(){
       fatos, perto, perto_fonte: perto.length ? 'Distâncias divulgadas pela construtora.' : '',
       mapa: temGeo ? 'https://www.google.com/maps/search/?api=1&query=' + (+i.lat) + ',' + (+i.lng) : end ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(end) : null,
       legal: 'Imagens e informações de divulgação da construtora, sujeitas a alteração. Valores e disponibilidade na data do envio.',
-      cat_info: {}, lazer: [], entregue: [], diferenciais: [], pagina_oficial: pagina
+      cat_info: {}, lazer: itensLz.length ? [{onde: 'Lazer', itens: itensLz}] : [], entregue: [], diferenciais: [], pagina_oficial: pagina,
+      plMarcadas, plOutras, material: mat, book: livro, lazerFotos
     };
   }
 
@@ -636,6 +655,79 @@ window.NEX = (function(){
 (function(){
   'use strict';
   const {$, esc, BRL, m2, rpc, andarTxt, face, planta, vista, img, thumb, svgAndar, visualizador, waNum, unLink, driveUrl, bookOficial, difArea} = NEX;
+  // ---------- planta e vídeo do decorado da unidade pelas plantas do projeto (as regras são as do app dos corretores) ----------
+  // marcadas: fotos com k "planta" (metragens em a, finais em fin, torre em bl) e fotos com título de planta;
+  // outras: plantas do projeto (info.plantas) e do material. Sem planta marcada, vale a de mesma tipologia e metragem próxima.
+  const PLX = (function(){
+    const normT = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+    const areas = t => { const m = /(\d{1,3}(?:[.,]\d{1,3})?)\s*(?:a\s*(\d{1,3}(?:[.,]\d{1,3})?)\s*)?m²/i.exec(String(t || '')); if(!m) return []; const lo = +m[1].replace(',', '.'), hi = m[2] ? +m[2].replace(',', '.') : null; return hi ? [lo, hi] : [lo]; };
+    const tipoUn = s => { const t = normT(s); return /^stud|^kitn/.test(t) ? 'S' : /^1/.test(t) ? '1' : /^2/.test(t) ? '2' : /^[3-9]/.test(t) ? '3' : /loja/.test(t) ? 'L' : null; };
+    const tipoPl = s => { const t = normT(s); if(/stud|kitn/.test(t)) return 'S'; const m = /(\d)\s*(?:dorm|quarto|suite)/.exec(t); if(m) return +m[1] >= 3 ? '3' : m[1]; return /\bloja/.test(t) ? 'L' : null; };
+    function finais(t){
+      const m = /\bfina(?:l|is)\s+(\d{1,3}(?![\dº°])(?:\s*(?:,|\be\b|\ba\b|\bao\b)\s*\d{1,3}(?![\dº°]))*)/i.exec(String(t || '')); if(!m) return [];
+      const out = [], ts = m[1].split(/\s*(,|\be\b|\ba\b|\bao\b)\s*/i).filter(Boolean);
+      for(let i = 0; i < ts.length; i++){
+        if(!/^\d+$/.test(ts[i])) continue;
+        if(/^(a|ao)$/i.test(ts[i + 1] || '') && /^\d+$/.test(ts[i + 2] || '')){ const x = +ts[i], y = +ts[i + 2]; if(y >= x && y - x <= 60) for(let k = x; k <= y; k++) out.push(k); i += 2; }
+        else out.push(+ts[i]);
+      }
+      return out;
+    }
+    function andares(t){
+      const s = String(t || ''), out = [], re = /(\d{1,2})[º°]\s*(?:ao|a)\s*(\d{1,2})[º°]/gi; let m;
+      while((m = re.exec(s))) out.push([+m[1], +m[2]]);
+      if(!out.length){ const x = /(\d{1,2})[º°]\s*(?:pavimento|andar)/i.exec(s); if(x) out.push([+x[1], +x[1]]); }
+      if(/(^|\s|·)t[ée]rreo\b/i.test(s)) out.push([0, 0]);
+      return out;
+    }
+    const ehUrlX = s => /^https?:\/\//i.test(String(s || ''));
+    const ehPlanta = f => !!(f && ehUrlX(f.u) && (f.k === 'planta' || (/^\s*planta\b/i.test(String(f.t || '')) && !/implanta/i.test(String(f.t || '')))));
+    const doAndar = t => /pavimento|andar tipo|planta do andar|implanta/i.test(String(t || ''));
+    const saida = (f, tt, exata) => { const p = String(tt || 'Planta').split(/\s+·\s+/); return {src: String(f.u), t: p[0] || 'Planta', sub: p.slice(1).join(', '), exata}; };
+    function escolher(marcadas, outras, un){
+      const ar = +un.a > 0 ? +un.a : 0, n = String(un.n || ''), tk = tipoUn(un.tl || ''), cands = [];
+      marcadas = (marcadas || []).filter(f => !f.bl || n.startsWith(String(f.bl)));   // torres lado a lado: planta com bl só vale para a torre dela
+      for(const f of marcadas){
+        const tt = String(f.t || 'Planta').trim(); if(doAndar(tt)) continue;
+        const as = Array.isArray(f.a) && f.a.length ? f.a.map(Number).filter(v => v > 0) : areas(tt);
+        let fins = Array.isArray(f.fin) ? f.fin.map(x => /^\d{1,3}$/.test(String(x).trim()) ? +x : NaN) : [];
+        if(!fins.length || fins.some(isNaN)) fins = finais(tt);
+        const ands = andares(tt);
+        const fOk = fins.length && un.fin != null ? fins.includes(un.fin) : null;
+        const inteira = as.length === 1 && Number.isInteger(as[0]);
+        const d = ar > 0 && as.length ? Math.min(...as.map(v => Math.abs(v - ar))) : 99;
+        const faixa = ar > 0 && as.length >= 2 && ar >= Math.min(...as) - 0.3 && ar <= Math.max(...as) + 0.3;
+        const andarOk = !ands.length || un.an == null || ands.some(([de, ate]) => un.an >= de && un.an <= ate);
+        const tOk = !tk || !tipoPl(tt) || tipoPl(tt) === tk;
+        const aOk = d <= (inteira ? 1 : 0.6) || faixa;
+        const oficial = !!f.oficial && fOk === true && !(ar > 0) && ands.length && un.an != null;
+        if(!(andarOk && tOk && (oficial || (fOk === false ? d <= 0.3 : (aOk || (fOk === true && (d <= 3 || !as.length))))))) continue;
+        cands.push({f, tt, fOk, d, nA: as.length, opc: /op[cç][aã]o|ampliad|outra vers/i.test(tt), tec: /t[eé]cnica/i.test(tt)});
+      }
+      if(cands.length){
+        cands.sort((x, y) => (y.fOk === true) - (x.fOk === true) || x.opc - y.opc || x.tec - y.tec || x.d - y.d);
+        const m = cands[0];
+        return saida(m.f, m.tt, (m.fOk === true && m.nA > 0) || (m.fOk !== false && m.d <= 0.05));
+      }
+      if(marcadas.some(f => !doAndar(f.t))) return null;   // quem tem plantas marcadas por final e metragem fica só com elas
+      const os = (outras || []).filter(f => f && ehUrlX(f.u) && !doAndar(f.t)).map(f => {
+        const as = Array.isArray(f.a) && f.a.length ? f.a.map(Number).filter(v => v > 0) : areas(f.t);
+        const lo = as.length ? Math.min(...as) : null, hi = as.length ? Math.max(...as) : null;
+        return {f, xk: tipoPl(f.t), fora: ar > 0 && lo != null ? (ar < lo ? lo - ar : ar > hi ? ar - hi : 0) : null};
+      });
+      const rot = os.filter(o => (!tk || !o.xk || o.xk === tk) && o.fora != null && o.fora <= 1.5).sort((p, q) => p.fora - q.fora);
+      const m = rot[0] || (os.length === 1 && ((tk && os[0].xk === tk) || (os[0].fora != null && os[0].fora <= 0.6)) ? os[0] : null);
+      return m ? saida(m.f, m.f.t, false) : null;
+    }
+    // vídeo do decorado da mesma metragem: item do material com tipo "video" e m2 [de, até] (mp4)
+    function decorado(material, a){
+      const ar = +a || 0; if(!(ar > 0)) return null;
+      return (material || []).find(m => m && m.tipo === 'video' && Array.isArray(m.m2) && m.m2.length === 2 && ar >= +m.m2[0] - 0.005 && ar <= +m.m2[1] + 0.005 && ehUrlX(m.u) && /\.mp4(?:[?#]|$)/i.test(String(m.u))) || null;
+    }
+    return {escolher, decorado, ehPlanta, doAndar};
+  })();
+  // final da unidade do link: o rótulo da coluna; sem ele, o fim do número ("B-1507" no 15º é o 07); por último a coluna
+  const finalLink = u => { const r = parseInt(u.rot, 10); if(!isNaN(r)) return r; const n = String(u.n || '').replace(/^[A-Z]{1,2}-(?=\d)/, ''), an = String(NEX.andarN(u.andar)); if(/^\d{3,5}$/.test(n) && an !== '0' && n.startsWith(an) && n.length - an.length >= 1 && n.length - an.length <= 2) return +n.slice(an.length); return u.col != null && !isNaN(+u.col) ? (+u.col) + 1 : null; };
   const q = new URLSearchParams(location.search);
   const id = (q.get('l') || '').trim();
   const previa = q.get('previa') === '1';
@@ -670,7 +762,7 @@ window.NEX = (function(){
         const lf = await rpc('link_fotos', {p_id: id}).catch(() => null);
         if(lf && lf.ok && lf.unidades && typeof lf.unidades === 'object') FOTOS_U = lf.unidades;
         const info = L.proj.info || {}, doDrive = lf && lf.ok && Array.isArray(lf.projeto) ? lf.projeto.map(f => ({u: NEX.fotoDrive(f.id), t: f.t || ''})) : [];
-        P = NEX.fichaAuto({id: L.projeto, nome: L.proj.nome, info, colunas: L.proj.colunas, faixas: L.proj.faixas, endereco: L.proj.endereco},
+        P = NEX.fichaAuto({id: L.projeto, nome: L.proj.nome, info: Array.isArray(L.proj.material) ? Object.assign({}, info, {material: L.proj.material}) : info, colunas: L.proj.colunas, faixas: L.proj.faixas, endereco: L.proj.endereco},
                           doDrive.length ? {fotos: (Array.isArray(info.fotos) ? info.fotos : []).concat(doDrive)} : {});
       }
       else throw new Error('http_' + r.status);
@@ -723,6 +815,19 @@ window.NEX = (function(){
       if(l.planta){ c.querySelector('img').src = thumb(P, l.planta); c.querySelector('img').alt = 'Planta · ' + l.onde; c.querySelector('button').onclick = () => { evento('galeria'); visualizador([{src: img(P, l.planta), t: l.onde}], 0); }; }
       lz.appendChild(c);
     }
+    const lzf = P.lazerFotos || [];
+    if(lzf.length){
+      const g = $('lazer-fotos'), itensL = lzf.map(f => ({src: img(P, f.id), t: f.t}));
+      lzf.slice(0, 12).forEach((f, k) => {
+        const b = document.createElement('button'); b.type = 'button';
+        b.innerHTML = '<img alt="" loading="lazy" referrerpolicy="no-referrer"><span></span>' + (k === 11 && lzf.length > 12 ? '<b class="mais"></b>' : '');
+        b.querySelector('img').src = thumb(P, f.id); b.querySelector('img').alt = f.t || 'Lazer'; b.querySelector('span').textContent = f.t || '';
+        const mais = b.querySelector('.mais'); if(mais) mais.textContent = '+' + (lzf.length - 12);
+        b.onclick = () => { evento('galeria'); visualizador(itensL, k); };
+        g.appendChild(b);
+      });
+      $('lazer-fotos-bloco').hidden = false;
+    }
     $('entregue').innerHTML = (P.entregue || []).map(t => '<li>' + esc(t) + '</li>').join('');
     $('difs').innerHTML = (P.diferenciais || []).map(t => '<li>' + esc(t) + '</li>').join('');
     $('apto-bloco').hidden = !(P.entregue && P.entregue.length); $('difs-bloco').hidden = !(P.diferenciais && P.diferenciais.length); $('s-apto').hidden = !((P.entregue || []).length || (P.diferenciais || []).length);
@@ -752,6 +857,7 @@ window.NEX = (function(){
     if(P.mapa){ $('mapa').href = P.mapa; $('mapa').onclick = () => evento('local'); } else $('mapa').hidden = true;
     const bo = bookOficial(P);
     if(P.book){ $('book').href = (P.pasta || '') + P.book; } else if(bo){ $('book').href = driveUrl(bo.id); } else $('book').hidden = true;
+    if(P.auto && P.pagina_oficial){ $('site').hidden = false; $('site').href = P.pagina_oficial; }
 
     // ---- rodapé e WhatsApp ----
     $('legal').textContent = P.legal || '';
@@ -769,6 +875,8 @@ window.NEX = (function(){
 
   function blocoUnidade(u){
     const x = unLink(u), pl = planta(P, x), vi = vista(P, x), f = face(P, x);
+    const pa = !pl && P.auto ? PLX.escolher(P.plMarcadas, P.plOutras, {n: u.n, an: NEX.andarN(u.andar), fin: finalLink(u), a: u.a, tl: u.tl}) : null;
+    const vd = P.auto ? PLX.decorado(P.material, u.a) : null;
     const a = document.createElement('article'); a.className = 'unid'; a.id = 'u-' + u.n;
     let h = '<div class="u-top"><h3>Unidade ' + esc(u.n) + '</h3><span>' + esc(andarTxt(u.andar)) + (x.a ? ' · ' + esc(m2(x.a)) : '') + (f ? ' · ' + esc(f.lado || ('vista para a ' + f.nome)) : '') + '</span></div>';
     if(!u.livre) h += '<div class="fora">Esta unidade não está mais disponível. Fale com ' + esc(primeiro(L.corretor) || 'o seu corretor') + ' para ver opções parecidas.</div>';
@@ -778,7 +886,9 @@ window.NEX = (function(){
                (P.tours || []).filter(z => z && z.u && z.tl && new RegExp('(^|[^0-9a-z])' + String(z.tl).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![a-z])', 'i').test(String(pl.p.t || '')))
                  .map(z => '<a class="btn tour" href="' + esc(z.u) + '" target="_blank" rel="noopener">' + esc(z.cli || z.t) + '</a>').join('')) +
              (pl.p.decorado ? '<img class="img-dec" alt="Decorado" src="' + esc(img(P, pl.p.decorado)) + '"><div class="leg">Decorado desta planta (sugestão de decoração).</div>' : '');
+    else if(pa) h += '<img class="img-pl-auto" data-ev="planta" alt="' + esc(pa.t) + '" src="' + esc(pa.src) + '" referrerpolicy="no-referrer"><div class="leg">' + esc(pa.t + (pa.sub ? ' · ' + pa.sub : '')) + (pa.exata ? '' : ' · planta da mesma tipologia (a unidade pode ser espelhada)') + '</div>';
     else h += '<div class="sem">Planta disponível com o seu corretor.</div>';
+    if(vd) h += '<h4 class="h4-vid">Vídeo do decorado</h4><video class="vid-dec" controls playsinline preload="none"' + (/^https?:\/\//i.test(String(vd.capa || '')) ? ' poster="' + esc(vd.capa) + '"' : '') + '><source src="' + esc(vd.u) + '" type="video/mp4"></video><div class="leg">' + esc([vd.t, vd.sub].filter(Boolean).join(' · ')) + '</div>';
     h += '</div><div class="u-col">';
     const v = u.valores;
     if(v && v.linhas && v.linhas.length){
@@ -809,6 +919,8 @@ window.NEX = (function(){
       });
     }
     const ip = a.querySelector('.img-planta'); if(ip) ip.addEventListener('click', () => { evento('planta'); visualizador([{src: img(P, pl.p.id), t: pl.p.t + ' · unidade ' + u.n}].concat(pl.p.decorado ? [{src: img(P, pl.p.decorado), t: 'Decorado · ' + pl.p.t}] : []), 0); });
+    const ipa = a.querySelector('.img-pl-auto'); if(ipa) ipa.addEventListener('click', () => { evento('planta'); visualizador([{src: pa.src, t: pa.t + ' · unidade ' + u.n + (pa.exata ? '' : ' (mesma tipologia; pode ser espelhada)')}], 0); });
+    const vv = a.querySelector('.vid-dec'); if(vv) vv.addEventListener('play', () => evento('planta'), {once: true});
     const idc = a.querySelector('.img-dec'); if(idc) idc.addEventListener('click', () => { evento('planta'); visualizador([{src: img(P, pl.p.decorado), t: 'Decorado · ' + pl.p.t}, {src: img(P, pl.p.id), t: pl.p.t}], 0); });
     a.querySelectorAll('.tour').forEach(t => t.addEventListener('click', () => evento(t.classList.contains('tour-roof') ? 'vista' : 'planta')));
     const iv = a.querySelector('.img-vista'); if(iv) iv.addEventListener('click', () => { evento('vista'); visualizador(vi && vi.img ? [{src: img(P, vi.img), t: 'Vista simulada · ' + vi.andar + 'º pavimento'}] : P.vistas_rooftop.map(r => ({src: img(P, r.id), t: r.t})), 0); });
