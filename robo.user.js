@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Robô do Espelho de Vendas
 // @namespace    https://luizmiguel08.github.io/espelhos/
-// @version      1.16.1
+// @version      1.17.0
 // @description  Lê a disponibilidade na BLL, no CV CRM (VitaUrbana, Maskan e Vitacon), no portal da ONE no Dommus da Mundo Apto, no espelho da Lavvi na Lior e no Anapro da Metrocasa (a lista de projetos vem do servidor) e atualiza o app Espelhos de Vendas. Só lê; não altera nada nos sistemas (na ONE, lê os outros empreendimentos em segundo plano, sem mexer na tela).
 // @match        https://app.blladv.com.br/*
 // @match        https://vitaurbana.cvcrm.com.br/*
@@ -14,6 +14,7 @@
 // @match        https://app.liorassociados.com.br/*
 // @match        https://metrocasa.anapro.com.br/*
 // @match        https://portal.sivez.com.br/*
+// @match        https://planoeplano.my.site.com/*
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_xmlhttpRequest
@@ -28,9 +29,9 @@
   'use strict';
   const API = 'https://dptchfjbotmddaniuzvr.supabase.co/rest/v1/rpc/';
   const KEY = 'sb_publishable_K9--vOhW8y5ldlbwzo6m_Q_g_gB9rYP';
-  const VERSAO = '1.16.1';
+  const VERSAO = '1.17.0';
   const host = location.hostname;
-  const FONTE = host.includes('blladv') ? 'bll' : host.includes('maskan.cvcrm') ? 'cvmaskan' : host.includes('vitacon.cvcrm') ? 'cvvitacon' : host.includes('cambur.cvcrm') ? 'cvcambur' : host.includes('cvcrm') ? 'cv' : host.includes('oneinnovation') ? 'one' : host.includes('dommus2') ? 'dommus' : host === 'painel.dommus.com.br' ? 'dommusgu' : host === 'app.liorassociados.com.br' ? 'lior' : host === 'metrocasa.anapro.com.br' ? 'anapro' : host === 'portal.sivez.com.br' ? 'sivez' : null;
+  const FONTE = host.includes('blladv') ? 'bll' : host.includes('maskan.cvcrm') ? 'cvmaskan' : host.includes('vitacon.cvcrm') ? 'cvvitacon' : host.includes('cambur.cvcrm') ? 'cvcambur' : host.includes('cvcrm') ? 'cv' : host.includes('oneinnovation') ? 'one' : host.includes('dommus2') ? 'dommus' : host === 'painel.dommus.com.br' ? 'dommusgu' : host === 'app.liorassociados.com.br' ? 'lior' : host === 'metrocasa.anapro.com.br' ? 'anapro' : host === 'portal.sivez.com.br' ? 'sivez' : host === 'planoeplano.my.site.com' ? 'planoeplano' : null;
   if (!FONTE) return;
   const TOPO = window.top === window.self;
   if (FONTE !== 'one' && !TOPO) return;          // BLL, CV e Dommus: só a página principal
@@ -112,7 +113,7 @@
   // (armazenamento do Tampermonkey) e é gravado quando você entra uma vez à mão com o modo ligado. Nada disso sai daqui:
   // para o servidor vão só o resultado ("tentou", "entrou", "pediu código"). Captcha ou código: não mexe, avisa.
   const NOME_FONTE = { bll: 'BLL', cv: 'CV da VitaUrbana', cvmaskan: 'CV da Maskan', cvvitacon: 'CV da Vitacon', cvcambur: 'CV da Cambur',
-    dommus: 'Dommus da Mundo Apto', dommusgu: 'painel do Dommus', lior: 'Lior', anapro: 'Anapro da Metrocasa', sivez: 'SIVEZ', one: 'portal da ONE' };
+    dommus: 'Dommus da Mundo Apto', dommusgu: 'painel do Dommus', lior: 'Lior', anapro: 'Anapro da Metrocasa', sivez: 'SIVEZ', planoeplano: 'portal da Plano&Plano', one: 'portal da ONE' };
   const modo24h = () => !!gget('modo24h', false);
   const loginDe = h => gget('login:' + h, null);
   let entrandoAuto = false;
@@ -618,6 +619,98 @@
       }
       if (!Object.keys(status).length) { out.push({ projeto: m.projeto, erro: 'espelho vazio' }); continue; }
       out.push({ projeto: m.projeto, status, precos: Object.keys(precos).length ? precos : null });
+    }
+    return out;
+  }
+
+  // ---------- leitura Plano&Plano (portal do corretor, Salesforce) ----------
+  // Faz a mesma chamada que a tela do espelho faz (EspelhoVendasController.obterBlocosNovo), com a sessão já aberta neste
+  // Chrome. Só leitura. Para o servidor vão só número, bloco, andar, final, área, situação, enquadramento, dormitórios,
+  // classificação e preço de tabela de cada unidade: nada de quem mexeu na unidade nem do motivo do status.
+  let ppSeq = 0;
+  const pausaPP = ms => new Promise(r => setTimeout(r, ms));
+  function recarregarPP() {                         // o portal trocou de versão (clientOutOfSync): recarrega no máximo a cada 10 min
+    if (Date.now() - gget('pp:recarga', 0) < 10 * 60000) return;
+    gset('pp:recarga', Date.now());
+    setTimeout(() => { try { location.reload(); } catch (e) {} }, 1500);
+  }
+  async function apexPP(classe, metodo, params) {
+    if (/\/login\b/i.test(location.pathname)) throw new Sessao('login');
+    const ic = W.Aura && W.Aura.initConfig, c = ic && ic.context;
+    if (!ic || !ic.token || !c || !c.fwuid) throw new Error('portal ainda carregando');
+    const n = 9000 + (++ppSeq);
+    const ctx = JSON.stringify({ mode: c.mode, fwuid: c.fwuid, app: c.app, loaded: c.loaded, dn: [], globals: {}, uad: true });
+    const msg = { actions: [{ id: n + ';a', descriptor: 'aura://ApexActionController/ACTION$execute', callingDescriptor: 'UNKNOWN',
+      params: { namespace: '', classname: classe, method: metodo, params: params, cacheable: false, isContinuation: false } }] };
+    const corpo = new URLSearchParams({ message: JSON.stringify(msg), 'aura.context': ctx, 'aura.pageURI': location.pathname + location.search, 'aura.token': ic.token });
+    const r = await fetch((c.contextPath || '/corretores/s/sfsites') + '/aura?r=' + n + '&aura.ApexAction.execute=1', { method: 'POST', credentials: 'same-origin', cache: 'no-store',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' }, body: corpo });
+    const t = await r.text();
+    if (r.status === 401 || r.status === 403 || /aura:invalidSession/.test(t)) throw new Sessao('login');
+    if (/aura:clientOutOfSync/.test(t)) { recarregarPP(); throw new Error('o portal mudou de versão: recarregando'); }
+    let j; try { j = JSON.parse(t.replace(/^while\(1\);\s*/, '')); } catch (e) { throw new Error('resposta do portal fora do padrão (' + r.status + ')'); }
+    const a = j && Array.isArray(j.actions) ? j.actions[0] : null;
+    if (!a) throw new Error('o portal não respondeu');
+    if (a.state !== 'SUCCESS') {
+      const m = String((a.error && a.error[0] && a.error[0].message) || a.state || '');
+      if (/sess(ão|ion)|acesso|access/i.test(m)) throw new Sessao('login');
+      throw new Error('portal: ' + m.slice(0, 60));
+    }
+    return a.returnValue && a.returnValue.returnValue;
+  }
+  const codPP = u => String(u.CodigoUnidadeBEXS__c || String(u.Name || '').split('-')[0] || '').trim();
+  function stPP(u) {
+    const s = String(u.Status || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().trim();
+    const travada = u.BloqueadaVenda__c === 'Sim' || u.BloqueadoSalesforce__c === true;
+    if (s === 'DISPONIVEL') return travada ? 'vendida' : 'disponivel';
+    if (/^RESERVAD/.test(s)) return 'reservada';
+    if (/^(CONTRATO ENVIADO|AGUARDANDO CONTRATO|EM ANALISE|PROPOSTA)/.test(s)) return 'processo_final';
+    return 'vendida';                                // assinada, desembolsada, quitada, bloqueada, permuta, não lançada etc.
+  }
+  const numPP = v => (v === null || v === undefined || v === '' || isNaN(Number(v))) ? null : Number(v);
+  async function lerPlanoeplano() {
+    const mapas = (cfgFonte && Array.isArray(cfgFonte.mapas)) ? cfgFonte.mapas : [];
+    if (!mapas.length) throw new Error('sem a lista de projetos do servidor');
+    const out = [];
+    for (const m of mapas) {
+      const alvo = String(m.alvo || '');
+      if (!alvo) continue;
+      let rv;
+      try { rv = await apexPP('EspelhoVendasController', 'obterBlocosNovo', { idEmpreendimento: alvo }); }
+      catch (e) { if (e instanceof Sessao) throw e; if (m.projeto) out.push({ projeto: m.projeto, erro: 'rede' }); continue; }
+      const blocos = rv && Array.isArray(rv.blocos) ? rv.blocos : [];
+      if (!m.projeto) {                              // descoberta: manda a leitura crua de cada bloco para montar o projeto no app
+        for (const b of blocos) {
+          const us = Array.isArray(b.BlocoAtivos__r) ? b.BlocoAtivos__r : [];
+          const cel = us.map(u => [codPP(u), numPP(u.Andar__c), u.CodigoFinal__c == null ? null : String(u.CodigoFinal__c), numPP(u.Area__c),
+            String(u.Status || '').slice(0, 30), u.Tipo__c || null, u.Classificacao__c || null, numPP(u.ValorUnidadeTabelaPadrao__c),
+            numPP(u.NumeroDormitorios__c), numPP(u.ValorLimiteRendaParaTipo__c), u.TipoUnidade__c || null,
+            (u.BloqueadaVenda__c === 'Sim' || u.BloqueadoSalesforce__c === true) ? 1 : 0]);
+          try {
+            await rpc('leitura_robo', { p_chave: chave(), p_fonte: 'planoeplano', p_alvo: alvo + ':' + String(b.Id || b.Name), p_projeto: null,
+              p_rotulo: (String(rv.nomeEmpreendimento || alvo) + ' | ' + String(b.Name || '')).slice(0, 300), p_celulas: cel,
+              p_info: { versao: VERSAO, em: new Date().toISOString(), emp: rv.nomeEmpreendimento || null, empId: alvo, bloco: b.Name || null, habitese: b.DataHabitese__c || null } });
+          } catch (x) { if (x && (x.status === 401 || x.status === 403)) throw x; }
+        }
+        await pausaPP(300);
+        continue;
+      }
+      const quer = Array.isArray(m.blocos) && m.blocos.length ? new Set(m.blocos.map(String)) : null;
+      const status = {}, precos = {};
+      for (const b of blocos) {
+        if (quer && !quer.has(String(b.Name))) continue;
+        const pre = (m.prefixos && m.prefixos[b.Name]) || '';
+        for (const u of (Array.isArray(b.BlocoAtivos__r) ? b.BlocoAtivos__r : [])) {
+          const cod = codPP(u); if (!cod) continue;
+          const k = pre + cod, s = stPP(u);
+          status[k] = s;
+          const p = numPP(u.ValorUnidadeTabelaPadrao__c);
+          if (s === 'disponivel' && p > 0) precos[k] = { pp: Number(p.toFixed(2)) };
+        }
+      }
+      if (!Object.keys(status).length) out.push({ projeto: m.projeto, erro: 'espelho vazio' });
+      else out.push({ projeto: m.projeto, status, precos: Object.keys(precos).length ? precos : null });
+      await pausaPP(300);
     }
     return out;
   }
@@ -1262,7 +1355,7 @@
       if (outroVivo()) { st.fase = 'espera'; return; }
       batimento(); st.fase = 'lendo';
       await lerConfigFonte();
-      const leituras = FONTE === 'bll' ? await lerBLL() : FONTE === 'dommus' ? await lerDommus() : FONTE === 'lior' ? await lerLior() : FONTE === 'anapro' ? await lerAnapro() : FONTE === 'sivez' ? await lerSivez() : await lerCV();
+      const leituras = FONTE === 'bll' ? await lerBLL() : FONTE === 'dommus' ? await lerDommus() : FONTE === 'lior' ? await lerLior() : FONTE === 'anapro' ? await lerAnapro() : FONTE === 'sivez' ? await lerSivez() : FONTE === 'planoeplano' ? await lerPlanoeplano() : await lerCV();
       let m = 0; const falhas = [];
       for (const l of leituras) {
         if (l.erro) { falhas.push(l.projeto); continue; }
@@ -1293,6 +1386,7 @@
                   : FONTE === 'dommus' ? 'A sessão do Dommus da Mundo Apto expirou no Chrome do computador. Faça login de novo para os projetos da Mundo Apto continuarem ao vivo.'
                   : FONTE === 'lior' ? 'O login da Lior (espelho da Lavvi) venceu no Chrome do computador. Entre de novo na Lior para os projetos da Lavvi continuarem ao vivo (o login dura 24 horas).'
                   : FONTE === 'anapro' ? 'O login do Anapro da Metrocasa venceu no Chrome do computador. Entre de novo no Anapro para os projetos da Metrocasa continuarem ao vivo.'
+                  : FONTE === 'planoeplano' ? 'O login do portal do corretor da Plano&Plano venceu no Chrome do computador. Entre de novo no portal para os projetos da Plano&Plano continuarem ao vivo.'
                   : FONTE === 'sivez' ? 'O login do SIVEZ (EZTEC) venceu no Chrome do computador. Entre de novo no SIVEZ para os projetos da EZTEC continuarem ao vivo.'
                                     : 'A sessão do CV CRM expirou no Chrome do computador — faça login de novo para os projetos do CV (Consolação, Sumaré e VitaUrbana) continuarem ao vivo.';
         rpc('alerta_robo', { p_chave: chave(), p_fonte: FONTE, p_msg: msg }).catch(() => {});
