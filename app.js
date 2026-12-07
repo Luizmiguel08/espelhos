@@ -8460,10 +8460,18 @@
     if(outras.length === 1){ const o = outras[0]; if((tkU && o.xk === tkU) || (o.fora != null && o.fora <= 0.6)) return {src: o.x.src, t: o.x.t, sub: o.x.sub || '', exata: false}; }
     return null;
   }
-  plantaDaUnidade = function(det, c, a){ return _plantaDaUnidadeX(det, c, a) || plantaReserva(det, c, a) || plantaOutras(det, c, a); };
+  // torres lado a lado num projeto só (unidades "A-1001", "B-1001"): a planta marcada com bl ("A-") só vale para a torre dela
+  const fotosDaTorre = (det, a) => {
+    const fs = det && Array.isArray(det.fotos) ? det.fotos : null;
+    if(!fs || !fs.some(f => f && f.k === 'planta' && f.bl)) return det;
+    const n = String((a && a[0]) || '');
+    return Object.assign({}, det, {fotos: fs.filter(f => !(f && f.k === 'planta' && f.bl) || n.startsWith(String(f.bl)))});
+  };
+  plantaDaUnidade = function(det, c, a){ det = fotosDaTorre(det, a); return _plantaDaUnidadeX(det, c, a) || plantaReserva(det, c, a) || plantaOutras(det, c, a); };
   // planta do andar inteiro também pelos títulos ("Planta do 13º pavimento")
   const _pavimentoDaUnidadeX = pavimentoDaUnidade;
   pavimentoDaUnidade = function(det, a){
+    det = fotosDaTorre(det, a);
     const r = _pavimentoDaUnidadeX(det, a); if(r) return r;
     const an = andarNum(a); if(an == null) return null;
     const ps = plantasTodas(det, null).filter(x => x.pav && x.andares.some(([de, ate]) => an >= de && an <= ate));
@@ -8475,7 +8483,7 @@
     const base = _plantasDoProjetoX(det, c);
     const tem = new Set(base.map(x => x.src));
     const extra = plantasTodas(det, c).filter(x => !tem.has(x.src)).sort((p, q) => p.pav - q.pav || (p.as[0] || 0) - (q.as[0] || 0)).map(x => ({src: x.src, t: x.t, sub: x.sub}));
-    const lista = base.concat(extra);
+    const vistosL = new Set(), lista = base.concat(extra).filter(x => !vistosL.has(x.src) && vistosL.add(x.src));   // a mesma planta nas duas torres entra uma vez
     if(lista.length <= 24) return lista;
     // uma planta por final e por andar (Nurban: 127 no Rua das Palmeiras): na ficha do projeto fica uma por final,
     // a que vale para mais andares; a folha da unidade continua com a planta exata do andar dela

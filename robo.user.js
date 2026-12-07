@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Robô do Espelho de Vendas
 // @namespace    https://luizmiguel08.github.io/espelhos/
-// @version      1.17.0
+// @version      1.17.1
 // @description  Lê a disponibilidade na BLL, no CV CRM (VitaUrbana, Maskan e Vitacon), no portal da ONE no Dommus da Mundo Apto, no espelho da Lavvi na Lior e no Anapro da Metrocasa (a lista de projetos vem do servidor) e atualiza o app Espelhos de Vendas. Só lê; não altera nada nos sistemas (na ONE, lê os outros empreendimentos em segundo plano, sem mexer na tela).
 // @match        https://app.blladv.com.br/*
 // @match        https://vitaurbana.cvcrm.com.br/*
@@ -29,7 +29,7 @@
   'use strict';
   const API = 'https://dptchfjbotmddaniuzvr.supabase.co/rest/v1/rpc/';
   const KEY = 'sb_publishable_K9--vOhW8y5ldlbwzo6m_Q_g_gB9rYP';
-  const VERSAO = '1.17.0';
+  const VERSAO = '1.17.1';
   const host = location.hostname;
   const FONTE = host.includes('blladv') ? 'bll' : host.includes('maskan.cvcrm') ? 'cvmaskan' : host.includes('vitacon.cvcrm') ? 'cvvitacon' : host.includes('cambur.cvcrm') ? 'cvcambur' : host.includes('cvcrm') ? 'cv' : host.includes('oneinnovation') ? 'one' : host.includes('dommus2') ? 'dommus' : host === 'painel.dommus.com.br' ? 'dommusgu' : host === 'app.liorassociados.com.br' ? 'lior' : host === 'metrocasa.anapro.com.br' ? 'anapro' : host === 'portal.sivez.com.br' ? 'sivez' : host === 'planoeplano.my.site.com' ? 'planoeplano' : null;
   if (!FONTE) return;
@@ -364,11 +364,12 @@
     const av = valD(u.valor_avaliacao_padrao); if (av != null && av > 0) o.av = Math.round(av);
     return o;
   }
-  function montarDommus(us, blocos) {             // unidades do Dommus -> { status: {unidade: situação}, precos: {unidade: {pp, av}} }
+  function montarDommus(us, blocos, prefixos) {   // unidades do Dommus -> { status: {unidade: situação}, precos: {unidade: {pp, av}} }
     if (Array.isArray(blocos) && blocos.length) us = us.filter(u => blocos.includes(u.rotulo_bloco));
+    const pre = u => (prefixos && typeof prefixos === 'object' && prefixos[u.rotulo_bloco]) || '';   // torres lado a lado num projeto só: "A-1001", "B-1001"
     const status = {}, precos = {};
     const pos = (k, u) => { const s = stD(u); status[k] = s; if (s === 'disponivel') { const p = precoD(u); if (p) precos[k] = p; } };
-    for (const u of us) if (!ehVagaD(u) && !ehLojaD(u)) pos(numD(u.rotulo_unidade), u);
+    for (const u of us) if (!ehVagaD(u) && !ehLojaD(u)) pos(pre(u) + numD(u.rotulo_unidade), u);
     const lojas = us.filter(u => ehLojaD(u) && !ehVagaD(u)).sort((a, b) => { const x = String(a.rotulo_unidade || ''), y = String(b.rotulo_unidade || ''); return x < y ? -1 : x > y ? 1 : 0; });
     lojas.forEach((u, i) => pos('Loja ' + (String(u.rotulo_unidade || '').replace(/\D/g, '').slice(-2).replace(/^0+/, '') || String(i + 1)), u));
     return { status, precos };
@@ -385,7 +386,7 @@
     if (!mapas.length) throw new Error('sem a lista de projetos do servidor');
     const out = [], cache = {};
     for (const m of mapas) {
-      const alvos = Array.isArray(m.alvos) ? m.alvos : [{ projeto: m.projeto, blocos: m.blocos }];
+      const alvos = Array.isArray(m.alvos) ? m.alvos : [{ projeto: m.projeto, blocos: m.blocos, prefixos: m.prefixos }];
       let us = cache[m.id];
       if (!us) {
         let r, t = '', j = null;
@@ -401,7 +402,7 @@
         if (!j.length) { alvos.forEach(a => out.push({ projeto: a.projeto, erro: 'espelho vazio' })); continue; }
         us = cache[m.id] = j;
       }
-      for (const a of alvos) { const l = montarDommus(us, a.blocos); out.push({ projeto: a.projeto, status: l.status, precos: l.precos }); }
+      for (const a of alvos) { const l = montarDommus(us, a.blocos, a.prefixos); out.push({ projeto: a.projeto, status: l.status, precos: l.precos }); }
     }
     return out;
   }

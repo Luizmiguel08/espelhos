@@ -124,6 +124,7 @@ a{color:var(--accent)}
 .u-m{margin:-4px 0 0;color:var(--ink-2);font-size:14.5px}
 .u-pl{position:relative;border:0;padding:0;background:#fff;border-radius:12px;overflow:hidden;cursor:zoom-in;aspect-ratio:4/3}
 .u-pl img{width:100%;height:100%;object-fit:contain}
+.u-vid{margin-top:8px;justify-content:center}
 .u-pl span{position:absolute;left:8px;bottom:8px;background:rgba(14,15,18,.78);color:var(--ink);border-radius:8px;padding:3px 8px;font-size:12px}
 .u-fotos-t{margin:0;color:var(--ink-2);font-size:13px}
 .u-fotos{display:flex;gap:6px;overflow-x:auto;scroll-snap-type:x mandatory;margin:-4px 0 0;padding-bottom:2px;scrollbar-width:thin}
@@ -857,7 +858,7 @@ window.NEX = (function(){
     const mapa = (P && P.mapa) || (p.endereco ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(p.endereco.replace(' · ', ' - ') + ', ' + (p.cidade || 'São Paulo')) : (p.lat != null ? 'https://www.google.com/maps/search/?api=1&query=' + p.lat + ',' + p.lng : null));
     if(mapa){ const a = document.createElement('a'); a.href = mapa; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'Ver no mapa ↗'; a.addEventListener('click', () => evento('mapa', p.id)); end.appendChild(document.createTextNode(endTxt ? ' · ' : '')); end.appendChild(a); }
     if(endTxt || mapa) c.appendChild(end);
-    if(P) extrasCentral(P, p, c);
+    if(P) extrasCentral(P, p, c); else extrasAuto(p, c);
     // unidades
     const us = p.unidades || [];
     const ut = document.createElement('h3'); ut.className = 'us-tit'; ut.textContent = us.length === 1 ? 'A unidade separada' : us.length + ' unidades separadas';
@@ -869,6 +870,12 @@ window.NEX = (function(){
     c.appendChild(grid);
     s.appendChild(c);
     return s;
+  }
+  function extrasAuto(p, c){   // projeto sem ficha da central: lazer e book que vêm do projeto
+    const lz = (Array.isArray(p.lazer) ? p.lazer : []).filter(x => typeof x === 'string' && x.trim()).slice(0, 12);
+    if(lz.length){ const d = document.createElement('div'); d.className = 'lazer'; lz.forEach(x => { const sp = document.createElement('span'); sp.textContent = x.trim(); d.appendChild(sp); }); c.appendChild(d); }
+    const bm = (Array.isArray(p.material) ? p.material : []).find(m => m && m.tipo === 'pdf' && /book/i.test(String(m.t || '')) && /^https?:\/\//i.test(String(m.u || '')));
+    if(bm){ const l = document.createElement('div'); l.className = 'pj-links'; const a = document.createElement('a'); a.className = 'btn'; a.href = bm.u; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'Book do empreendimento (PDF)'; a.addEventListener('click', () => evento('fotos', p.id)); l.appendChild(a); c.appendChild(l); }
   }
   function extrasCentral(P, p, c){
     if(P.chamada && P.chamada !== p.destaque){ const d = document.createElement('p'); d.className = 'pj-cham'; d.textContent = P.chamada; c.appendChild(d); }
@@ -923,33 +930,81 @@ window.NEX = (function(){
     if(/^\d{3,5}$/.test(n) && /^\d{1,2}$/.test(an) && n.startsWith(an) && n.length - an.length >= 1 && n.length - an.length <= 2) return +n.slice(an.length);
     return u.col != null && u.col !== '' && !isNaN(+u.col) ? (+u.col) + 1 : null;
   }
-  function plantaDasFotos(p, u){
-    const ar = +u.a || 0, fin = finalUn(u), an = andarN(u.an), tk = tipoUn(u.tl || '');
-    const cands = [];
-    for(const f of (Array.isArray(p.fotos) ? p.fotos : [])){
-      if(!f || !f.u) continue;
-      const tt = String(f.t || 'Planta').trim();
-      if(f.k !== 'planta' && (!/^\s*planta\b/i.test(tt) || /implanta/i.test(tt))) continue;
-      if(/pavimento|andar tipo|planta do andar|implanta/i.test(tt)) continue;
-      const as = Array.isArray(f.a) && f.a.length ? f.a.map(Number).filter(v => v > 0) : (plArea(tt) ? [plArea(tt)] : []);
-      let fins = Array.isArray(f.fin) ? f.fin.map(x => /^\d{1,3}$/.test(String(x).trim()) ? +x : NaN) : [];
-      if(!fins.length || fins.some(isNaN)) fins = plFinais(tt);
-      const ands = plAndares(tt);
-      const fOk = fins.length && fin != null ? fins.includes(fin) : null;
-      const inteira = as.length === 1 && Number.isInteger(as[0]);
-      const d = ar > 0 && as.length ? Math.min(...as.map(v => Math.abs(v - ar))) : 99;
-      const faixa = ar > 0 && as.length >= 2 && ar >= Math.min(...as) - 0.3 && ar <= Math.max(...as) + 0.3;
-      const andarOk = !ands.length || an == null || ands.some(([de, ate]) => an >= de && an <= ate);
-      const tOk = !tk || !tipoPl(tt) || tipoPl(tt) === tk;
-      const aOk = d <= (inteira ? 1 : 0.6) || faixa;
-      const oficial = !!f.oficial && fOk === true && !(ar > 0) && ands.length && an != null;   // planta oficial do final e do andar: vale sem a metragem
-      if(!(andarOk && tOk && (oficial || (fOk === false ? d <= 0.3 : (aOk || (fOk === true && (d <= 3 || !as.length))))))) continue;   // outro final com a mesma metragem: planta da tipologia
-      cands.push({f, tt, fOk, d, nA: as.length, opc: /op[cç][aã]o|ampliad|outra vers/i.test(tt), tec: /t[eé]cnica/i.test(tt)});
+  // ---------- planta e vídeo do decorado da unidade pelas plantas do projeto (as regras são as do app dos corretores) ----------
+  // marcadas: fotos com k "planta" (metragens em a, finais em fin, torre em bl) e fotos com título de planta;
+  // outras: plantas do projeto (info.plantas) e do material. Sem planta marcada, vale a de mesma tipologia e metragem próxima.
+  const PLX = (function(){
+    const normT = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+    const areas = t => { const m = /(\d{1,3}(?:[.,]\d{1,3})?)\s*(?:a\s*(\d{1,3}(?:[.,]\d{1,3})?)\s*)?m²/i.exec(String(t || '')); if(!m) return []; const lo = +m[1].replace(',', '.'), hi = m[2] ? +m[2].replace(',', '.') : null; return hi ? [lo, hi] : [lo]; };
+    const tipoUn = s => { const t = normT(s); return /^stud|^kitn/.test(t) ? 'S' : /^1/.test(t) ? '1' : /^2/.test(t) ? '2' : /^[3-9]/.test(t) ? '3' : /loja/.test(t) ? 'L' : null; };
+    const tipoPl = s => { const t = normT(s); if(/stud|kitn/.test(t)) return 'S'; const m = /(\d)\s*(?:dorm|quarto|suite)/.exec(t); if(m) return +m[1] >= 3 ? '3' : m[1]; return /\bloja/.test(t) ? 'L' : null; };
+    function finais(t){
+      const m = /\bfina(?:l|is)\s+(\d{1,3}(?![\dº°])(?:\s*(?:,|\be\b|\ba\b|\bao\b)\s*\d{1,3}(?![\dº°]))*)/i.exec(String(t || '')); if(!m) return [];
+      const out = [], ts = m[1].split(/\s*(,|\be\b|\ba\b|\bao\b)\s*/i).filter(Boolean);
+      for(let i = 0; i < ts.length; i++){
+        if(!/^\d+$/.test(ts[i])) continue;
+        if(/^(a|ao)$/i.test(ts[i + 1] || '') && /^\d+$/.test(ts[i + 2] || '')){ const x = +ts[i], y = +ts[i + 2]; if(y >= x && y - x <= 60) for(let k = x; k <= y; k++) out.push(k); i += 2; }
+        else out.push(+ts[i]);
+      }
+      return out;
     }
-    if(!cands.length) return null;
-    cands.sort((x, y) => (y.fOk === true) - (x.fOk === true) || x.opc - y.opc || x.tec - y.tec || x.d - y.d);
-    const m = cands[0];
-    return {src: String(m.f.u), t: m.tt.split(/\s+·\s+/)[0] || 'Planta', exata: (m.fOk === true && m.nA > 0) || (m.fOk !== false && m.d <= 0.05)};
+    function andares(t){
+      const s = String(t || ''), out = [], re = /(\d{1,2})[º°]\s*(?:ao|a)\s*(\d{1,2})[º°]/gi; let m;
+      while((m = re.exec(s))) out.push([+m[1], +m[2]]);
+      if(!out.length){ const x = /(\d{1,2})[º°]\s*(?:pavimento|andar)/i.exec(s); if(x) out.push([+x[1], +x[1]]); }
+      if(/(^|\s|·)t[ée]rreo\b/i.test(s)) out.push([0, 0]);
+      return out;
+    }
+    const ehUrlX = s => /^https?:\/\//i.test(String(s || ''));
+    const ehPlanta = f => !!(f && ehUrlX(f.u) && (f.k === 'planta' || (/^\s*planta\b/i.test(String(f.t || '')) && !/implanta/i.test(String(f.t || '')))));
+    const doAndar = t => /pavimento|andar tipo|planta do andar|implanta/i.test(String(t || ''));
+    const saida = (f, tt, exata) => { const p = String(tt || 'Planta').split(/\s+·\s+/); return {src: String(f.u), t: p[0] || 'Planta', sub: p.slice(1).join(', '), exata}; };
+    function escolher(marcadas, outras, un){
+      const ar = +un.a > 0 ? +un.a : 0, n = String(un.n || ''), tk = tipoUn(un.tl || ''), cands = [];
+      marcadas = (marcadas || []).filter(f => !f.bl || n.startsWith(String(f.bl)));   // torres lado a lado: planta com bl só vale para a torre dela
+      for(const f of marcadas){
+        const tt = String(f.t || 'Planta').trim(); if(doAndar(tt)) continue;
+        const as = Array.isArray(f.a) && f.a.length ? f.a.map(Number).filter(v => v > 0) : areas(tt);
+        let fins = Array.isArray(f.fin) ? f.fin.map(x => /^\d{1,3}$/.test(String(x).trim()) ? +x : NaN) : [];
+        if(!fins.length || fins.some(isNaN)) fins = finais(tt);
+        const ands = andares(tt);
+        const fOk = fins.length && un.fin != null ? fins.includes(un.fin) : null;
+        const inteira = as.length === 1 && Number.isInteger(as[0]);
+        const d = ar > 0 && as.length ? Math.min(...as.map(v => Math.abs(v - ar))) : 99;
+        const faixa = ar > 0 && as.length >= 2 && ar >= Math.min(...as) - 0.3 && ar <= Math.max(...as) + 0.3;
+        const andarOk = !ands.length || un.an == null || ands.some(([de, ate]) => un.an >= de && un.an <= ate);
+        const tOk = !tk || !tipoPl(tt) || tipoPl(tt) === tk;
+        const aOk = d <= (inteira ? 1 : 0.6) || faixa;
+        const oficial = !!f.oficial && fOk === true && !(ar > 0) && ands.length && un.an != null;
+        if(!(andarOk && tOk && (oficial || (fOk === false ? d <= 0.3 : (aOk || (fOk === true && (d <= 3 || !as.length))))))) continue;
+        cands.push({f, tt, fOk, d, nA: as.length, opc: /op[cç][aã]o|ampliad|outra vers/i.test(tt), tec: /t[eé]cnica/i.test(tt)});
+      }
+      if(cands.length){
+        cands.sort((x, y) => (y.fOk === true) - (x.fOk === true) || x.opc - y.opc || x.tec - y.tec || x.d - y.d);
+        const m = cands[0];
+        return saida(m.f, m.tt, (m.fOk === true && m.nA > 0) || (m.fOk !== false && m.d <= 0.05));
+      }
+      if(marcadas.some(f => !doAndar(f.t))) return null;   // quem tem plantas marcadas por final e metragem fica só com elas
+      const os = (outras || []).filter(f => f && ehUrlX(f.u) && !doAndar(f.t)).map(f => {
+        const as = Array.isArray(f.a) && f.a.length ? f.a.map(Number).filter(v => v > 0) : areas(f.t);
+        const lo = as.length ? Math.min(...as) : null, hi = as.length ? Math.max(...as) : null;
+        return {f, xk: tipoPl(f.t), fora: ar > 0 && lo != null ? (ar < lo ? lo - ar : ar > hi ? ar - hi : 0) : null};
+      });
+      const rot = os.filter(o => (!tk || !o.xk || o.xk === tk) && o.fora != null && o.fora <= 1.5).sort((p, q) => p.fora - q.fora);
+      const m = rot[0] || (os.length === 1 && ((tk && os[0].xk === tk) || (os[0].fora != null && os[0].fora <= 0.6)) ? os[0] : null);
+      return m ? saida(m.f, m.f.t, false) : null;
+    }
+    // vídeo do decorado da mesma metragem: item do material com tipo "video" e m2 [de, até] (mp4)
+    function decorado(material, a){
+      const ar = +a || 0; if(!(ar > 0)) return null;
+      return (material || []).find(m => m && m.tipo === 'video' && Array.isArray(m.m2) && m.m2.length === 2 && ar >= +m.m2[0] - 0.005 && ar <= +m.m2[1] + 0.005 && ehUrlX(m.u) && /\.mp4(?:[?#]|$)/i.test(String(m.u))) || null;
+    }
+    return {escolher, decorado, ehPlanta, doAndar};
+  })();
+  function plantaDasFotos(p, u){
+    const fs = Array.isArray(p.fotos) ? p.fotos : [], mat = Array.isArray(p.material) ? p.material : [];
+    const outras = (Array.isArray(p.plantas) ? p.plantas : []).concat(mat.filter(m => m && m.tipo === 'planta'));
+    return PLX.escolher(fs.filter(PLX.ehPlanta), outras, {n: u.n, an: andarN(u.an), fin: finalUn(u), a: +u.a || 0, tl: u.tl || ''});
   }
   const miniFoto = (u, w) => String(u).replace(/(googleusercontent\.com\/d\/[A-Za-z0-9_-]+)=w\d+$/, '$1=w' + w);
   function cardU(p, u, P){
@@ -982,6 +1037,8 @@ window.NEX = (function(){
         a.appendChild(b);
       }
     }
+    const vdU = PLX.decorado(p.material, u.a);   // vídeo do decorado da mesma metragem
+    if(vdU){ const av = document.createElement('a'); av.className = 'btn u-vid'; av.href = vdU.u; av.target = '_blank'; av.rel = 'noopener'; av.textContent = 'Vídeo do decorado'; av.addEventListener('click', () => evento('fotos', p.id)); a.appendChild(av); }
     // fotos da própria unidade (revenda: a pasta do imóvel no Drive)
     const uf = (Array.isArray(u.fotos) ? u.fotos : []).filter(f => f && NEX.ehUrl(f.u));
     if(uf.length){
