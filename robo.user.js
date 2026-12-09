@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Robô do Espelho de Vendas
 // @namespace    https://luizmiguel08.github.io/espelhos/
-// @version      1.17.1
+// @version      1.18.0
 // @description  Lê a disponibilidade na BLL, no CV CRM (VitaUrbana, Maskan e Vitacon), no portal da ONE no Dommus da Mundo Apto, no espelho da Lavvi na Lior e no Anapro da Metrocasa (a lista de projetos vem do servidor) e atualiza o app Espelhos de Vendas. Só lê; não altera nada nos sistemas (na ONE, lê os outros empreendimentos em segundo plano, sem mexer na tela).
 // @match        https://app.blladv.com.br/*
 // @match        https://vitaurbana.cvcrm.com.br/*
@@ -15,6 +15,7 @@
 // @match        https://metrocasa.anapro.com.br/*
 // @match        https://portal.sivez.com.br/*
 // @match        https://planoeplano.my.site.com/*
+// @match        https://vendas.canopus.com.br/*
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_xmlhttpRequest
@@ -29,9 +30,9 @@
   'use strict';
   const API = 'https://dptchfjbotmddaniuzvr.supabase.co/rest/v1/rpc/';
   const KEY = 'sb_publishable_K9--vOhW8y5ldlbwzo6m_Q_g_gB9rYP';
-  const VERSAO = '1.17.1';
+  const VERSAO = '1.18.0';
   const host = location.hostname;
-  const FONTE = host.includes('blladv') ? 'bll' : host.includes('maskan.cvcrm') ? 'cvmaskan' : host.includes('vitacon.cvcrm') ? 'cvvitacon' : host.includes('cambur.cvcrm') ? 'cvcambur' : host.includes('cvcrm') ? 'cv' : host.includes('oneinnovation') ? 'one' : host.includes('dommus2') ? 'dommus' : host === 'painel.dommus.com.br' ? 'dommusgu' : host === 'app.liorassociados.com.br' ? 'lior' : host === 'metrocasa.anapro.com.br' ? 'anapro' : host === 'portal.sivez.com.br' ? 'sivez' : host === 'planoeplano.my.site.com' ? 'planoeplano' : null;
+  const FONTE = host.includes('blladv') ? 'bll' : host.includes('maskan.cvcrm') ? 'cvmaskan' : host.includes('vitacon.cvcrm') ? 'cvvitacon' : host.includes('cambur.cvcrm') ? 'cvcambur' : host.includes('cvcrm') ? 'cv' : host.includes('oneinnovation') ? 'one' : host.includes('dommus2') ? 'dommus' : host === 'painel.dommus.com.br' ? 'dommusgu' : host === 'app.liorassociados.com.br' ? 'lior' : host === 'metrocasa.anapro.com.br' ? 'anapro' : host === 'portal.sivez.com.br' ? 'sivez' : host === 'planoeplano.my.site.com' ? 'planoeplano' : host === 'vendas.canopus.com.br' ? 'canopus' : null;
   if (!FONTE) return;
   const TOPO = window.top === window.self;
   if (FONTE !== 'one' && !TOPO) return;          // BLL, CV e Dommus: só a página principal
@@ -113,7 +114,7 @@
   // (armazenamento do Tampermonkey) e é gravado quando você entra uma vez à mão com o modo ligado. Nada disso sai daqui:
   // para o servidor vão só o resultado ("tentou", "entrou", "pediu código"). Captcha ou código: não mexe, avisa.
   const NOME_FONTE = { bll: 'BLL', cv: 'CV da VitaUrbana', cvmaskan: 'CV da Maskan', cvvitacon: 'CV da Vitacon', cvcambur: 'CV da Cambur',
-    dommus: 'Dommus da Mundo Apto', dommusgu: 'painel do Dommus', lior: 'Lior', anapro: 'Anapro da Metrocasa', sivez: 'SIVEZ', planoeplano: 'portal da Plano&Plano', one: 'portal da ONE' };
+    dommus: 'Dommus da Mundo Apto', dommusgu: 'painel do Dommus', lior: 'Lior', anapro: 'Anapro da Metrocasa', sivez: 'SIVEZ', planoeplano: 'portal da Plano&Plano', canopus: 'portal da Canopus', one: 'portal da ONE' };
   const modo24h = () => !!gget('modo24h', false);
   const loginDe = h => gget('login:' + h, null);
   let entrandoAuto = false;
@@ -380,6 +381,49 @@
     st.aviso = 'renovando a entrada no Dommus'; st.sessao = false;
     setTimeout(() => { location.href = 'https://painel.dommus.com.br/dashboard'; }, 1500);
     return true;
+  }
+  // Canopus: espelho do portal do corretor (vendas.canopus.com.br). A tela do espelho chama a API com o idToken da sessão
+  // guardada em "@canopus"; o robô faz a mesma chamada, um empreendimento por item do rodízio (id = EmgCodigo do portal).
+  // Situação pelo nome da legenda (a cor da unidade): Disponível; Reserva Temporária, para Venda e Definitiva = reservada;
+  // P.A. e minutas = em contrato; Assinado e o resto = vendida. Loja vem como tipo "L" e no app fica "Loja N".
+  // Preço: valor da unidade no espelho, só nas disponíveis; vai pela precos_canopus, que corrige à vista e fluxo na mesma proporção.
+  const LETRA_CANOPUS = { A: 'disponivel', T: 'reservada', V: 'reservada', D: 'reservada', E: 'vendida' };
+  function situacaoCanopus(rotulo, letra) {
+    const s = semAcento(String(rotulo || '')).trim();
+    if (!s) return LETRA_CANOPUS[String(letra || '').toUpperCase()] || 'vendida';
+    if (/^DISPONIVEL/.test(s)) return 'disponivel';
+    if (/RESERVA/.test(s)) return 'reservada';
+    if (/^P\.?\s*A\.?$|MINUTA/.test(s)) return 'processo_final';
+    return 'vendida';
+  }
+  async function lerCanopus() {
+    let tok = '';
+    try { const o = JSON.parse(localStorage.getItem('@canopus') || 'null'); tok = (o && o.token && o.token.idToken) || ''; } catch (e) {}
+    if (!tok) throw new Sessao('sem login');
+    const mapas = (cfgFonte && Array.isArray(cfgFonte.mapas)) ? cfgFonte.mapas : [];
+    if (!mapas.length) throw new Error('sem a lista de projetos do servidor');
+    const out = [];
+    for (const m of mapas) {
+      if (!m || m.id == null || !m.projeto) continue;
+      const r = await fetch('https://backend-prd-portalcorretor.canopus.com.br/api/v1/Unidades/buscar?ItensPorPagina=1000&EmgCodigo=' + encodeURIComponent(m.id), { headers: { Authorization: 'Bearer ' + tok, Accept: 'application/json' }, cache: 'no-store' });
+      if (r.status === 401 || r.status === 403) throw new Sessao(String(r.status));
+      if (!r.ok) { out.push({ projeto: m.projeto, erro: 'Canopus respondeu ' + r.status }); continue; }
+      const j = await r.json();
+      if (!j || !Array.isArray(j.itens) || (j.totalPaginas || 1) > 1) { out.push({ projeto: m.projeto, erro: 'Canopus: resposta fora do formato' }); continue; }
+      const legenda = {};
+      for (const x of Array.isArray(j.status) ? j.status : []) if (x && x.hex) legenda[String(x.hex).toUpperCase()] = x.label;
+      const status = {}, precos = {};
+      for (const u of j.itens) {
+        if (!u || u.un_Numero == null || isNaN(parseInt(u.un_Numero, 10))) continue;
+        const n = parseInt(u.un_Numero, 10), k = String(u.un_Tipo || '').toUpperCase() === 'L' ? 'Loja ' + n : String(n);
+        const sit = situacaoCanopus(legenda[String(u.cor_Hexadecimal || '').toUpperCase()], u.un_Status);
+        status[k] = sit;
+        const v = +u.valor_Unidade;
+        if (sit === 'disponivel' && v >= 100000) precos[k] = { pp: Math.round(v * 100) / 100 };
+      }
+      out.push({ projeto: m.projeto, status, precos, fn: 'precos_canopus' });
+    }
+    return out;
   }
   async function lerDommus() {
     const mapas = (cfgFonte && Array.isArray(cfgFonte.mapas)) ? cfgFonte.mapas : [];
@@ -1356,13 +1400,13 @@
       if (outroVivo()) { st.fase = 'espera'; return; }
       batimento(); st.fase = 'lendo';
       await lerConfigFonte();
-      const leituras = FONTE === 'bll' ? await lerBLL() : FONTE === 'dommus' ? await lerDommus() : FONTE === 'lior' ? await lerLior() : FONTE === 'anapro' ? await lerAnapro() : FONTE === 'sivez' ? await lerSivez() : FONTE === 'planoeplano' ? await lerPlanoeplano() : await lerCV();
+      const leituras = FONTE === 'bll' ? await lerBLL() : FONTE === 'dommus' ? await lerDommus() : FONTE === 'lior' ? await lerLior() : FONTE === 'anapro' ? await lerAnapro() : FONTE === 'sivez' ? await lerSivez() : FONTE === 'canopus' ? await lerCanopus() : FONTE === 'planoeplano' ? await lerPlanoeplano() : await lerCV();
       let m = 0; const falhas = [];
       for (const l of leituras) {
         if (l.erro) { falhas.push(l.projeto); continue; }
         try {
           if (l.precos) {                         // Dommus, Lior, Anapro e SIVEZ: preço antes da situação (a unidade liberada já chega com preço)
-            try { await rpc('precos_robo', { p_chave: chave(), p_projeto: l.projeto, p_precos: l.precos, p_fonte: FONTE }); }
+            try { await rpc(l.fn || 'precos_robo', { p_chave: chave(), p_projeto: l.projeto, p_precos: l.precos, p_fonte: FONTE }); }
             catch (e) { if (e && (e.status === 401 || e.status === 403)) throw e; }
           }
           const res = await rpc('sincronizar', { p_chave: chave(), p_projeto: l.projeto, p_status: l.status, p_fonte: FONTE });
