@@ -8895,7 +8895,7 @@
 
   // resultado de uma pergunta: projetos com as unidades livres que passam, guardado até mudar o espelho
   function iaRes(m){
-    const chave = [S.geradoEm, S.Uem, S.Bem || 0, m.ordem, m.rev || 0].join('|');
+    const chave = [S.geradoEm, S.Uem, S.Bem || 0, S.promoVer || 0, m.ordem, m.rev || 0].join('|');
     if(m.cache && m.cache.k === chave) return m.cache.res;
     const f = m.f, res = completar(resultado(f), f);
     const pr = u => { const v = prU(u, f); return v > 0 ? v : 1e12; };
@@ -8931,6 +8931,8 @@
     if(!S.U) esperas.push(Promise.resolve(carregarUnidades()).catch(() => null));
     if(iaMk() && !iaMk().temIdx()) esperas.push(Promise.race([iaMk().carregar().catch(() => null), new Promise(r => setTimeout(r, 9000))]));
     if(esperas.length) await Promise.all(esperas);
+    if(!S.promo && !S.promoCarregando) await Promise.race([Promise.resolve(carregarPromo()).catch(() => {}), new Promise(r => setTimeout(r, 4000))]);
+    for(let k = 0; k < 25 && S.promoCarregando; k++) await new Promise(r => setTimeout(r, 200));   // preço de promoção entra no índice
     const R = iaLer(txt, iaVoc());
     m.notas = R.notas.slice(); m.ign = R.ign.slice(); m.lendo = false;
     if(Object.keys(R.f).length || R.ordem || Object.keys(R.limpa).length){
