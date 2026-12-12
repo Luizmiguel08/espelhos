@@ -1719,3 +1719,70 @@ button.pag-item:hover{border-color:var(--apoio)}
 .ff-acoes{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-left:auto}
 .ff-acoes .btn svg{width:18px;height:18px}
 @media (min-width:1024px){.imv-grade.topo-f .seg-pag{display:none}}
+/* ---------- assistente: balão no canto e conversa (busca escrita do jeito que o cliente falou) ---------- */
+.ia-bolha{position:fixed;right:14px;bottom:calc(var(--nav-h) + env(safe-area-inset-bottom) + 14px);z-index:31;width:56px;height:56px;padding:0;border:0;border-radius:50%;background:var(--ouro);color:var(--fundo);display:flex;align-items:center;justify-content:center;box-shadow:var(--sombra-2);cursor:pointer;-webkit-tap-highlight-color:transparent;transition:transform .2s var(--curva),opacity .2s,bottom .25s var(--curva)}
+.ia-bolha:active{transform:scale(.94)}
+body.ia-some .ia-bolha{transform:translateY(24px) scale(.6);opacity:0;pointer-events:none}
+body.ia-some .ia-bolha:focus-visible{transform:none;opacity:1;pointer-events:auto}
+.ia-bolha:focus-visible{outline:3px solid var(--texto);outline-offset:3px}
+body.sem-casca .ia-bolha{display:none}
+body:has(#barra-sel) .ia-bolha{bottom:calc(var(--nav-h) + env(safe-area-inset-bottom) + 88px)}
+@media (max-width:1023.98px){body:not(.sem-casca) #app{padding-bottom:calc(var(--nav-h) + env(safe-area-inset-bottom) + 88px)}}
+@media (min-width:1024px){.ia-bolha,body:has(#barra-sel) .ia-bolha{right:28px;bottom:28px}dialog.folha.folha-ia{height:86vh;height:86dvh}}
+@media print{.ia-bolha{display:none}}
+@media (prefers-reduced-motion:reduce){.ia-bolha{transition:opacity .15s}body.ia-some .ia-bolha{transform:none}}
+dialog.folha.folha-ia{max-width:620px}
+.folha-ia .folha-corpo{gap:16px}
+.folha-ia .folha-pe{flex-direction:column;gap:6px;padding-top:10px}
+.ia-form{display:flex;align-items:center;gap:8px}
+.ia-form input{flex:1;min-width:0;height:48px;padding:0 18px;border-radius:999px;border:1px solid var(--contorno);background:var(--sup);color:var(--texto);font:inherit;font-size:16px;line-height:20px;-webkit-appearance:none;appearance:none}
+.ia-form input::placeholder{color:var(--apoio)}
+.ia-form input:focus{outline:none;border-color:var(--ouro);box-shadow:0 0 0 1px var(--ouro)}
+.ia-form input::-webkit-search-cancel-button{display:none}
+.ia-env{flex-shrink:0;width:48px;height:48px;padding:0;border:0;border-radius:50%;background:var(--btn);color:var(--btn-texto);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.ia-env svg{width:20px;height:20px}
+.ia-previa{margin:0 6px;min-height:18px;font-size:13px;line-height:18px;color:var(--apoio)}
+.ia-previa b{color:var(--apoio2);font-weight:620}
+.ia-intro{display:flex;flex-direction:column;gap:12px}
+.ia-oi{margin:0;max-width:60ch;font-size:15px;line-height:22px;color:var(--apoio2)}
+.ia-sub{margin:6px 0 0;font-size:13px;line-height:18px;font-weight:620;color:var(--apoio)}
+.ia-ex{display:flex;flex-wrap:wrap;gap:8px}
+.ia-ex .pilula{max-width:100%;min-height:40px;padding-top:6px;padding-bottom:6px;white-space:normal;text-align:left;cursor:pointer}
+.ia-log{display:flex;flex-direction:column;gap:14px}
+.ia-eu{align-self:flex-end;max-width:85%;padding:10px 14px;border:1px solid var(--linha);border-radius:18px 18px 6px 18px;background:var(--sup2)}
+.ia-eu p{margin:0;font-size:15px;line-height:21px;overflow-wrap:anywhere}
+.ia-ela{display:flex;flex-direction:column;gap:10px;padding-bottom:16px;border-bottom:1px solid var(--linha)}
+.ia-ela:last-child{padding-bottom:0;border-bottom:0}
+.ia-ent{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.ia-ent-t{margin-right:2px;font-size:13px;line-height:18px;color:var(--apoio)}
+.ia-chip{display:inline-flex;align-items:center;gap:2px;min-height:38px;padding:0 14px;border:1px solid var(--contorno);border-radius:999px;font-size:14px;line-height:18px}
+.ia-chip:has(button){padding-right:2px}
+.ia-chip button{width:34px;height:34px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--apoio);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.ia-chip button svg{width:14px;height:14px}
+.ia-chip button:hover{background:var(--sup2);color:var(--texto)}
+.ia-res{margin:0;font-size:17px;line-height:23px;font-weight:650}
+.ia-nota{margin:0;font-size:13px;line-height:18px;color:var(--apoio)}
+.ia-seg{align-self:flex-start;min-width:270px}
+.ia-projs{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.ia-proj{overflow:hidden;border:1px solid var(--linha);border-radius:var(--r2);background:var(--sup)}
+.ia-pcab{display:flex;align-items:center;gap:12px;padding:10px 12px;color:inherit;text-decoration:none}
+.ia-pcab:hover .ia-pm b{text-decoration:underline}
+.ia-pm{flex:1;min-width:0;display:flex;flex-direction:column}
+.ia-pm b{font-size:15px;line-height:20px;font-weight:650}
+.ia-pm small,.ia-pf small{overflow:hidden;font-size:12.5px;line-height:17px;color:var(--apoio);white-space:nowrap;text-overflow:ellipsis}
+.ia-pf{flex-shrink:0;display:flex;flex-direction:column;align-items:flex-end;text-align:right}
+.ia-pf b{font-size:15px;line-height:20px;font-weight:650;font-variant-numeric:tabular-nums}
+.ia-us{list-style:none;margin:0;padding:0;border-top:1px solid var(--linha)}
+.ia-us li + li{border-top:1px solid var(--linha)}
+.ia-u{width:100%;min-height:48px;padding:8px 12px;border:0;background:transparent;color:inherit;font:inherit;text-align:left;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;cursor:pointer}
+.ia-u:hover{background:var(--sup2)}
+.ia-u[aria-busy="true"]{opacity:.55}
+.ia-un{min-width:3.2em;font-weight:650;font-variant-numeric:tabular-nums}
+.ia-ud{overflow:hidden;font-size:13px;line-height:18px;color:var(--apoio2);white-space:nowrap;text-overflow:ellipsis}
+.ia-uv{font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ia-uv small{font-weight:400;color:var(--apoio)}
+.ia-mais-u{width:100%;min-height:44px;border:0;border-top:1px solid var(--linha);background:transparent;color:var(--texto);display:flex;align-items:center;justify-content:center;font:inherit;font-size:14px;font-weight:620;text-decoration:none;cursor:pointer}
+.ia-mais-u:hover{background:var(--sup2)}
+.ia-mais,.ia-ver{width:100%}
+.ia-ver svg{width:18px;height:18px}
+.ia-limpar{align-self:center;color:var(--apoio)}

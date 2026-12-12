@@ -1036,8 +1036,8 @@
     if(bolsoLigado(f)) L.push(['bolso', bolsoChip(f)]);
     return L;
   }
-  function tirarFiltro(k){
-    const f = S.f, [g, v] = k.split(/:(.*)/s);
+  function tirarFiltro(k, alvo){
+    const f = alvo || S.f, [g, v] = k.split(/:(.*)/s);
     if(g === 'q') f.q = '';
     else if(g === 'preco'){ f.pmin = 0; f.pmax = 0; }
     else if(g === 'modo') f.modo = 'pp';
@@ -8504,6 +8504,511 @@
 
   // ================= início =================
   aplicarTema(LS.get(K.tema) || 'escuro');
+  // ================= ASSISTENTE: o corretor escreve do jeito que o cliente falou =================
+  // "studio em Pinheiros até 400 mil", "2 dorms na Vila Mariana com vaga", "à vista até 250 mil na zona leste".
+  // Leitor próprio, sem IA de fora: a frase vira os mesmos filtros do Imóveis (bairro, projeto, preço, à vista,
+  // tipologia, metragem, fase, entrega, construtora, entrada e parcela) e a resposta sai das unidades livres que
+  // já estão no aparelho, da mais em conta para a mais cara ou pelos projetos que mais venderam na semana.
+  // IA-LEITOR-INICIO
+  const IA_NUM = {um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5};
+  const iaN = s => /^\d+$/.test(s || '') ? +s : (IA_NUM[s] || 0);
+  const IA_PARA = new Set(('a o as os e ou de do da dos das em no na nos nas com sem para pra pro pros pras por pelo pela pelos pelas que q um uma uns umas ' +
+    'tem ter tenha tiver teria algum alguma alguns algumas opcao opcoes projeto projetos empreendimento empreendimentos predio predios edificio ' +
+    'apartamento apartamentos apto aptos ap aps imovel imoveis unidade unidades cliente clientes quero queria quer querendo preciso precisa procuro procura ' +
+    'procurando busco busca buscando me mostra mostre mostrar ver veja valor valores preco precos reais real rs regiao bairro bairros perto proximo proxima ' +
+    'proximos proximas lado la ali aqui sp sao paulo capital cidade ate acima abaixo entre mais menos bem muito so somente apenas tipo tipologia metragem area andar ' +
+    'andares dorm dorms dormitorio dormitorios quarto quartos suite suites livre livres disponivel disponiveis estoque agora hoje ainda tambem favor oi ola ' +
+    'bom boa dia tarde noite gostaria algo coisa coisas possui investidor investimento investir morar moradia familia casal solteiro estudante faixa max ' +
+    'maximo minimo min ha existe existem qual quais quanto custa custando sai saindo vende vendendo seria fica ficando zona av avenida rua r tudo todos ' +
+    'todas outro outra outros outras esse essa esses essas isso este esta aquele aquela pode poderia consegue manda mande envia envie passa passe lista listar ' +
+    'opcao novo nova novos novas entrega entregas chave chaves financiamento aprovado aprovada credito legal bacana barato barata baratos baratas caro cara caros caras em conta pagar paga pagando dinheiro orcamento budget').split(' '));
+  const IA_LIGA = new Set(['de', 'da', 'do', 'das', 'dos', 'e']);   // podem ficar no meio do nome de um bairro
+  const IA_ABREV = [[/\b(?:vl|v)\b\.?\s*(?=[a-z])/g, 'vila '], [/\b(?:jd|jdm|jard)\b\.?\s*/g, 'jardim '], [/\bpq\b\.?\s*/g, 'parque '],
+    [/\bsto\b\.?\s*/g, 'santo '], [/\bsta\b\.?\s*/g, 'santa '], [/\bchac\b\.?\s*/g, 'chacara '], [/\bbrooklyn\b/g, 'brooklin'],
+    [/\bvnc\b/g, 'vila nova conceicao'], [/\bmoca\b/g, 'mooca'], [/\bhigienopoles\b/g, 'higienopolis']];
+  const IA_NRE = '(\\d{1,3}(?:\\.\\d{3})+(?:,\\d+)?|\\d+(?:[.,]\\d+)?)';
+  const IA_CX = 'de ate|por ate|ate|no maximo|maximo|max|abaixo de|menos de|inferior a|teto de|teto|limite de|nao passando de|orcamento de|budget de|cliente tem|so tem|tem|com';
+  const IA_CN = 'acima de|a partir de|apartir de|mais de|no minimo|minimo de|minimo|min|pelo menos|desde|superior a|maior que|partindo de';
+  const IA_CA = 'por volta de|em torno de|cerca de|na faixa de|perto de|proximo de|algo como|mais ou menos|aproximadamente|aprox|uns|umas';
+  const IA_CMP = '(?:\\b(?:(' + IA_CX + ')|(' + IA_CN + ')|(' + IA_CA + '))\\s+)?';
+  const IA_RESET = /^(?:nova busca|novo cliente|outro cliente|do zero|recomecar|recomeca|limpar|limpa|limpa tudo|zerar|zera)$/;
+
+  function iaPrep(s){
+    let t = ' ' + norm(s).replace(/²/g, '2').replace(/[ºª°]/g, ' ').replace(/&/g, ' e ').replace(/\bc\//g, 'com ').replace(/\bs\//g, 'sem ')
+      .replace(/r\$/g, ' r$ ').replace(/[^a-z0-9$.,/+\- ]+/g, ' ') + ' ';
+    t = t.replace(/([^0-9])[.,]+/g, '$1 ').replace(/[.,]+([^0-9])/g, ' $1');   // ponto e vírgula fora de número
+    for(const [re, v] of IA_ABREV) t = t.replace(re, v);
+    return ' ' + t.replace(/\s+/g, ' ').trim() + ' ';
+  }
+  function iaNum(s){
+    s = String(s || '');
+    if(/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) s = s.replace(/\./g, '').replace(',', '.'); else s = s.replace(',', '.');
+    const v = parseFloat(s); return isFinite(v) ? v : 0;
+  }
+  // valor em reais de um número com (ou sem) unidade; ctx: preco, bolso (entrada, financiamento), mes (parcela), m2
+  function iaValor(n, u, ctx){
+    let v = iaNum(n); if(!(v > 0)) return 0;
+    u = u || '';
+    if(u === 'mil' || u === 'k') v *= 1e3;
+    else if(u === 'kk' || u === 'mi' || u === 'milhao' || u === 'milhoes') v *= 1e6;
+    else if(u === 'reais'){ if(ctx === 'preco' && v < 1e4) v *= 1e3; }
+    else if(ctx === 'mes'){ if(v < 30) v *= 1e3; }
+    else if(ctx === 'm2'){ if(v < 100) v *= 1e3; }
+    else if(ctx === 'bolso'){ if(v < 1e3) v *= 1e3; }
+    else{
+      if(v < 10){ if(!/[.,]/.test(String(n))) return 0; v *= 1e6; }   // "até 1,5" = 1,5 milhão; "até 2" sozinho não diz nada
+      else if(v < 50) return 0;
+      else if(v < 1e4) v *= 1e3;
+    }
+    return Math.round(v);
+  }
+  function iaAdd(f, k, v){ f[k] = f[k] || []; if(!f[k].includes(v)) f[k].push(v); }
+  function iaFaixa(f, k, v, modo){   // k: 'p' (preço) ou 'a' (área)
+    if(modo === 'min') f[k + 'min'] = v;
+    else if(modo === 'apx'){
+      if(k === 'p'){ f.pmin = Math.round(v * 0.9 / 1e3) * 1e3; f.pmax = Math.round(v * 1.1 / 1e3) * 1e3; }
+      else{ f.amin = Math.floor(v * 0.85); f.amax = Math.ceil(v * 1.15); }
+    }else f[k + 'max'] = v;
+  }
+  const iaModo = (cx, cn, ca, area) => cn ? 'min' : ca ? 'apx' : cx ? (area && /^(com|tem|cliente tem|so tem)$/.test(cx) ? 'apx' : 'max') : (area ? 'apx' : 'max');
+  function iaDist(a, b, max){   // distância de edição com troca de letras vizinhas; para cedo se passar do máximo
+    if(a === b) return 0;
+    if(Math.abs(a.length - b.length) > max) return max + 1;
+    let p2 = null, p1 = Array.from({length: b.length + 1}, (_, j) => j);
+    for(let i = 1; i <= a.length; i++){
+      const c = [i]; let menor = i;
+      for(let j = 1; j <= b.length; j++){
+        let v = Math.min(p1[j] + 1, c[j - 1] + 1, p1[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+        if(i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) v = Math.min(v, p2[j - 2] + 1);
+        c[j] = v; if(v < menor) menor = v;
+      }
+      if(menor > max) return max + 1;
+      p2 = p1; p1 = c;
+    }
+    return p1[b.length];
+  }
+  // palavras, bairros e construtoras que existem nos espelhos (refeito quando chega resumo novo)
+  function iaVocDe(P, grupos, quem){
+    const v = {bairros: new Map(), palBairro: new Set(), palavras: new Set(), nomesNum: [], cons: []};
+    const cons = new Map();
+    const pal = s => iaPrep(s).trim().split(' ').forEach(w => { if(w.length > 1 && !/^\d+$/.test(w)) v.palavras.add(w); });
+    for(const p of P){
+      if(p.bairro){ const k = iaPrep(p.bairro).trim(); if(k && !v.bairros.has(k)){ v.bairros.set(k, p.bairro); k.split(' ').forEach(w => v.palBairro.add(w)); } }
+      [p.nome, p.curto, p.bairro, p.endereco, p.destaque, p.cidade, quem(p)].forEach(x => { if(x) pal(x); });
+      const nn = iaPrep(p.nome || '').trim(); if(/\d/.test(nn) && nn.includes(' ') && !v.nomesNum.includes(nn)) v.nomesNum.push(nn);
+      if(p.grupo){
+        const g = grupos[p.grupo] || {};
+        [p.grupo, g.n, g.l, p.construtora].forEach(x => { if(!x) return; const k = iaPrep(x).trim(); if(k.length >= 3 && !cons.has(k)) cons.set(k, p.grupo); });
+      }
+    }
+    const tem = g => P.some(p => p.grupo === g);
+    [['plano e plano', 'planoeplano'], ['p e p', 'planoeplano'], ['mundo apto', 'mundoapto'], ['vita urbana', 'vitaurbana'], ['revenda one', 'revenda'], ['revenda', 'revenda'],
+      ['one', 'one'], ['one innovation', 'one'], ['ez tec', 'eztec'], ['metro casa', 'metrocasa'], ['jra', 'jra']].forEach(([k, g]) => { if(tem(g)) cons.set(k, g); });
+    v.cons = [...cons].sort((a, b) => b[0].length - a[0].length).map(([k, g]) => [new RegExp('\\b' + k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'g'), g]);
+    v.nomesNum.sort((a, b) => b.length - a.length);
+    return v;
+  }
+  // lê a frase: devolve só os filtros que ela pede (o resto fica como no F0), a ordem e as notas para o corretor
+  function iaLer(txt, voc){
+    const R = {f: {}, ordem: null, notas: [], ign: [], limpa: {}, local: false, bairroPal: []};
+    const q = [];
+    let t = iaPrep(txt).replace(/\bmeio milhao\b/g, ' 500 mil ').replace(/\b(?:um|1) milhao e meio\b/g, ' 1,5 mi ')
+      .replace(/\b(um|dois|tres) milh(?:ao|oes)\b/g, (m, a) => ' ' + iaN(a) + ' mi ');
+    const tira = (re, fn) => { t = t.replace(re, (...m) => fn(...m) === false ? m[0] : ' '); };
+    const rx = s => new RegExp(s, 'g');
+    // nome de projeto com número ("Lizz 177") não vira preço
+    for(const nm of voc.nomesNum) if(t.includes(' ' + nm + ' ')){ q.push(...nm.split(' ')); t = t.split(' ' + nm + ' ').join('  '); }
+    // desligar um critério da busca anterior
+    tira(/\b(?:sem (?:limite de )?(?:preco|valor)|qualquer (?:preco|valor))\b/g, () => { R.limpa.preco = 1; });
+    tira(/\b(?:qualquer (?:tipo|tipologia|planta)|todas as tipologias)\b/g, () => { R.limpa.tipos = 1; });
+    tira(/\b(?:qualquer (?:bairro|lugar|regiao)|em qualquer lugar|toda (?:sp|sao paulo|a cidade|cidade))\b/g, () => { R.limpa.local = 1; });
+    tira(/\bqualquer (?:metragem|tamanho)\b/g, () => { R.limpa.area = 1; });
+    // ordem
+    tira(/\b(?:mais barat[oa]s?|mais em conta|menor(?:es)? precos?|mais economic[oa]s?)\b/g, () => { R.ordem = 'preco'; });
+    tira(/\b(?:mais car[oa]s?|maior(?:es)? precos?)\b/g, () => { R.ordem = 'precoDesc'; });
+    tira(/\b(?:mais vendid[oa]s?|vendendo mais|que mais vendem?|mais procurad[oa]s?|mais saida|em alta|mais relevantes?|relevantes?)\b/g, () => { R.ordem = 'vendidos'; });
+    tira(/\b(?:menor (?:valor|preco) (?:do|por) (?:m2|metro)|menor m2|melhor m2|m2 mais barato)\b/g, () => { R.ordem = 'm2'; });
+    tira(/\b(?:entrega mais (?:cedo|proxima)|fica pronto antes)\b/g, () => { R.ordem = 'entrega'; });
+    // cabe no bolso: entrada, parcela e financiamento (valores do cliente, não o preço do imóvel)
+    const MON = '(?:\\s*(mil|kk|k|milhoes|milhao|mi|reais))?';
+    const PRE = '\\s+(?:de\\s+|ate\\s+|de ate\\s+|no maximo\\s+|em\\s+)?(?:r\\$\\s*)?';
+    tira(rx('\\b(?:(?:com|tem|tendo|so tem|dispoe de)\\s+)?(?:(?:de\\s+)?entrada|sinal|ato)' + PRE + IA_NRE + MON + '\\b'), (m, n, u) => { const v = iaValor(n, u, 'bolso'); if(!v) return false; R.f.be = v; });
+    tira(rx('\\b(?:r\\$\\s*)?' + IA_NRE + MON + '\\s+(?:de|para|pra|na|no)\\s+(?:entrada|sinal|ato)\\b'), (m, n, u) => { const v = iaValor(n, u, 'bolso'); if(!v) return false; R.f.be = v; });
+    tira(rx('\\b(?:parcelas?|mensal|mensais|mensalidade|prestac(?:ao|oes))' + PRE + IA_NRE + MON + '\\b'), (m, n, u) => { const v = iaValor(n, u, 'mes'); if(!v) return false; R.f.bm = v; });
+    tira(rx('\\b(?:r\\$\\s*)?' + IA_NRE + MON + '\\s+(?:por mes|ao mes|mensais|mensal|de parcela|na parcela|por parcela)\\b'), (m, n, u) => { const v = iaValor(n, u, 'mes'); if(!v) return false; R.f.bm = v; });
+    tira(rx('\\b(?:financia(?:mento)?(?:\\s+aprovado)?|financiar|financiad[oa]|credito(?:\\s+aprovado)?|carta de credito|carta|aprovad[oa]|aprovacao)' + PRE + IA_NRE + MON + '\\b'), (m, n, u) => { const v = iaValor(n, u, 'bolso'); if(!v) return false; R.f.bf = v; });
+    // preço do metro quadrado
+    tira(rx('\\b(?:ate\\s+|de\\s+|abaixo de\\s+|no maximo\\s+)?(?:r\\$\\s*)?' + IA_NRE + MON + '\\s*(?:o|por|/|ao)\\s*(?:m2|metro quadrado|metro)\\b'), (m, n, u) => { const v = iaValor(n, u, 'm2'); if(!(v >= 1000 && v <= 100000)) return false; R.f.m2 = v; });
+    tira(rx('\\b(?:m2|metro quadrado|preco do metro|valor do metro|preco do m2|valor do m2|r\\$\\s*/\\s*m2)\\s+(?:de\\s+|ate\\s+|de ate\\s+|abaixo de\\s+|no maximo\\s+)?(?:r\\$\\s*)?' + IA_NRE + MON + '\\b'), (m, n, u) => { const v = iaValor(n, u, 'm2'); if(!(v >= 1000 && v <= 100000)) return false; R.f.m2 = v; });
+    // à vista ou parcelado
+    tira(/\b(?:a vista|avista|pagamento a vista|pagando a vista|pago a vista)\b/g, () => { R.f.modo = 'pv'; });
+    tira(/\b(?:parcelad[oa]s?|financiad[oa]s?|no fluxo|pelo fluxo)\b/g, () => { if(R.f.modo !== 'pv') R.f.modo = 'pp'; });
+    // entrega: ano antes de "pronto"
+    tira(/\b(?:entrega|entregue|chaves?|fica pronto|ficando pronto|pronto|termina|terminando)\s+(?:em\s+|ate\s+|no\s+|para\s+|pra\s+|de\s+|no maximo em\s+)?(20[2-3]\d)\b/g, (m, a) => { R.f.ent = a; });
+    tira(/\b(?:ate|em|para|pra|no ano de)\s+(20[2-3]\d)\b/g, (m, a) => { R.f.ent = a; });
+    tira(/\b(20[2-3]\d)\b/g, (m, a) => { if(+a < 2025 || +a > 2035) return false; R.f.ent = a; });
+    // fase
+    tira(/\bbreves? lancamentos?\b|\bbreve\b/g, () => { iaAdd(R.f, 'fases', 'breve'); });
+    tira(/\bna planta\b/g, () => { iaAdd(R.f, 'fases', 'lanc'); iaAdd(R.f, 'fases', 'obras'); });
+    tira(/\b(?:novos? )?lancamentos?\b|\blancto\b/g, () => { iaAdd(R.f, 'fases', 'lanc'); });
+    tira(/\b(?:em obras?|em construcao|obras?|construindo)\b/g, () => { iaAdd(R.f, 'fases', 'obras'); });
+    tira(/\b(?:prontos? (?:pra|para) morar|pronta entrega|prontos?|prontas?|entregues?|ja entregue|(?:pra|para) morar ja|morar ja)\b/g, () => { R.f.ent = 'pronto'; });
+    // enquadramento e extras
+    tira(/\bhis\s*-?\s*1\b/g, () => { iaAdd(R.f, 'cats', 'H1'); });
+    tira(/\bhis\s*-?\s*2\b/g, () => { iaAdd(R.f, 'cats', 'H2'); });
+    tira(/\bhis\b/g, () => { iaAdd(R.f, 'cats', 'H'); });
+    tira(/\bhmp\b/g, () => { iaAdd(R.f, 'cats', 'P'); });
+    tira(/\br2v\b/g, () => { iaAdd(R.f, 'cats', 'R'); });
+    tira(/\bnao residencia(?:l|is)\b|\bnr\b|\bsalas? comercia(?:l|is)\b|\bcomercia(?:l|is)\b/g, () => { iaAdd(R.f, 'cats', 'N'); });
+    tira(/\bmobiliad[oa]s?\b|\bcom moveis\b|\bmobilia\b/g, () => { iaAdd(R.f, 'extras', 'mob'); });
+    tira(/\bgardens?\b|\bcom jardim\b/g, () => { iaAdd(R.f, 'extras', 'gd'); });
+    tira(/\bcoberturas?\b|\bduplex\b/g, () => { iaAdd(R.f, 'extras', 'cob'); });
+    tira(/\bpcd\b|\badaptad[oa]s?\b|\bacessive(?:l|is)\b|\bcadeirante\b/g, () => { iaAdd(R.f, 'extras', 'pcd'); });
+    tira(/\bpromoc(?:ao|oes|ional)\b|\bpromos?\b|\bem oferta\b|\bofertas?\b|\bdescontos?\b|\bblack(?: friday| fortal| november)?\b/g, () => { iaAdd(R.f, 'extras', 'promo'); });
+    tira(/\bdistratos?\b/g, () => { iaAdd(R.f, 'extras', 'dist'); });
+    // região
+    const ZN = {sul: 'sul', norte: 'norte', leste: 'leste', oeste: 'oeste', central: 'centro', centro: 'centro', s: 'sul', n: 'norte', l: 'leste', o: 'oeste', zs: 'sul', zn: 'norte', zl: 'leste', zo: 'oeste'};
+    tira(/\bzona\s+(sul|norte|leste|oeste|central|centro)\b|\bz\s?(s|n|l|o)\b|\b(zs|zn|zl|zo)\b/g, (m, a, b, c) => { iaAdd(R.f, 'zonas', ZN[a || b || c]); });
+    tira(/\b(?:grande sp|grande sao paulo|regiao metropolitana|abc paulista|fora de sp|fora da capital)\b/g, () => { iaAdd(R.f, 'zonas', 'gsp'); });
+    tira(/\b(?:regiao central|centro)\b/g, () => { iaAdd(R.f, 'zonas', 'centro'); });
+    // tipologia
+    tira(/\b(?:studios?|estudios?|kit ?nets?|kitinetes?|quitinetes?|lofts?)\b/g, () => { iaAdd(R.f, 'tipos', 'S'); });
+    tira(/\b(\d|um|uma|dois|duas|tres|quatro|cinco)\s*(?:(?:ou|e|a|-|\/)\s*(\d|um|uma|dois|duas|tres|quatro|cinco|mais)\s*)?(\+)?\s*(?:dorm(?:itorio)?s?|dts?|quartos?|q|d|suites?)\b/g, (m, a, b, mais) => {
+      const x = iaN(a); if(!x) return false;
+      const y = b === 'mais' || mais ? 3 : b ? iaN(b) : x;
+      for(let k = Math.min(x, y); k <= Math.max(x, y); k++) iaAdd(R.f, 'tipos', k >= 3 ? '3' : String(k));
+    });
+    tira(/\b([1-5])\s*\+(?=\s)/g, (m, a) => { for(let k = Math.min(+a, 3); k <= 3; k++) iaAdd(R.f, 'tipos', String(k)); });
+    tira(/\blojas?\b|\bponto comercial\b/g, () => { iaAdd(R.f, 'tipos', 'L'); });
+    // vaga e andar
+    tira(/\b(?:com|tenha|que tenha|tem)\s+(?:pelo menos\s+)?(\d|uma|duas|tres)?\s*vagas?\b/g, (m, n) => { R.f.vaga = n ? iaN(n) : 1; });
+    tira(/\b(\d|uma|duas|tres)\s*vagas?\b/g, (m, n) => { R.f.vaga = iaN(n) || 1; });
+    tira(/\bsem vagas?\b/g, () => {});
+    tira(/\b(?:a partir do|apartir do|acima do|do|no|minimo|min)\s*(\d{1,2})\s*(?:o\s+)?andar\b/g, (m, n) => { R.f.andar = +n; });
+    tira(/\b(\d{1,2})\s*(?:o\s+)?andar\b/g, (m, n) => { R.f.andar = +n; });
+    tira(/\bandar(?:es)? alt[oa]s?\b/g, () => { R.f.andar = 10; });
+    // faixa de preço ou de metragem: "entre 300 e 500 mil", "de 25 a 35 m2"
+    const U = '(mil|kk|k|milhoes|milhao|mi|reais|m2|metros quadrados|metro quadrado|metros|metro|mts|mt|m)';
+    const AREA = /^(m2|metros quadrados|metro quadrado|metros|metro|mts|mt)$/;
+    tira(rx('\\b(?:entre|de|dos|das|na faixa de|faixa de|valores de|precos de)?\\s*(?:r\\$\\s*)?' + IA_NRE + '(?:\\s*' + U + ')?\\s*(?:a|e|ate|aos|ao|as|-|/)\\s*(?:r\\$\\s*)?' + IA_NRE + '(?:\\s*' + U + ')?\\b'), (m, a, ua, b, ub) => {
+      const tipo = u => !u ? '' : (AREA.test(u) ? 'a' : u === 'm' ? '' : 'p');
+      if(ua && ub && tipo(ua) && tipo(ub) && tipo(ua) !== tipo(ub)) return false;   // "30 m2 até 1 milhão" não é faixa
+      const uu = ub || ua || '', yb = iaNum(b);
+      if(AREA.test(uu) || (uu === 'm' && yb < 300) || (!uu && yb >= 10 && yb < 100)){
+        const x = iaNum(a); if(!(x >= 10 && yb <= 1000 && yb > x)) return false;
+        R.f.amin = Math.floor(x); R.f.amax = Math.ceil(yb); return;
+      }
+      const mu = u => u === 'm' ? 'mil' : (u && !AREA.test(u) ? u : '');
+      let x = iaValor(a, mu(ua) || mu(ub), 'preco'), y = iaValor(b, mu(ub), 'preco');
+      if(!x || !y) return false;
+      if(x > y) [x, y] = [y, x];
+      if(x < 30000) return false;
+      R.f.pmin = x; R.f.pmax = y;
+    });
+    // preço com unidade: "até 400 mil", "400k", "1,2 mi", "R$ 380.000"
+    tira(rx(IA_CMP + '(?:de\\s+)?(?:r\\$\\s*)?' + IA_NRE + '\\s*(mil|kk|k|milhoes|milhao|mi|reais)\\b'), (m, cx, cn, ca, n, u) => { const v = iaValor(n, u, 'preco'); if(!(v >= 30000)) return false; iaFaixa(R.f, 'p', v, iaModo(cx, cn, ca)); });
+    tira(rx(IA_CMP + '(?:de\\s+)?r\\$\\s*' + IA_NRE + '\\b'), (m, cx, cn, ca, n) => { const v = iaValor(n, '', 'preco'); if(!(v >= 30000)) return false; iaFaixa(R.f, 'p', v, iaModo(cx, cn, ca)); });
+    // metragem: "30 m2", "acima de 40 metros", "uns 25m"
+    tira(rx(IA_CMP + '(?:de\\s+|com\\s+)?' + IA_NRE + '\\s*(?:m2|metros quadrados|metro quadrado|metros|metro|mts|mt)\\b'), (m, cx, cn, ca, n) => { const v = iaNum(n); if(!(v >= 10 && v <= 1000)) return false; iaFaixa(R.f, 'a', v, iaModo(cx, cn, ca, true)); });
+    tira(rx(IA_CMP + '(?:de\\s+|com\\s+)?' + IA_NRE + '\\s*m\\b'), (m, cx, cn, ca, n) => {
+      const v = iaNum(n);
+      if(v >= 10 && v < 300){ iaFaixa(R.f, 'a', v, iaModo(cx, cn, ca, true)); return; }
+      const p = iaValor(n, 'mil', 'preco'); if(!(p >= 30000)) return false; iaFaixa(R.f, 'p', p, iaModo(cx, cn, ca));
+    });
+    // "até 400" (sem "mil") e número solto: preço em milhares
+    tira(rx('\\b(?:(' + IA_CX + ')|(' + IA_CN + ')|(' + IA_CA + '))\\s+(?:de\\s+)?' + IA_NRE + '\\b'), (m, cx, cn, ca, n) => { const v = iaValor(n, '', 'preco'); if(!(v >= 30000)) return false; iaFaixa(R.f, 'p', v, iaModo(cx, cn, ca)); });
+    tira(rx('\\b' + IA_NRE + '\\b'), (m, n) => {
+      if(R.f.pmax || R.f.pmin) return false;
+      const v = iaNum(n);
+      if(v >= 100 && v < 1e3 && !/[.,]/.test(n)){ R.f.pmax = v * 1e3; return; }
+      if(v >= 30000 && v <= 5e7){ R.f.pmax = Math.round(v); return; }
+      return false;
+    });
+    // construtora
+    for(const [re, g] of voc.cons){ re.lastIndex = 0; if(re.test(t)){ t = t.replace(re, ' '); iaAdd(R.f, 'cons', g); } }
+    // o que sobrou: bairro (nome inteiro), depois erro de digitação, depois busca pelo nome do projeto
+    const toks = t.replace(/[$/+\-]/g, ' ').trim().split(/\s+/).filter(Boolean);
+    const usado = toks.map(() => false), bairros = [];
+    const marca = (i, n) => { for(let j = i; j < i + n; j++) usado[j] = true; };
+    for(let n = Math.min(5, toks.length); n >= 1; n--){
+      for(let i = 0; i + n <= toks.length; i++){
+        if(usado.slice(i, i + n).some(Boolean)) continue;
+        const b = voc.bairros.get(toks.slice(i, i + n).join(' '));
+        if(b){ if(!bairros.includes(b)) bairros.push(b); R.bairroPal.push(...toks.slice(i, i + n)); marca(i, n); }
+      }
+    }
+    for(let n = 3; n >= 1; n--){
+      for(let i = 0; i + n <= toks.length; i++){
+        const w = toks.slice(i, i + n);
+        if(usado.slice(i, i + n).some(Boolean)) continue;
+        if(w.some((x, j) => /\d/.test(x) || (IA_PARA.has(x) && !voc.palBairro.has(x) && !(IA_LIGA.has(x) && j > 0 && j < n - 1)))) continue;
+        if(w.every(x => voc.palavras.has(x))) continue;   // palavra que existe nos espelhos não é erro de digitação
+        const k = w.join(' '); if(k.length < 5) continue;
+        const max = k.length >= 9 ? 2 : 1;
+        let melhor = null, md = max + 1;
+        for(const [bk, bn] of voc.bairros){ if(bk[0] !== k[0] || bk.split(' ').length !== n) continue; const d = iaDist(k, bk, max); if(d < md){ md = d; melhor = bn; } }
+        if(melhor){ if(!bairros.includes(melhor)) bairros.push(melhor); R.bairroPal.push(...w); R.notas.push('Li “' + w.join(' ') + '” como ' + melhor + '.'); marca(i, n); }
+      }
+    }
+    for(let i = 0; i < toks.length; i++){
+      if(usado[i]) continue;
+      const w = toks[i];
+      if(IA_PARA.has(w) || w.length < 2) continue;
+      if(/^\d/.test(w)){ R.ign.push(w); continue; }
+      if(voc.palavras.has(w)){ q.push(w); continue; }
+      let melhor = null, md = 9;
+      if(w.length >= 5){
+        const max = w.length >= 8 ? 2 : 1;
+        for(const p of voc.palavras){ if(p[0] !== w[0] || Math.abs(p.length - w.length) > max) continue; const d = iaDist(w, p, max); if(d <= max && d < md){ md = d; melhor = p; } }
+      }
+      if(melhor){ q.push(melhor); R.notas.push('Li “' + w + '” como “' + melhor + '”.'); }
+      else R.ign.push(w);
+    }
+    if(q.length) R.f.q = [...new Set(q)].join(' ');
+    if(bairros.length) R.f.bairros = bairros;
+    R.local = !!(R.f.q || R.f.bairros || R.f.zonas || R.f.cons);
+    return R;
+  }
+  // junta com a busca anterior quando a frase só ajusta ("e com vaga?", "só 1 dorm", "agora em Perdizes")
+  function iaMontar(R, prev, txt, F){
+    const n = iaPrep(txt).trim();
+    const conector = /^(?:e|com|sem|so|somente|apenas|agora|mas|tambem|troca|muda|mude|so que|porem)\b/.test(n);
+    const temCrit = Object.keys(R.f).length > 0 || !!R.ordem || Object.keys(R.limpa).length > 0;
+    const juntar = !!(prev && prev.f) && temCrit && (conector || (!R.local && n.split(' ').length <= 3));
+    let f;
+    if(juntar){
+      f = JSON.parse(JSON.stringify(prev.f));
+      if(R.local || R.limpa.local){ f.q = ''; f.bairros = []; f.zonas = []; f.cons = []; }
+      if('pmin' in R.f || 'pmax' in R.f){ f.pmin = 0; f.pmax = 0; }
+      if('amin' in R.f || 'amax' in R.f){ f.amin = 0; f.amax = 0; }
+      if(R.limpa.preco){ f.pmin = 0; f.pmax = 0; f.modo = 'pp'; f.be = 0; f.bm = 0; f.bf = 0; f.m2 = 0; }
+      if(R.limpa.tipos) f.tipos = [];
+      if(R.limpa.area){ f.amin = 0; f.amax = 0; }
+      for(const k in R.f){
+        const v = R.f[k];
+        if(Array.isArray(v)) f[k] = (k === 'tipos' || k === 'fases') ? v.slice() : [...new Set((f[k] || []).concat(v))];
+        else f[k] = v;
+      }
+    }else f = Object.assign(F(), JSON.parse(JSON.stringify(R.f)));
+    f.livres = true; f.perto = null;
+    return {f, juntou: juntar};
+  }
+  // IA-LEITOR-FIM
+
+  const IA = {msgs: [], voc: null, vocP: null, rolo: 0};
+  const IA_K = 'espelhos-ia-recentes';
+  const IA_EXEMPLOS = ['studio em Pinheiros até 400 mil', '2 dorms na Vila Mariana com vaga', 'à vista até 250 mil na zona leste', 'lançamento em Moema',
+    'pronto para morar em Perdizes', 'entrada de 30 mil e parcela de 2 mil'];
+  const IA_ICO = '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 11.6c0 4.3-3.8 7.6-8.5 7.6-1.2 0-2.4-.2-3.4-.6L3.5 20l1.3-3.9C4 14.8 3.5 13.3 3.5 11.6 3.5 7.3 7.3 4 12 4s8.5 3.3 8.5 7.6z"/><circle cx="11.3" cy="11.2" r="2.7"/><path d="m13.3 13.2 2 2"/></svg>';
+  const iaVoc = () => { if(!IA.voc || IA.vocP !== S.P){ IA.voc = iaVocDe(S.P, GRUPOS, quemDe); IA.vocP = S.P; } return IA.voc; };
+  function iaRecentes(){ try{ const a = JSON.parse(LS.get(IA_K) || '[]'); return Array.isArray(a) ? a.filter(x => typeof x === 'string').slice(0, 6) : []; }catch(e){ return []; } }
+  function iaGuardaRecente(t){ const a = iaRecentes().filter(x => norm(x) !== norm(t)); a.unshift(t); LS.set(IA_K, JSON.stringify(a.slice(0, 6))); }
+  const iaClone = f => JSON.parse(JSON.stringify(f));
+  const IA_ORD_CHIP = ['q', 'bairros', 'zonas', 'cons', 'tipos', 'area', 'preco', 'modo', 'bolso', 'm2', 'vaga', 'andar', 'ent', 'fases', 'cats', 'extras'];
+  const iaChipPos = k => { const i = IA_ORD_CHIP.indexOf(k.split(':')[0]); return i < 0 ? 99 : i; };
+  const iaChips = f => filtrosAtivos(f).filter(x => x[0] !== 'livres').map((x, i) => [x, i]).sort((a, b) => (iaChipPos(a[0][0]) - iaChipPos(b[0][0])) || a[1] - b[1]).map(x => x[0]);
+  const iaBRL = v => brlCurto(v).replace('R$ ', 'R$\u00a0');
+  const iaTemLocal = f => !!(f.q || f.bairros.length || f.zonas.length || f.cons.length);
+  function iaTirar(f, k){ tirarFiltro(k, f); if(k === 'preco') f.modo = 'pp'; }
+  const iaOrdem = o => ORDENS[o] ? o : 'preco';
+
+  // resultado de uma pergunta: projetos com as unidades livres que passam, guardado até mudar o espelho
+  function iaRes(m){
+    const chave = [S.geradoEm, S.Uem, S.Bem || 0, m.ordem, m.rev || 0].join('|');
+    if(m.cache && m.cache.k === chave) return m.cache.res;
+    const f = m.f, res = completar(resultado(f), f);
+    const pr = u => { const v = prU(u, f); return v > 0 ? v : 1e12; };
+    for(const r of res){
+      const us = r.us || (S.U ? (S.U.get(r.p.id) || []) : null);
+      if(us){ r.lista = us.slice().sort((a, b) => pr(a) - pr(b)); r.nU = us.length; const v0 = r.lista.length ? prU(r.lista[0], f) : 0; if(v0 > 0) r.min = v0; }
+      else{ r.lista = null; r.nU = null; }
+    }
+    res.sort(ORDENS[iaOrdem(m.ordem)]);
+    m.cache = {k: chave, res};
+    return res;
+  }
+  function iaContar(f){ let n = 0; for(const r of resultado(f)) n += r.us ? r.us.length : (S.U ? (S.U.get(r.p.id) || []).length : 1); return n; }
+
+  async function iaPerguntar(txt){
+    txt = String(txt || '').trim().slice(0, 200); if(!txt) return;
+    if(IA_RESET.test(iaPrep(txt).trim())){ IA.msgs = []; iaPintar(); return; }
+    iaGuardaRecente(txt);
+    const R = iaLer(txt, iaVoc());
+    const prev = [...IA.msgs].reverse().find(m => m.f);
+    const m = {txt, notas: R.notas.slice(), ign: R.ign.slice(), mostra: 5, abertos: new Set(), f: null, ordem: 'preco'};
+    if(Object.keys(R.f).length || R.ordem || Object.keys(R.limpa).length){
+      const r = iaMontar(R, prev, txt, F0);
+      m.f = r.f; m.ordem = R.ordem || (r.juntou && prev.ordem) || 'preco';
+      if(r.juntou) m.notas.unshift('Continuei da busca anterior.');
+      m.bairroPal = R.bairroPal;
+    }
+    IA.msgs.push(m); if(IA.msgs.length > 30) IA.msgs.splice(0, IA.msgs.length - 30);
+    iaPintar(IA.msgs.length - 1);
+    if(!m.f) return;
+    let esperou = false;
+    if(!S.U){ esperou = true; await carregarUnidades(); }
+    if(bolsoLigado(m.f) && !S.B){ esperou = true; await carregarBolso(); }
+    // a palavra era bairro e nome de projeto ao mesmo tempo: sem nada no bairro, tenta pelo nome
+    if(S.U && m.f.bairros.length && m.bairroPal && m.bairroPal.length && !iaRes(m).length){
+      const f2 = iaClone(m.f); f2.bairros = []; f2.q = [f2.q, ...m.bairroPal].filter(Boolean).join(' ');
+      const m2 = Object.assign({}, m, {f: f2, cache: null});
+      if(iaRes(m2).length){ m.f = f2; m.cache = null; m.notas.push('Não tinha nada no bairro; busquei “' + m.bairroPal.join(' ') + '” pelo nome e endereço.'); esperou = true; }
+    }
+    if(esperou) iaPintar(IA.msgs.indexOf(m), true);
+  }
+  function iaNova(txt, f, ordem){
+    const m = {txt, notas: [], ign: [], mostra: 5, abertos: new Set(), f, ordem: iaOrdem(ordem)};
+    IA.msgs.push(m); iaPintar(IA.msgs.length - 1);
+  }
+
+  // ---------- telas ----------
+  function iaIntroHtml(){
+    const rec = iaRecentes();
+    const bt = t => '<button type="button" class="pilula peq" data-acao="ia-ex" data-t="' + esc(t) + '">' + esc(t) + '</button>';
+    return '<div class="ia-intro"><p class="ia-oi">Escreva do jeito que o cliente pediu: bairro ou projeto, valor, à vista, dormitórios, metragem, entrega, entrada e parcela. ' +
+      'Eu procuro nas unidades livres dos espelhos e mostro da mais em conta para a mais cara.</p>' +
+      (rec.length ? '<h3 class="ia-sub">Suas últimas buscas</h3><div class="ia-ex">' + rec.map(bt).join('') + '</div>' : '') +
+      '<h3 class="ia-sub">Por exemplo</h3><div class="ia-ex">' + IA_EXEMPLOS.map(bt).join('') + '</div></div>';
+  }
+  function iaUnidHtml(p, u, f){
+    const v = prU(u, f);
+    const desc = [u.k && f.tipos.length !== 1 ? tipoNome(u.k) : '', u.a ? fmtM2(u.a) : '', andarCurto(u.at), vagaTxt(u.vg), u.f & 1 ? 'mobiliado' : ''].filter(Boolean).join(', ');
+    return '<li><button type="button" class="ia-u" data-acao="ia-u" data-p="' + esc(p.id) + '" data-n="' + esc(u.n) + '" aria-label="Abrir a unidade ' + esc(u.n) + ' do ' + esc(p.nome) + '">' +
+      '<span class="ia-un">' + esc(u.n) + '</span><span class="ia-ud">' + esc(desc) + '</span><span class="ia-uv">' + (v > 0 ? esc(BRL(v)) : '<small>sem preço</small>') + '</span></button></li>';
+  }
+  function iaProjHtml(r, m, i){
+    const p = r.p, f = m.f, aberto = m.abertos.has(p.id), lim = aberto ? 20 : 3, us = r.lista || [];
+    const linha2 = [entregaCurta(p), m.ordem === 'vendidos' && p.v7 ? plural(p.v7, 'venda', 'vendas') + ' na semana' : ''].filter(Boolean).join(', ');
+    let h = '<li class="ia-proj"><a class="ia-pcab" href="#/p/' + esc(p.id) + '" data-acao="ia-proj">' + miniProj(p, 'peq') +
+      '<span class="ia-pm"><b>' + esc(p.nome) + '</b><small>' + esc([quemDe(p), p.bairro].filter(Boolean).join(', ')) + '</small><small>' + esc(linha2) + '</small></span>' +
+      '<span class="ia-pf">' + (r.min > 0 ? '<small>a partir de</small><b>' + esc(iaBRL(r.min)) + '</b>' : '') + (r.nU != null ? '<small>' + esc(plural(r.nU, 'unidade', 'unidades')) + '</small>' : '') + '</span></a>';
+    if(us.length){
+      h += '<ul class="ia-us">' + us.slice(0, lim).map(u => iaUnidHtml(p, u, f)).join('') + '</ul>';
+      if(us.length > lim) h += aberto ? '<a class="ia-mais-u" href="#/p/' + esc(p.id) + '" data-acao="ia-proj">Ver as ' + us.length + ' no espelho do projeto</a>'
+        : '<button type="button" class="ia-mais-u" data-acao="ia-mais-u" data-i="' + i + '" data-p="' + esc(p.id) + '">' + (us.length - lim > 17 ? 'Ver mais 17 de ' + (us.length - lim) : us.length - lim === 1 ? 'Ver a outra unidade' : 'Ver as outras ' + (us.length - lim)) + '</button>';
+    }
+    return h + '</li>';
+  }
+  function iaMsgHtml(m, i, ultima){
+    let h = '<div class="ia-eu" data-im="' + i + '"><p>' + esc(m.txt) + '</p></div><div class="ia-ela">';
+    const ignL = m.ign.map(w => '“' + w + '”').join(', ');
+    const ign = !m.ign.length ? '' : (m.f && !iaTemLocal(m.f) && m.ign.some(w => /[a-z]{3}/.test(w))) ? 'Não achei ' + ignL + ' nos espelhos, então procurei em todos os bairros.' : 'Não usei ' + ignL + '.';
+    if(!m.f){
+      return h + '<p class="ia-res">Não entendi o que buscar.</p><p class="ia-nota">Escreva o bairro ou o projeto, o valor, a tipologia ou a metragem. Por exemplo: studio em Pinheiros até 400 mil.' + (ign ? ' ' + esc(ign) : '') + '</p></div>';
+    }
+    const f = m.f, chips = iaChips(f);
+    h += '<div class="ia-ent"><span class="ia-ent-t">Entendi</span>' + (chips.length ? chips.map(([k, rot]) => '<span class="ia-chip">' + esc(rot) +
+      (ultima ? '<button type="button" data-acao="ia-tira" data-i="' + i + '" data-k="' + esc(k) + '" aria-label="Tirar ' + esc(rot) + '">' + ICO.x + '</button>' : '') + '</span>').join('') : '<span class="ia-chip">Todos os espelhos</span>') + '</div>';
+    const notas = [m.notas.join(' '), ign].filter(Boolean).join(' ');
+    if(notas) h += '<p class="ia-nota">' + esc(notas) + '</p>';
+    if(!S.U && !S.Uerro) return h + '<p class="ia-nota" aria-busy="true">Carregando as unidades livres…</p></div>';
+    const res = iaRes(m);
+    if(!res.length){
+      h += '<p class="ia-res">Nada livre com isso agora.</p>';
+      const sug = chips.map(([k, rot]) => { const f2 = iaClone(f); iaTirar(f2, k); return {k, rot, n: iaContar(f2)}; }).filter(x => x.n > 0).sort((a, b) => b.n - a.n).slice(0, 3);
+      if(sug.length) h += '<p class="ia-nota">Afrouxando um critério:</p><div class="ia-ex">' + sug.map(x => '<button type="button" class="pilula peq" data-acao="ia-relax" data-i="' + i + '" data-k="' + esc(x.k) + '" data-r="' + esc(x.rot) + '">Sem “' + esc(x.rot) + '”<span class="n">' + esc(x.n.toLocaleString('pt-BR')) + '</span></button>').join('') + '</div>';
+      return h + '</div>';
+    }
+    const tot = res.reduce((s, r) => s + (r.nU || 0), 0);
+    let mn = null; for(const r of res) if(r.min > 0 && (mn == null || r.min < mn)) mn = r.min;
+    h += '<p class="ia-res">' + (S.U ? esc(plural(tot, 'unidade livre', 'unidades livres')) + ' em ' : '') + esc(plural(res.length, 'projeto', 'projetos')) +
+      (mn ? ', a partir de ' + esc(iaBRL(mn)) + (f.modo === 'pv' ? ' à vista' : '') : '') + '.</p>';
+    const ords = [['preco', 'Mais em conta'], ['vendidos', 'Mais vendidos']];
+    if(!ords.some(o => o[0] === m.ordem)) ords.push([m.ordem, (ORDEM_TXT.find(o => o[0] === m.ordem) || [0, 'Outra ordem'])[1]]);
+    h += '<div class="seg ia-seg" role="group" aria-label="Ordem das opções">' + ords.map(([k, rot]) => '<button type="button" data-acao="ia-ordem" data-i="' + i + '" data-v="' + k + '" aria-pressed="' + (m.ordem === k) + '">' + esc(rot) + '</button>').join('') + '</div>';
+    h += '<ol class="ia-projs">' + res.slice(0, m.mostra).map(r => iaProjHtml(r, m, i)).join('') + '</ol>';
+    if(res.length > m.mostra) h += '<button type="button" class="btn ia-mais" data-acao="ia-mais-p" data-i="' + i + '">Mostrar mais ' + Math.min(5, res.length - m.mostra) + ' de ' + (res.length - m.mostra) + ' projetos</button>';
+    h += '<a class="btn ia-ver" href="#/imoveis" data-acao="ia-ver" data-i="' + i + '">' + ICO.lista + '<span>Abrir no Imóveis para marcar e mandar</span></a>';
+    return h + '</div>';
+  }
+  function iaCorpoHtml(){
+    if(!IA.msgs.length) return iaIntroHtml();
+    return '<div class="ia-log" role="log" aria-live="polite">' + IA.msgs.map((m, i) => iaMsgHtml(m, i, i === IA.msgs.length - 1)).join('') + '</div>' +
+      '<button type="button" class="link-mais ia-limpar" data-acao="ia-limpar">Começar outra busca</button>';
+  }
+  const iaPeHtml = () => '<form id="ia-form" class="ia-form" autocomplete="off" role="search"><label class="sr" for="ia-q">O que o cliente procura</label>' +
+    '<input id="ia-q" type="search" enterkeyhint="search" data-input="ia-q" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="200" placeholder="Ex.: studio em Pinheiros até 400 mil">' +
+    '<button type="submit" class="ia-env" aria-label="Buscar">' + ICO.enviar + '</button></form><p class="ia-previa" id="ia-previa" aria-live="polite"></p>';
+  // repinta a conversa; foco = índice da pergunta que deve ficar no topo, manter = não mexe na rolagem
+  function iaPintar(foco, manter){
+    const d = $('#folha-ia'); if(!d || !d.isConnected) return;
+    const c = d.querySelector('.folha-corpo'), y = c.scrollTop;
+    c.innerHTML = iaCorpoHtml();
+    if(manter){ c.scrollTop = y; return; }
+    const el = foco != null ? c.querySelector('[data-im="' + foco + '"]') : null;
+    if(el) c.scrollTop += el.getBoundingClientRect().top - c.getBoundingClientRect().top - 8; else c.scrollTop = foco == null ? 0 : c.scrollHeight;
+  }
+  function iaAbrir(voltar){
+    abrirFolha('ia', 'Assistente', iaCorpoHtml(), iaPeHtml(), 'folha-alta folha-ia');
+    const d = $('#folha-ia'); if(!d) return;
+    const c = d.querySelector('.folha-corpo');
+    c.scrollTop = voltar ? (IA.rolo || 0) : c.scrollHeight;
+    if(!voltar){ const i = $('#ia-q'); if(i){ try{ i.focus({preventScroll: true}); }catch(e){ i.focus(); } } }
+    if(!S.U) Promise.resolve(carregarUnidades()).then(() => { if(IA.msgs.length) iaPintar(null, true); }).catch(() => {});
+  }
+  function iaPrevia(txt){
+    const el = $('#ia-previa'); if(!el) return;
+    txt = String(txt || '').trim();
+    if(txt.length < 3 || IA_RESET.test(iaPrep(txt).trim())){ el.textContent = ''; return; }
+    const R = iaLer(txt, iaVoc());
+    if(!Object.keys(R.f).length && !R.ordem && !Object.keys(R.limpa).length){ el.textContent = ''; return; }
+    const prev = [...IA.msgs].reverse().find(m => m.f);
+    const {f, juntou} = iaMontar(R, prev, txt, F0);
+    const rot = iaChips(f).map(x => x[1]).join(', ') || 'todos os espelhos';
+    let n = '';
+    if(S.U){ const tot = iaContar(f); n = tot ? ' ' + plural(tot, 'unidade', 'unidades') + '.' : ' Nada livre.'; }
+    el.innerHTML = '<b>Entendi</b> ' + esc((juntou ? 'junto com a anterior: ' : '') + rot) + '.' + esc(n);
+  }
+
+  // ---------- balão no canto ----------
+  (() => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'ia-bolha'; b.dataset.acao = 'ia-abrir'; b.title = 'Assistente de busca';
+    b.setAttribute('aria-label', 'Assistente: escreva o que o cliente procura');
+    b.innerHTML = IA_ICO;
+    document.body.appendChild(b);
+    let y0 = window.scrollY;
+    window.addEventListener('scroll', () => {
+      const y = window.scrollY, d = y - y0; if(Math.abs(d) < 8) return;
+      document.body.classList.toggle('ia-some', d > 0 && y > 120); y0 = y;
+    }, {passive: true});
+  })();
+  ACOES_X['ia-abrir'] = () => iaAbrir();
+  ACOES_X['ia-ex'] = el => iaPerguntar(el.dataset.t);
+  ACOES_X['ia-limpar'] = () => { IA.msgs = []; iaPintar(); const i = $('#ia-q'); if(i) i.focus(); };
+  ACOES_X['ia-ordem'] = el => { const m = IA.msgs[+el.dataset.i]; if(!m) return; m.ordem = iaOrdem(el.dataset.v); iaPintar(null, true); };
+  ACOES_X['ia-mais-p'] = el => { const m = IA.msgs[+el.dataset.i]; if(!m) return; m.mostra += 5; iaPintar(null, true); };
+  ACOES_X['ia-mais-u'] = el => { const m = IA.msgs[+el.dataset.i]; if(!m) return; m.abertos.add(el.dataset.p); iaPintar(null, true); };
+  ACOES_X['ia-tira'] = el => { const m = IA.msgs[+el.dataset.i]; if(!m || !m.f) return; iaTirar(m.f, el.dataset.k); m.rev = (m.rev || 0) + 1; m.mostra = 5; iaPintar(null, true); };
+  ACOES_X['ia-relax'] = el => { const m = IA.msgs[+el.dataset.i]; if(!m || !m.f) return; const f2 = iaClone(m.f); iaTirar(f2, el.dataset.k); iaNova('Sem “' + el.dataset.r + '”', f2, m.ordem); };
+  ACOES_X['ia-proj'] = (el, ev) => { ev.preventDefault(); const h = el.getAttribute('href'); fecharFolhas(); location.hash = h; };
+  ACOES_X['ia-ver'] = (el, ev) => {
+    ev.preventDefault();
+    const m = IA.msgs[+el.dataset.i]; if(!m || !m.f) return;
+    Object.assign(S.f, F0(), iaClone(m.f), {ver: 'unidades', ordem: iaOrdem(m.ordem), mostra: 12});
+    S.ui.unidMostra = 40; S.scroll['#/imoveis'] = 0; salvarF();
+    fecharFolhas();
+    if(location.hash === '#/imoveis') render(); else location.hash = '#/imoveis';
+  };
+  ACOES_X['ia-u'] = async el => {
+    const id = el.dataset.p, n = el.dataset.n, c = $('#folha-ia .folha-corpo');
+    IA.rolo = c ? c.scrollTop : 0;
+    el.setAttribute('aria-busy', 'true');
+    try{ await detalhe(id); }catch(e){ el.removeAttribute('aria-busy'); toast('Sem conexão para abrir a unidade agora.'); return; }
+    el.removeAttribute('aria-busy');
+    const hash = location.hash;
+    abrirUnidadeEsp(id, n);
+    const d = $('#folha-un'); if(!d) return;
+    d.addEventListener('close', () => setTimeout(() => { if(location.hash === hash && !$('#folhas dialog[open]')) iaAbrir(true); }, 80), {once: true});
+  };
+  INPUTS_X['ia-q'] = el => depois('ia', 140, () => iaPrevia(el.value));
+  SUBMITS_X['ia-form'] = form => {
+    const i = form.querySelector('input'), v = i.value.trim(); if(!v) return;
+    i.value = ''; iaPrevia('');
+    iaPerguntar(v);
+    if(matchMedia('(max-width: 1023.98px)').matches) i.blur();
+  };
+
   try{ matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { if((LS.get(K.tema) || 'escuro') === 'sistema') aplicarTema('sistema'); }); }catch(e){}
   if(S.cod){
     const c = cacheLido();
