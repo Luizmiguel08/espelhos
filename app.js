@@ -3879,7 +3879,7 @@
     if(box.dataset.v !== html){ box.innerHTML = html; box.dataset.v = html; }
     $$('[data-aba]', box).forEach(a => { if(a.dataset.aba === abaAtual) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     const mais = $('#nav [data-aba="mais"]');
-    if(mais){ const naMais = ['mais', 'comparar', 'posts', 'avisos', 'enviadas', 'docs', 'resumo', 'escritorio', 'perfil'].includes(abaAtual); if(naMais) mais.setAttribute('aria-current', 'page'); else mais.removeAttribute('aria-current'); }
+    if(mais){ const naMais = ['mais', 'radar', 'comparar', 'posts', 'avisos', 'enviadas', 'docs', 'resumo', 'escritorio', 'perfil'].includes(abaAtual); if(naMais) mais.setAttribute('aria-current', 'page'); else mais.removeAttribute('aria-current'); }
   }
   const _atualizarLateral = atualizarLateral;
   atualizarLateral = function(){ _atualizarLateral(); atualizarNavX(); };
@@ -9130,6 +9130,211 @@
     iaPerguntar(v);
     if(matchMedia('(max-width: 1023.98px)').matches) i.blur();
   };
+
+  // ---------------- x_radar.js ----------------
+  // ================= RADAR: lançamentos e oportunidades antes do mercado =================
+  // Todo dia o radar procura no Google, nos sites das construtoras, em portais, notícias e na base da Órulo os
+  // lançamentos no formato do que a gente vende (studio a 2 dorms perto do metrô, ticket e fluxo como T.O.M. Paraíso,
+  // Polo Paulista e Nurban Consolação) e grava na tabela radar do servidor. O app só lê (corretor_radar). O administrador
+  // vê também o que ainda não foi liberado e libera, esconde ou descarta (radar_marcar).
+  {
+    const RD = {itens: null, admin: false, rodou: null, novos: 0, em: 0, carregando: null, erro: false, erroEm: 0, filtro: 'todos', visto: null};
+    const RD_VISTO = 'espelhos-radar-visto';
+    const RD_VALE = 5 * 60e3;
+    const RD_ST = {breve: 'Breve lançamento', lancamento: 'Lançou agora', vendendo: 'Vendendo rápido'};
+    const RD_SUB = {breve: 'Breve lançamento', lancamento: 'Lançamento', vendendo: 'Lançamento vendendo rápido'};
+    const RD_FILTROS = [['todos', 'Tudo'], ['breve', 'Breve'], ['lancamento', 'Lançados'], ['vendendo', 'Vendendo']];
+    const RD_MSG_COD = 'O código do time mudou. Entre de novo com o código novo.';
+    const rdIco = svg('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12l6.4-6.4"/>', 1.7);
+    const rdIcoVideo = svg('<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10.5l5-3v9l-5-3"/>', 1.7);
+    const rdIcoLink = svg('<path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/>', 1.7);
+
+    const rdMes = ym => (ym && mesAno(ym)) || '';
+    const rdT = iso => { const t = Date.parse(iso || ''); return isFinite(t) ? t : 0; };
+    const rdLista = (x, n) => (Array.isArray(x) ? x : []).filter(f => f && urlSegura(f.u)).slice(0, n || 40);
+    const rdFotos = r => rdLista(r.imagens).map(f => ({src: urlSegura(f.u), t: String(f.t || '')}));
+    const rdPlantas = r => rdLista(r.plantas).map(f => ({src: urlSegura(f.u), t: String(f.t || 'Planta'), sub: ''}));
+    const rdNovo = r => !!(RD.visto && rdT(r.achado_em) > rdT(RD.visto));
+    const rdSigla = r => String(r.incorporadora || r.nome || '?').split(/\s+/).filter(w => /^[A-Za-zÀ-ú0-9]/.test(w)).map(w => w[0]).join('').slice(0, 3).toUpperCase();
+    const rdHost = u => { try{ return new URL(u).hostname.replace(/^www\./, ''); }catch(e){ return ''; } };
+    const rdNum = n => (+n).toLocaleString('pt-BR', {maximumFractionDigits: 2});
+    const rdOrdem = (a, b) => (rdNovo(b) - rdNovo(a)) || ((a.prioridade || 2) - (b.prioridade || 2)) || (rdT(b.achado_em) - rdT(a.achado_em));
+    function rdQuando(iso){   // "hoje às 7h05", "ontem às 7h", "em 10/12"
+      const t = rdT(iso); if(!t) return '';
+      const d = new Date(t), hoje = new Date(), ont = new Date(hoje.getTime() - 864e5);
+      const h = d.getHours() + 'h' + (d.getMinutes() ? String(d.getMinutes()).padStart(2, '0') : '');
+      if(d.toDateString() === hoje.toDateString()) return 'hoje às ' + h;
+      if(d.toDateString() === ont.toDateString()) return 'ontem às ' + h;
+      return 'em ' + d.toLocaleDateString('pt-BR', {day: '2-digit', month: '2-digit'});
+    }
+    function rdData(r){   // a linha de data do cartão
+      const l = rdMes(r.lancamento);
+      if(r.status === 'breve') return l ? 'Lançamento previsto para ' + l : 'Lançamento ainda sem data';
+      if(r.status === 'vendendo') return [r.vendidas_pct > 0 ? r.vendidas_pct + '% vendido' : '', l ? 'lançou em ' + l : ''].filter(Boolean).join(', ');
+      return l ? 'Lançou em ' + l : '';
+    }
+
+    function rdCarregar(forcar){
+      if(!S.cod) return Promise.resolve();
+      if(!forcar && RD.em && Date.now() - RD.em < RD_VALE) return Promise.resolve();
+      if(!forcar && RD.erro && Date.now() - RD.erroEm < 30e3) return Promise.resolve();
+      if(RD.carregando) return RD.carregando;
+      const alvo = location.hash;
+      RD.carregando = rpc('corretor_radar', {p_codigo: S.cod})
+        .then(r => {
+          if(!r || r.ok === false) throw new Error('radar');
+          RD.itens = (Array.isArray(r.itens) ? r.itens : []).filter(x => x && x.id && x.nome);
+          RD.admin = !!r.admin; RD.rodou = r.rodou_em || null; RD.novos = +r.novos || 0;
+          if(RD.visto == null) RD.visto = LS.get(RD_VISTO) || '';   // o "Novo" compara com a visita anterior e vale a sessão inteira
+          RD.em = Date.now(); RD.erro = false;
+        })
+        .catch(e => { if(codigoInvalido(e)){ sair(RD_MSG_COD); return; } RD.erro = true; RD.erroEm = Date.now(); })
+        .finally(() => { RD.carregando = null; if(location.hash === alvo && S.cod) render(); });
+      return RD.carregando;
+    }
+    const rdMarcarVisto = () => LS.set(RD_VISTO, new Date().toISOString());
+    const rdErroHtml = () => '<div class="faixa-aviso" role="alert"><div class="aviso erro">' + ICO.nuvem + '<p>Não consegui abrir o radar agora.</p></div><button type="button" class="btn" data-acao="rd-tentar">Tentar de novo</button></div>';
+
+    function rdSub(){
+      const base = 'Lançamentos e oportunidades no nosso formato, antes do mercado.';
+      if(!RD.em || !RD.rodou) return base;
+      return base + ' O radar passou ' + rdQuando(RD.rodou) + (RD.novos > 0 ? ' e trouxe ' + plural(RD.novos, 'novo', 'novos') : '') + '.';
+    }
+    function rdCard(r){
+      const foto = rdFotos(r)[0];
+      const capa = foto ? imgTag(foto.src, 'Foto do ' + r.nome, '', {w: 720, sizes: SIZES_CARD, sigla: rdSigla(r)})
+        : '<span class="capa-vazia" aria-hidden="true"><b>' + esc(rdSigla(r)) + '</b><small>Sem foto ainda</small></span>';
+      const selos = '<span class="card-selos"><span class="selo' + (r.status === 'vendendo' ? ' ouro' : '') + '">' + esc(RD_ST[r.status] || 'No radar') + '</span>' +
+        (rdNovo(r) ? '<span class="selo">Novo</span>' : '') + (RD.admin && !r.visivel ? '<span class="selo">Só você vê</span>' : '') + '</span>';
+      const info = [r.tipologias, rdData(r)].filter(Boolean).join('. ');
+      const preco = +r.preco_min > 0 ? '<span class="card-preco"><small>A partir de</small><b class="num">' + esc(BRL(+r.preco_min)) + '</b></span>' : '<span class="card-preco sem">Preço ainda não saiu</span>';
+      const tag = r.parecido ? 'No formato do ' + r.parecido : r.parceira ? 'Construtora que já vendemos' : '';
+      return '<a class="card rd-card" href="#/radar/' + encodeURIComponent(r.id) + '"><span class="card-foto">' + capa + selos + '</span>' +
+        '<span class="card-corpo"><span class="card-quem">' + esc([r.incorporadora, r.bairro].filter(Boolean).join(', ')) + '</span><span class="card-nome">' + esc(r.nome) + '</span>' + preco +
+        (info ? '<span class="card-info">' + esc(info) + '.</span>' : '') + (r.porque ? '<span class="rd-porque">' + esc(r.porque) + '</span>' : '') +
+        (tag ? '<span class="card-match">' + esc(tag) + '</span>' : '') + '</span></a>';
+    }
+    const rdBt = (r, v, rot, pri) => '<button type="button" class="btn' + (pri ? ' btn-pri' : '') + '" data-acao="rd-marcar" data-id="' + esc(r.id) + '" data-v="' + v + '">' + esc(rot) + '</button>';
+    const rdRevHtml = r => '<div class="rd-rev">' + rdCard(r) + '<div class="rd-rev-bt">' + rdBt(r, 'liberar', 'Liberar para o time', true) + rdBt(r, 'descartar', 'Descartar') + '</div></div>';
+    function rdSinalHtml(r, rev){
+      const f = rdLista(r.fontes, 1)[0];
+      const pe = [f ? '<a href="' + esc(urlSegura(f.u)) + '" target="_blank" rel="noopener">' + esc(f.t || rdHost(f.u)) + '</a>' : '', r.achado_em ? esc('Visto ' + rdQuando(r.achado_em)) : ''].filter(Boolean).join('. ');
+      return '<li class="rd-sinal"><b>' + esc(r.nome) + '</b><p>' + esc(r.porque || '') + '</p>' + (r.acao ? '<p class="rd-sinal-acao">' + esc(r.acao) + '</p>' : '') +
+        (pe ? '<p class="rd-sinal-pe">' + pe + '</p>' : '') + (rev ? '<div class="rd-rev-bt">' + rdBt(r, 'liberar', 'Liberar', true) + rdBt(r, 'descartar', 'Descartar') + '</div>' : '') + '</li>';
+    }
+    function rdEspelhosHtml(){   // "dentro do espelho": quem mais vendeu nos nossos projetos em 7 dias
+      const lst = (S.P && S.P.length ? rankingDe('vendas') : []).filter(p => p.v7 > 0).slice(0, 3);
+      if(!lst.length) return '';
+      return '<section class="rd-sec ranking-box" aria-labelledby="rd-esp-t"><div class="sec-cab"><h2 class="t-3" id="rd-esp-t">Saindo rápido nos nossos espelhos</h2><span class="sub">7 dias</span></div><ol class="ranking">' +
+        lst.map((p, i) => '<li><a href="#/p/' + esc(p.id) + '"><span class="pos num">' + (i + 1) + '</span>' + miniProj(p) +
+          '<span class="meio"><b>' + esc(p.nome) + '</b><span>' + esc([quemDe(p), p.bairro].filter(Boolean).join(', ')) + '</span></span>' +
+          '<span class="fim"><b class="num ouro">' + p.v7 + '</b><span>' + (p.v7 === 1 ? 'venda' : 'vendas') + '</span></span></a></li>').join('') + '</ol></section>';
+    }
+    function rdCorpo(){
+      if(!RD.em) return RD.erro ? rdErroHtml() : avEsq(300, 300, 300);
+      const its = RD.itens || [], proj = its.filter(r => r.tipo !== 'sinal'), sin = its.filter(r => r.tipo === 'sinal');
+      const pub = proj.filter(r => r.visivel), f = RD.filtro;
+      const rev = RD.admin ? proj.filter(r => !r.visivel).sort(rdOrdem) : [], revS = RD.admin ? sin.filter(r => !r.visivel) : [];
+      const lst = pub.filter(r => f === 'todos' || r.status === f).sort(rdOrdem);
+      let h = '';
+      if(rev.length || revS.length) h += '<section class="rd-sec rd-revisar" aria-labelledby="rd-rev-t"><div class="sec-cab"><h2 class="t-2" id="rd-rev-t">Para você revisar</h2><span class="sub">Só você vê</span></div>' +
+        (rev.length ? '<div class="grade-cards">' + rev.map(rdRevHtml).join('') + '</div>' : '') + (revS.length ? '<ul class="rd-sinais">' + revS.map(r => rdSinalHtml(r, true)).join('') + '</ul>' : '') + '</section>';
+      if(pub.length) h += '<div class="seg rd-seg" role="group" aria-label="Filtrar o radar">' + RD_FILTROS.map(([k, rot]) => {
+        const n = k === 'todos' ? pub.length : pub.filter(r => r.status === k).length;
+        return '<button type="button" data-acao="rd-filtro" data-v="' + k + '" aria-pressed="' + (f === k) + '">' + esc(rot) + (n ? '<span class="num">' + n + '</span>' : '') + '</button>';
+      }).join('') + '</div>';
+      if(lst.length) h += '<div class="grade-cards">' + lst.map(rdCard).join('') + '</div>';
+      else if(pub.length) h += '<div class="vazio"><h2 class="t-3">Nada nesse filtro agora</h2><p class="texto-2">Toque em Tudo para ver o resto do radar.</p></div>';
+      else if(!rev.length) h += '<div class="vazio"><h2 class="t-3">O radar ainda não trouxe nada</h2><p class="texto-2">Ele procura todo dia. Quando aparecer um lançamento no nosso formato, entra aqui.</p></div>';
+      h += rdEspelhosHtml();
+      const sinV = sin.filter(r => r.visivel).sort(rdOrdem);
+      if(sinV.length) h += '<section class="rd-sec rd-sec-f" aria-labelledby="rd-sin-t"><h2 class="t-2" id="rd-sin-t">Movimentos do mercado</h2><ul class="rd-sinais">' + sinV.map(r => rdSinalHtml(r)).join('') + '</ul></section>';
+      h += '<p class="nota rd-nota">O radar passa todo dia pelo Google, pelos sites das construtoras, portais, notícias e pela base da Órulo. Das redes sociais entra o que é público. Preço e datas mudam até o lançamento: confirme com a construtora antes de passar ao cliente.</p>';
+      return h;
+    }
+    function rdTela(){
+      pos.push(() => rdCarregar());
+      if(RD.em) pos.push(rdMarcarVisto);
+      return '<header class="pg-cab"><div><h1 class="t-1">Radar</h1><p class="sub">' + esc(rdSub()) + '</p></div></header><div id="rd-corpo">' + rdCorpo() + '</div>';
+    }
+
+    function rdFatosHtml(r){
+      const a1 = +r.area_min, a2 = +r.area_max;
+      const area = a1 > 0 ? (a2 > a1 ? rdNum(a1) + ' a ' + rdNum(a2) + ' m²' : rdNum(a1) + ' m²') : '';
+      const fatos = [
+        ['Lançamento', r.lancamento ? maiusc1(rdMes(r.lancamento)) + (r.status === 'breve' ? ', previsto' : '') : r.status === 'breve' ? 'Sem data ainda' : ''],
+        ['Entrega', r.entrega ? maiusc1(rdMes(r.entrega)) : ''],
+        ['Tipologias', r.tipologias || ''],
+        ['Metragem', area],
+        ['Unidades', +r.unidades > 0 ? (+r.unidades).toLocaleString('pt-BR') + (r.vendidas_pct > 0 ? ', ' + r.vendidas_pct + '% vendido' : '') : ''],
+        ['Enquadramento', r.enquadramento || ''],
+        ['Fluxo', r.fluxo || ''],
+        ['Metrô', r.metro || '']
+      ].filter(x => x[1]);
+      return fatos.length ? '<ul class="fatos">' + fatos.map(x => '<li><small>' + esc(x[0]) + '</small><b>' + esc(x[1]) + '</b></li>').join('') + '</ul>' : '';
+    }
+    function telaRdFicha(id){
+      pos.push(() => rdCarregar());
+      const volta = '<nav class="migalha" aria-label="Caminho"><a href="#/radar" data-acao="voltar">' + ICO.voltar + 'Radar</a></nav>';
+      if(!RD.em) return volta + (RD.erro ? rdErroHtml() : avEsq(280, 140, 140));
+      const r = (RD.itens || []).find(x => x.id === id);
+      if(!r) return volta + '<div class="vazio"><h2 class="t-3">Esse não está mais no radar</h2><p class="texto-2">Pode ter sido descartado ou já ter entrado nos nossos espelhos.</p><a class="btn" href="#/radar">Abrir o Radar</a></div>';
+      const fotos = rdFotos(r), plantas = rdPlantas(r);
+      S.plantasAtuais = plantas;
+      let gal = '';
+      if(fotos.length){ gal = galeriaHtml({nome: r.nome, grupo: null}, fotos); pos.push(ligarGaleria); } else S.fotosAtuais = [];
+      const ender = r.endereco || [r.bairro, r.cidade].filter(Boolean).join(', ');
+      const migalha = '<nav class="migalha" aria-label="Caminho"><a href="#/radar" data-acao="voltar">' + ICO.voltar + 'Radar</a><span class="so-largo" aria-current="page">' + esc(r.nome) + '</span></nav>';
+      const sub = [RD_SUB[r.status] || 'No radar', r.incorporadora ? 'da ' + r.incorporadora : '', r.bairro ? noBairro(r.bairro) : ''].filter(Boolean).join(' ');
+      const cab = '<header class="cab-proj"><p class="sub">' + esc(sub) + '</p><h1 class="t-0">' + esc(r.nome) + '</h1>' + (ender ? '<p class="texto-2">' + ICO.pino + esc(ender) + '</p>' : '') + '</header>' + rdFatosHtml(r);
+      let corpo = '<section class="sec rd-sec-f rd-pq" aria-labelledby="rd-pq-t"><h2 class="t-2" id="rd-pq-t">Por que está no radar</h2><p>' + esc(r.porque || '') + '</p>' +
+        (r.parecido ? '<p class="rd-formato">No formato do ' + esc(r.parecido) + (r.parceira ? ', de uma construtora que já vendemos' : '') + '.</p>' : r.parceira ? '<p class="rd-formato">Construtora que já vendemos.</p>' : '') +
+        (r.acao ? '<p class="rd-acao">' + esc(r.acao) + '</p>' : '') + '</section>';
+      const vids = rdLista(r.videos, 8);
+      if(vids.length) corpo += '<section class="sec rd-sec-f" aria-labelledby="rd-vid-t"><h2 class="t-2" id="rd-vid-t">Vídeos <span class="q">' + vids.length + '</span></h2><ul class="rd-links">' +
+        vids.map(v => '<li><a href="' + esc(urlSegura(v.u)) + '" target="_blank" rel="noopener">' + rdIcoVideo + '<span>' + esc(v.t || 'Vídeo') + '<small>' + esc(rdHost(v.u)) + '</small></span></a></li>').join('') + '</ul></section>';
+      if(plantas.length) corpo += '<section class="sec rd-sec-f" aria-labelledby="rd-pla-t"><h2 class="t-2" id="rd-pla-t">Plantas <span class="q">' + plantas.length + '</span></h2><div class="grade-plantas">' +
+        plantas.map((pl, i) => '<figure class="planta"><button type="button" class="mos-item" data-acao="luz-planta" data-i="' + i + '" aria-label="' + esc('Ampliar ' + pl.t) + '">' + imgTag(pl.src, pl.t, '', {w: 900, sizes: '(min-width: 1024px) 22vw, 70vw'}) + '</button><figcaption>' + esc(pl.t) + '</figcaption></figure>').join('') + '</div></section>';
+      const fts = rdLista(r.fontes, 12);
+      if(fts.length) corpo += '<section class="sec rd-sec-f" aria-labelledby="rd-fon-t"><h2 class="t-2" id="rd-fon-t">De onde veio</h2><ul class="rd-links">' +
+        fts.map(x => '<li><a href="' + esc(urlSegura(x.u)) + '" target="_blank" rel="noopener">' + rdIcoLink + '<span>' + esc(x.t || rdHost(x.u)) + '<small>' + esc([rdHost(x.u), x.em ? 'visto em ' + x.em.split('-').reverse().join('/') : ''].filter(Boolean).join(', ')) + '</small></span></a></li>').join('') + '</ul></section>';
+      corpo += '<p class="legal">' + esc('Informação pública, trazida pelo radar ' + rdQuando(r.achado_em) + '. Preço, metragem e datas mudam até o lançamento: confirme com a construtora antes de passar ao cliente.') + '</p>';
+      const mapa = ender ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(ender) : null;
+      const links = [
+        urlSegura(r.book) ? '<a class="btn" href="' + esc(urlSegura(r.book)) + '" target="_blank" rel="noopener">' + ICO.livro + 'Book</a>' : '',
+        urlSegura(r.site) ? '<a class="btn" href="' + esc(urlSegura(r.site)) + '" target="_blank" rel="noopener">' + rdIcoLink + 'Site</a>' : '',
+        mapa ? '<a class="btn" href="' + esc(mapa) + '" target="_blank" rel="noopener">' + ICO.pino + 'Mapa</a>' : ''
+      ].filter(Boolean);
+      const adm = RD.admin ? '<div class="rd-adm"><p class="nota">' + (r.visivel ? 'O time vê este item.' : 'Só você vê este item.') + '</p><div class="rd-rev-bt">' +
+        (r.visivel ? rdBt(r, 'esconder', 'Esconder do time') : rdBt(r, 'liberar', 'Liberar para o time', true)) + rdBt(r, 'descartar', 'Descartar') + '</div></div>' : '';
+      const painel = '<section class="painel-proj" aria-labelledby="rd-pr-t"><h2 class="rotulo" id="rd-pr-t">' + (+r.preco_min > 0 ? 'A partir de' : 'Preço') + '</h2>' +
+        (+r.preco_min > 0 ? '<p class="valor num">' + esc(BRL(+r.preco_min)) + '</p>' : '<p class="valor sem">Ainda não saiu</p>') +
+        '<div class="acoes-proj">' + (r.orulo_id ? '<a class="btn btn-pri btn-alto" href="#/mercado/' + encodeURIComponent(r.orulo_id) + '">Ver fotos, plantas e book no Mercado</a>' : '') +
+        (links.length ? '<div class="btn-linha' + (links.length === 3 ? ' tres' : links.length === 1 ? ' mk-um' : '') + '">' + links.join('') + '</div>' : '') + '</div>' + adm + '</section>';
+      return migalha + gal + '<div class="proj-grade"><div class="proj-main">' + cab + (largo() ? '' : painel) + corpo + '</div>' + (largo() ? '<aside class="proj-lado">' + painel + '</aside>' : '') + '</div>';
+    }
+
+    ACOES_X['rd-filtro'] = b => { RD.filtro = b.dataset.v || 'todos'; const c = $('#rd-corpo'); if(c) c.innerHTML = rdCorpo(); };
+    ACOES_X['rd-tentar'] = () => { RD.erro = false; RD.erroEm = 0; render(); };
+    ACOES_X['rd-marcar'] = async b => {
+      const id = b.dataset.id, v = b.dataset.v; if(!id || !v) return;
+      b.disabled = true;
+      try{
+        const r = await rpc('radar_marcar', {p_codigo: S.cod, p_id: id, p_acao: v});
+        if(!r || r.ok === false) throw new Error((r && r.erro) || 'radar');
+        const it = (RD.itens || []).find(x => x.id === id);
+        if(v === 'descartar') RD.itens = (RD.itens || []).filter(x => x.id !== id); else if(it) it.visivel = v === 'liberar';
+        toast(v === 'liberar' ? 'Liberado para o time.' : v === 'esconder' ? 'Escondido do time.' : 'Descartado. O radar não traz de novo.');
+        if(v === 'descartar' && location.hash !== '#/radar') location.hash = '#/radar'; else render();
+      }catch(e){
+        if(codigoInvalido(e)){ sair(RD_MSG_COD); return; }
+        b.disabled = false; toast('Não deu para salvar agora. Tente de novo.');
+      }
+    };
+    ROTAS.push([/^#\/radar$/, 'radar', () => rdTela()]);
+    ROTAS.push([/^#\/radar\/([a-z0-9-]{3,80})$/, 'radar', id => telaRdFicha(id)]);
+    MAIS_X.unshift({aba: 'radar', href: '#/radar', rotulo: 'Radar', desc: 'Lançamentos e oportunidades antes do mercado', ico: rdIco, lateral: true});
+  }
 
   try{ matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { if((LS.get(K.tema) || 'escuro') === 'sistema') aplicarTema('sistema'); }); }catch(e){}
   if(S.cod){
