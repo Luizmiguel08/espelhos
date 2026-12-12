@@ -8967,11 +8967,6 @@
     b.setAttribute('aria-label', 'Assistente: escreva o que o cliente procura');
     b.innerHTML = IA_ICO;
     document.body.appendChild(b);
-    let y0 = window.scrollY;
-    window.addEventListener('scroll', () => {
-      const y = window.scrollY, d = y - y0; if(Math.abs(d) < 8) return;
-      document.body.classList.toggle('ia-some', d > 0 && y > 120); y0 = y;
-    }, {passive: true});
   })();
   ACOES_X['ia-abrir'] = () => iaAbrir();
   ACOES_X['ia-ex'] = el => iaPerguntar(el.dataset.t);

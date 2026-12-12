@@ -1720,17 +1720,14 @@ button.pag-item:hover{border-color:var(--apoio)}
 .ff-acoes .btn svg{width:18px;height:18px}
 @media (min-width:1024px){.imv-grade.topo-f .seg-pag{display:none}}
 /* ---------- assistente: balão no canto e conversa (busca escrita do jeito que o cliente falou) ---------- */
-.ia-bolha{position:fixed;right:14px;bottom:calc(var(--nav-h) + env(safe-area-inset-bottom) + 14px);z-index:31;width:56px;height:56px;padding:0;border:0;border-radius:50%;background:var(--ouro);color:var(--fundo);display:flex;align-items:center;justify-content:center;box-shadow:var(--sombra-2);cursor:pointer;-webkit-tap-highlight-color:transparent;transition:transform .2s var(--curva),opacity .2s,bottom .25s var(--curva)}
+.ia-bolha{position:fixed;right:14px;bottom:calc(var(--nav-h) + env(safe-area-inset-bottom) + 14px);z-index:31;width:56px;height:56px;padding:0;border:0;border-radius:50%;background:var(--ouro);color:var(--fundo);display:flex;align-items:center;justify-content:center;box-shadow:var(--sombra-2);cursor:pointer;-webkit-tap-highlight-color:transparent;transition:transform .16s var(--curva),bottom .25s var(--curva)}
 .ia-bolha:active{transform:scale(.94)}
-body.ia-some .ia-bolha{transform:translateY(24px) scale(.6);opacity:0;pointer-events:none}
-body.ia-some .ia-bolha:focus-visible{transform:none;opacity:1;pointer-events:auto}
 .ia-bolha:focus-visible{outline:3px solid var(--texto);outline-offset:3px}
 body.sem-casca .ia-bolha{display:none}
 body:has(#barra-sel) .ia-bolha{bottom:calc(var(--nav-h) + env(safe-area-inset-bottom) + 88px)}
 @media (max-width:1023.98px){body:not(.sem-casca) #app{padding-bottom:calc(var(--nav-h) + env(safe-area-inset-bottom) + 88px)}}
 @media (min-width:1024px){.ia-bolha,body:has(#barra-sel) .ia-bolha{right:28px;bottom:28px}dialog.folha.folha-ia{height:86vh;height:86dvh}}
 @media print{.ia-bolha{display:none}}
-@media (prefers-reduced-motion:reduce){.ia-bolha{transition:opacity .15s}body.ia-some .ia-bolha{transform:none}}
 dialog.folha.folha-ia{max-width:620px}
 .folha-ia .folha-corpo{gap:16px}
 .folha-ia .folha-pe{flex-direction:column;gap:6px;padding-top:10px}
