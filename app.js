@@ -3789,6 +3789,7 @@
   // Os módulos registram rotas (ROTAS.push), ações de clique (ACOES_X), campos (INPUTS_X), formulários (SUBMITS_X),
   // itens do menu "Mais" (MAIS_X) e tradutores de endereço antigo (HASH_X).
   const ACOES_X = {}, INPUTS_X = {}, SUBMITS_X = {}, MAIS_X = [], HASH_X = [];
+  const IA_X = {};             // ganchos do assistente nos módulos (o Mercado se registra aqui)
   const PERFIL_X = [];          // seções extras do Perfil: funções que devolvem o HTML de uma <section class="caixa">
   const UNIDADE_X = [];         // botões extras no pé da folha da unidade: (p, a) => HTML de botões (p = projeto do resumo, a = linha da unidade)
   const ESPELHO_ANTIGO = 'classico.html';            // o app anterior fica no ar por um tempo, para quem precisar
@@ -5717,6 +5718,77 @@
         (r.p > 0 ? '<span class="card-preco"><small>' + (perfil ? 'No filtro, a partir de' : 'A partir de') + '</small><b class="num">' + esc(BRL(r.p)) + '</b></span>' : '<span class="card-preco sem">Preço sob consulta</span>') +
         (info ? '<span class="card-info">' + esc(info) + '.</span>' : '') + (est ? '<span class="' + cls + '">' + esc(est) + '</span>' : '') + '</span></a>';
     }
+    // ---------- assistente: a mesma base da Órulo, com os filtros que o assistente leu na frase ----------
+    const MK_TIPO_IA = {S: ['s'], '1': ['1'], '2': ['2'], '3': ['3', '4'], L: ['c']};
+    let mkVocIA = null;
+    function mkFiltroIA(f){   // filtros do Imóveis (F0) viram os do Mercado
+      const t = mkNovoF();
+      t.preco = f.pmax || null; t.a1 = f.amin || null; t.a2 = f.amax || null;
+      t.dorm = new Set([].concat(...f.tipos.map(k => MK_TIPO_IA[k] || [])));
+      t.ent = f.ent === 'pronto' ? 'pronto' : (f.ent ? f.ent + '-12' : '');
+      t.fase = new Set(f.fases.filter(k => MK_FASE[k]));
+      t.zona = new Set(f.zonas); t.vagas = f.vaga || 0;
+      return t;
+    }
+    IA_X.mercado = {
+      temIdx: mkTemIdx,
+      carregando: () => !!mk.idxPedido,
+      async carregar(){ const st = await mkStatus(); if(!st || !st.pronto) return null; mkAplicarStatus(st); return mkCarregar(); },
+      vocab(){   // bairros, nomes, incorporadoras e cidades do mercado, para o assistente reconhecer a frase
+        if(!mkTemIdx()) return null;
+        if(mkVocIA && mkVocIA._i === mk.IDX) return mkVocIA;
+        const bairros = new Set(), textos = [];
+        for(const e of mk.IDX.e){ if(!e) continue; const b = mkBairroLimpo(e.b); if(b) bairros.add(b); textos.push([e.n, e.d, b, e.c].filter(Boolean).join(' ')); }
+        mkVocIA = {_i: mk.IDX, bairros: [...bairros], textos};
+        return mkVocIA;
+      },
+      falta(f){   // o que a frase pede e a base da Órulo não tem: aí o mercado fica de fora da resposta
+        const x = [];
+        if(f.modo === 'pv') x.push('preço à vista');
+        if(f.be || f.bm || f.bf) x.push('entrada e parcela');
+        if(f.cats.length) x.push('enquadramento');
+        if(f.extras.length) x.push(f.extras.map(k => (EXTRAS.find(e => e[0] === k) || [k, k])[1].toLowerCase()).join(', '));
+        if(f.andar) x.push('andar');
+        return x;
+      },
+      buscar(f){
+        if(!mkTemIdx()) return [];
+        const tmp = mkFiltroIA(f), bs = f.bairros.map(mkNorm), cons = f.cons.map(k => mkNorm(nomeGrupo(k))), termos = mkNorm(f.q).split(' ').filter(Boolean);
+        const salvo = MF, out = [];
+        MF = tmp;
+        try{
+          for(const e of mk.IDX.e){
+            if(!e || !mkEmpOk(mkPrep(e), termos)) continue;
+            if(bs.length && !bs.includes(mkNorm(mkBairroLimpo(e.b)))) continue;
+            if(cons.length && !cons.some(c => mkNorm(e.d).includes(c))) continue;
+            let ts = mkTipsOk(e);
+            if(f.pmin) ts = ts.filter(t => +t[5] >= f.pmin);
+            if(f.m2) ts = ts.filter(t => t[5] > 0 && t[1] > 0 && t[5] / t[1] <= f.m2);
+            if(!ts.length) continue;
+            const comP = ts.filter(t => t[5] > 0);
+            out.push({e, ts, p: comP.length ? +comP[0][5] : 0});
+          }
+        }finally{ MF = salvo; }
+        return out.sort((a, b) => ((a.p > 0 ? 0 : 1) - (b.p > 0 ? 0 : 1)) || a.p - b.p);
+      },
+      html(r){
+        const e = r.e, fk = e._fk, id = encodeURIComponent(e.i);
+        const ent = fk === 'pronto' ? 'Pronto para morar' : (e.en && mesAno(mkYM(e.en)) ? 'Entrega em ' + mesAno(mkYM(e.en)) : (MK_FASE[fk] || ''));
+        const ts = r.ts.slice(0, 3).map(t => '<li class="ia-t"><span class="ia-ud">' + esc(maiusc1(mkTipTxt(t)) + (t[6] > 0 ? ', ' + plural(+t[6], 'no estoque', 'no estoque') : '')) + '</span>' +
+          '<span class="ia-uv">' + (t[5] > 0 ? esc(BRL(+t[5])) : '<small>sob consulta</small>') + '</span></li>').join('');
+        return '<li class="ia-proj"><a class="ia-pcab" href="#/mercado/' + id + '" data-acao="ia-proj">' + mkMini(e).replace('class="redonda"', 'class="redonda peq"') +
+          '<span class="ia-pm"><b>' + esc(e.n) + '</b><small>' + esc([e.d, mkOnde(e)].filter(Boolean).join(', ')) + '</small><small>' + esc(ent) + '</small></span>' +
+          '<span class="ia-pf">' + (r.p > 0 ? '<small>a partir de</small><b>' + esc(brlCurto(r.p).replace(/ /g, '\u00a0')) + '</b>' : '<small>preço sob consulta</small>') + '</span></a>' +
+          (ts ? '<ul class="ia-us">' + ts + '</ul>' : '') +
+          (r.ts.length > 3 ? '<a class="ia-mais-u" href="#/mercado/' + id + '" data-acao="ia-proj">Ver as ' + r.ts.length + ' plantas na ficha</a>' : '') + '</li>';
+      },
+      aplicar(f){   // leva a busca para a aba Mercado (vira o filtro salvo dela)
+        const t = mkFiltroIA(f);
+        if(f.bairros.length && mkTemIdx()){ const bs = f.bairros.map(mkNorm); for(const e of mk.IDX.e) if(e && bs.includes(mkNorm(mkBairroLimpo(e.b)))) t.bairros.add(e.b); }
+        if(f.cons.length) t.inc = nomeGrupo(f.cons[0]);
+        MF = t; mk.q = f.q || ''; mk.mostra = MK_PASSO; mkGravarF();
+      }
+    };
     const mkMaisHtml = () => { const resto = mk.rs.length - mk.mostra; return resto > 0 ? '<button type="button" class="btn btn-largo" id="mk-mais" data-acao="mk-mais">' + esc('Mostrar mais ' + Math.min(resto, MK_PASSO) + ' de ' + resto.toLocaleString('pt-BR')) + '</button>' : ''; };
     function mkAtualizar(){
       const box = $('#mk-res'); if(!box || !mkTemIdx()) return;
@@ -8588,7 +8660,7 @@
     return p1[b.length];
   }
   // palavras, bairros e construtoras que existem nos espelhos (refeito quando chega resumo novo)
-  function iaVocDe(P, grupos, quem){
+  function iaVocDe(P, grupos, quem, extra){
     const v = {bairros: new Map(), palBairro: new Set(), palavras: new Set(), nomesNum: [], cons: []};
     const cons = new Map();
     const pal = s => iaPrep(s).trim().split(' ').forEach(w => { if(w.length > 1 && !/^\d+$/.test(w)) v.palavras.add(w); });
@@ -8600,6 +8672,10 @@
         const g = grupos[p.grupo] || {};
         [p.grupo, g.n, g.l, p.construtora].forEach(x => { if(!x) return; const k = iaPrep(x).trim(); if(k.length >= 3 && !cons.has(k)) cons.set(k, p.grupo); });
       }
+    }
+    if(extra){   // bairros, nomes, incorporadoras e cidades da aba Mercado
+      for(const b of extra.bairros || []){ const k = iaPrep(b).trim(); if(k && !v.bairros.has(k)){ v.bairros.set(k, b); k.split(' ').forEach(w => v.palBairro.add(w)); } }
+      for(const x of extra.textos || []) pal(x);
     }
     const tem = g => P.some(p => p.grupo === g);
     [['plano e plano', 'planoeplano'], ['p e p', 'planoeplano'], ['mundo apto', 'mundoapto'], ['vita urbana', 'vitaurbana'], ['revenda one', 'revenda'], ['revenda', 'revenda'],
@@ -8800,14 +8876,19 @@
   const IA_EXEMPLOS = ['studio em Pinheiros até 400 mil', '2 dorms na Vila Mariana com vaga', 'à vista até 250 mil na zona leste', 'lançamento em Moema',
     'pronto para morar em Perdizes', 'entrada de 30 mil e parcela de 2 mil'];
   const IA_ICO = '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 11.6c0 4.3-3.8 7.6-8.5 7.6-1.2 0-2.4-.2-3.4-.6L3.5 20l1.3-3.9C4 14.8 3.5 13.3 3.5 11.6 3.5 7.3 7.3 4 12 4s8.5 3.3 8.5 7.6z"/><circle cx="11.3" cy="11.2" r="2.7"/><path d="m13.3 13.2 2 2"/></svg>';
-  const iaVoc = () => { if(!IA.voc || IA.vocP !== S.P){ IA.voc = iaVocDe(S.P, GRUPOS, quemDe); IA.vocP = S.P; } return IA.voc; };
+  const iaMk = () => IA_X.mercado || null;
+  const iaVoc = () => {
+    const mv = iaMk() ? iaMk().vocab() : null;
+    if(!IA.voc || IA.vocP !== S.P || IA.vocM !== mv){ IA.voc = iaVocDe(S.P, GRUPOS, quemDe, mv); IA.vocP = S.P; IA.vocM = mv; }
+    return IA.voc;
+  };
   function iaRecentes(){ try{ const a = JSON.parse(LS.get(IA_K) || '[]'); return Array.isArray(a) ? a.filter(x => typeof x === 'string').slice(0, 6) : []; }catch(e){ return []; } }
   function iaGuardaRecente(t){ const a = iaRecentes().filter(x => norm(x) !== norm(t)); a.unshift(t); LS.set(IA_K, JSON.stringify(a.slice(0, 6))); }
   const iaClone = f => JSON.parse(JSON.stringify(f));
   const IA_ORD_CHIP = ['q', 'bairros', 'zonas', 'cons', 'tipos', 'area', 'preco', 'modo', 'bolso', 'm2', 'vaga', 'andar', 'ent', 'fases', 'cats', 'extras'];
   const iaChipPos = k => { const i = IA_ORD_CHIP.indexOf(k.split(':')[0]); return i < 0 ? 99 : i; };
   const iaChips = f => filtrosAtivos(f).filter(x => x[0] !== 'livres').map((x, i) => [x, i]).sort((a, b) => (iaChipPos(a[0][0]) - iaChipPos(b[0][0])) || a[1] - b[1]).map(x => x[0]);
-  const iaBRL = v => brlCurto(v).replace('R$ ', 'R$\u00a0');
+  const iaBRL = v => brlCurto(v).replace(/ /g, '\u00a0');
   const iaTemLocal = f => !!(f.q || f.bairros.length || f.zonas.length || f.cons.length);
   function iaTirar(f, k){ tirarFiltro(k, f); if(k === 'preco') f.modo = 'pp'; }
   const iaOrdem = o => ORDENS[o] ? o : 'preco';
@@ -8827,37 +8908,50 @@
     m.cache = {k: chave, res};
     return res;
   }
+  function iaResMk(m){
+    const mk = iaMk(); if(!mk || !mk.temIdx()) return null;
+    const falta = mk.falta(m.f);
+    const chave = [mk.vocab() && mk.vocab()._i ? 1 : 0, IA.vocM ? IA.vocM.textos.length : 0, m.rev || 0].join('|');
+    if(m.cacheMk && m.cacheMk.k === chave) return m.cacheMk.v;
+    const v = {falta, rs: falta.length ? [] : mk.buscar(m.f)};
+    m.cacheMk = {k: chave, v};
+    return v;
+  }
   function iaContar(f){ let n = 0; for(const r of resultado(f)) n += r.us ? r.us.length : (S.U ? (S.U.get(r.p.id) || []).length : 1); return n; }
 
   async function iaPerguntar(txt){
     txt = String(txt || '').trim().slice(0, 200); if(!txt) return;
     if(IA_RESET.test(iaPrep(txt).trim())){ IA.msgs = []; iaPintar(); return; }
     iaGuardaRecente(txt);
+    const prev = [...IA.msgs].reverse().find(x => x.f);
+    const m = {txt, notas: [], ign: [], mostra: 5, mostraM: 3, abertos: new Set(), f: null, ordem: 'preco', lendo: true};
+    IA.msgs.push(m); if(IA.msgs.length > 30) IA.msgs.splice(0, IA.msgs.length - 30);
+    iaPintar(IA.msgs.length - 1);
+    const esperas = [];
+    if(!S.U) esperas.push(Promise.resolve(carregarUnidades()).catch(() => null));
+    if(iaMk() && !iaMk().temIdx()) esperas.push(Promise.race([iaMk().carregar().catch(() => null), new Promise(r => setTimeout(r, 9000))]));
+    if(esperas.length) await Promise.all(esperas);
     const R = iaLer(txt, iaVoc());
-    const prev = [...IA.msgs].reverse().find(m => m.f);
-    const m = {txt, notas: R.notas.slice(), ign: R.ign.slice(), mostra: 5, abertos: new Set(), f: null, ordem: 'preco'};
+    m.notas = R.notas.slice(); m.ign = R.ign.slice(); m.lendo = false;
     if(Object.keys(R.f).length || R.ordem || Object.keys(R.limpa).length){
       const r = iaMontar(R, prev, txt, F0);
       m.f = r.f; m.ordem = R.ordem || (r.juntou && prev.ordem) || 'preco';
       if(r.juntou) m.notas.unshift('Continuei da busca anterior.');
       m.bairroPal = R.bairroPal;
     }
-    IA.msgs.push(m); if(IA.msgs.length > 30) IA.msgs.splice(0, IA.msgs.length - 30);
-    iaPintar(IA.msgs.length - 1);
-    if(!m.f) return;
-    let esperou = false;
-    if(!S.U){ esperou = true; await carregarUnidades(); }
-    if(bolsoLigado(m.f) && !S.B){ esperou = true; await carregarBolso(); }
+    if(!m.f){ iaPintar(null, true); return; }
+    let esperou = true;
+    if(bolsoLigado(m.f) && !S.B) await carregarBolso();
     // a palavra era bairro e nome de projeto ao mesmo tempo: sem nada no bairro, tenta pelo nome
     if(S.U && m.f.bairros.length && m.bairroPal && m.bairroPal.length && !iaRes(m).length){
       const f2 = iaClone(m.f); f2.bairros = []; f2.q = [f2.q, ...m.bairroPal].filter(Boolean).join(' ');
       const m2 = Object.assign({}, m, {f: f2, cache: null});
       if(iaRes(m2).length){ m.f = f2; m.cache = null; m.notas.push('Não tinha nada no bairro; busquei “' + m.bairroPal.join(' ') + '” pelo nome e endereço.'); esperou = true; }
     }
-    if(esperou) iaPintar(IA.msgs.indexOf(m), true);
+    if(esperou) iaPintar(null, true);
   }
   function iaNova(txt, f, ordem){
-    const m = {txt, notas: [], ign: [], mostra: 5, abertos: new Set(), f, ordem: iaOrdem(ordem)};
+    const m = {txt, notas: [], ign: [], mostra: 5, mostraM: 3, abertos: new Set(), f, ordem: iaOrdem(ordem)};
     IA.msgs.push(m); iaPintar(IA.msgs.length - 1);
   }
 
@@ -8891,8 +8985,10 @@
   }
   function iaMsgHtml(m, i, ultima){
     let h = '<div class="ia-eu" data-im="' + i + '"><p>' + esc(m.txt) + '</p></div><div class="ia-ela">';
+    if(m.lendo) return h + '<p class="ia-nota" aria-busy="true">Procurando…</p></div>';
     const ignL = m.ign.map(w => '“' + w + '”').join(', ');
-    const ign = !m.ign.length ? '' : (m.f && !iaTemLocal(m.f) && m.ign.some(w => /[a-z]{3}/.test(w))) ? 'Não achei ' + ignL + ' nos espelhos, então procurei em todos os bairros.' : 'Não usei ' + ignL + '.';
+    const onde = iaMk() && iaMk().temIdx() ? ' nos espelhos nem no mercado' : ' nos espelhos';
+    const ign = !m.ign.length ? '' : (m.f && !iaTemLocal(m.f) && m.ign.some(w => /[a-z]{3}/.test(w))) ? 'Não achei ' + ignL + onde + ', então procurei em todos os bairros.' : 'Não usei ' + ignL + '.';
     if(!m.f){
       return h + '<p class="ia-res">Não entendi o que buscar.</p><p class="ia-nota">Escreva o bairro ou o projeto, o valor, a tipologia ou a metragem. Por exemplo: studio em Pinheiros até 400 mil.' + (ign ? ' ' + esc(ign) : '') + '</p></div>';
     }
@@ -8901,13 +8997,15 @@
       (ultima ? '<button type="button" data-acao="ia-tira" data-i="' + i + '" data-k="' + esc(k) + '" aria-label="Tirar ' + esc(rot) + '">' + ICO.x + '</button>' : '') + '</span>').join('') : '<span class="ia-chip">Todos os espelhos</span>') + '</div>';
     const notas = [m.notas.join(' '), ign].filter(Boolean).join(' ');
     if(notas) h += '<p class="ia-nota">' + esc(notas) + '</p>';
-    if(!S.U && !S.Uerro) return h + '<p class="ia-nota" aria-busy="true">Carregando as unidades livres…</p></div>';
+    const mkH = iaMkHtml(m, i);
+    h += '<h3 class="ia-sec">Nos espelhos, ao vivo</h3>';
+    if(!S.U && !S.Uerro) return h + '<p class="ia-nota" aria-busy="true">Carregando as unidades livres…</p>' + mkH + '</div>';
     const res = iaRes(m);
     if(!res.length){
       h += '<p class="ia-res">Nada livre com isso agora.</p>';
       const sug = chips.map(([k, rot]) => { const f2 = iaClone(f); iaTirar(f2, k); return {k, rot, n: iaContar(f2)}; }).filter(x => x.n > 0).sort((a, b) => b.n - a.n).slice(0, 3);
       if(sug.length) h += '<p class="ia-nota">Afrouxando um critério:</p><div class="ia-ex">' + sug.map(x => '<button type="button" class="pilula peq" data-acao="ia-relax" data-i="' + i + '" data-k="' + esc(x.k) + '" data-r="' + esc(x.rot) + '">Sem “' + esc(x.rot) + '”<span class="n">' + esc(x.n.toLocaleString('pt-BR')) + '</span></button>').join('') + '</div>';
-      return h + '</div>';
+      return h + mkH + '</div>';
     }
     const tot = res.reduce((s, r) => s + (r.nU || 0), 0);
     let mn = null; for(const r of res) if(r.min > 0 && (mn == null || r.min < mn)) mn = r.min;
@@ -8919,7 +9017,23 @@
     h += '<ol class="ia-projs">' + res.slice(0, m.mostra).map(r => iaProjHtml(r, m, i)).join('') + '</ol>';
     if(res.length > m.mostra) h += '<button type="button" class="btn ia-mais" data-acao="ia-mais-p" data-i="' + i + '">Mostrar mais ' + Math.min(5, res.length - m.mostra) + ' de ' + (res.length - m.mostra) + ' projetos</button>';
     h += '<a class="btn ia-ver" href="#/imoveis" data-acao="ia-ver" data-i="' + i + '">' + ICO.lista + '<span>Abrir no Imóveis para marcar e mandar</span></a>';
-    return h + '</div>';
+    return h + mkH + '</div>';
+  }
+  // a parte do mercado (aba Mercado, base da Órulo): empreendimentos e plantas a partir de
+  function iaMkHtml(m, i){
+    const mk = iaMk(); if(!mk) return '';
+    if(!mk.temIdx()) return mk.carregando() ? '<h3 class="ia-sec">No mercado, pela Órulo</h3><p class="ia-nota" aria-busy="true">Carregando o mercado…</p>' : '';
+    const v = iaResMk(m); if(!v) return '';
+    let h = '<h3 class="ia-sec">No mercado, pela Órulo</h3>';
+    if(v.falta.length) return h + '<p class="ia-nota">A base do mercado não tem ' + esc(v.falta.join(', ')) + ', então o mercado ficou de fora desta busca.</p>';
+    if(!v.rs.length) return h + '<p class="ia-nota">Nada no mercado com isso.</p>';
+    let mn = null; for(const r of v.rs) if(r.p > 0 && (mn == null || r.p < mn)) mn = r.p;
+    h += '<p class="ia-res">' + esc(plural(v.rs.length, 'empreendimento', 'empreendimentos')) + (mn ? ', a partir de ' + esc(iaBRL(mn)) : '') + '.</p>' +
+      (m.f.modo !== 'pv' ? '<p class="ia-nota">Preço de tabela a partir de, por planta.</p>' : '');
+    h += '<ol class="ia-projs">' + v.rs.slice(0, m.mostraM || 3).map(r => mk.html(r)).join('') + '</ol>';
+    const resto = v.rs.length - (m.mostraM || 3);
+    if(resto > 0) h += '<button type="button" class="btn ia-mais" data-acao="ia-mk-mais" data-i="' + i + '">Mostrar mais ' + Math.min(5, resto) + ' de ' + resto + ' no mercado</button>';
+    return h + '<a class="btn ia-ver" href="#/mercado" data-acao="ia-mk-ver" data-i="' + i + '">' + ICO.lupa + '<span>Abrir na aba Mercado</span></a>';
   }
   function iaCorpoHtml(){
     if(!IA.msgs.length) return iaIntroHtml();
@@ -8945,6 +9059,7 @@
     c.scrollTop = voltar ? (IA.rolo || 0) : c.scrollHeight;
     if(!voltar){ const i = $('#ia-q'); if(i){ try{ i.focus({preventScroll: true}); }catch(e){ i.focus(); } } }
     if(!S.U) Promise.resolve(carregarUnidades()).then(() => { if(IA.msgs.length) iaPintar(null, true); }).catch(() => {});
+    if(iaMk() && !iaMk().temIdx()) iaMk().carregar().then(() => { if(IA.msgs.length) iaPintar(null, true); }).catch(() => {});
   }
   function iaPrevia(txt){
     const el = $('#ia-previa'); if(!el) return;
@@ -8956,7 +9071,10 @@
     const {f, juntou} = iaMontar(R, prev, txt, F0);
     const rot = iaChips(f).map(x => x[1]).join(', ') || 'todos os espelhos';
     let n = '';
-    if(S.U){ const tot = iaContar(f); n = tot ? ' ' + plural(tot, 'unidade', 'unidades') + '.' : ' Nada livre.'; }
+    if(S.U){ const tot = iaContar(f); n = tot ? ' ' + plural(tot, 'unidade', 'unidades') + ' nos espelhos' : ' Nada livre nos espelhos'; }
+    const mk = iaMk();
+    if(mk && mk.temIdx() && !mk.falta(f).length){ const k = mk.buscar(f).length; n += (n ? ' e ' : ' ') + plural(k, 'empreendimento', 'empreendimentos') + ' no mercado'; }
+    if(n) n += '.';
     el.innerHTML = '<b>Entendi</b> ' + esc((juntou ? 'junto com a anterior: ' : '') + rot) + '.' + esc(n);
   }
 
@@ -8976,6 +9094,13 @@
   ACOES_X['ia-mais-u'] = el => { const m = IA.msgs[+el.dataset.i]; if(!m) return; m.abertos.add(el.dataset.p); iaPintar(null, true); };
   ACOES_X['ia-tira'] = el => { const m = IA.msgs[+el.dataset.i]; if(!m || !m.f) return; iaTirar(m.f, el.dataset.k); m.rev = (m.rev || 0) + 1; m.mostra = 5; iaPintar(null, true); };
   ACOES_X['ia-relax'] = el => { const m = IA.msgs[+el.dataset.i]; if(!m || !m.f) return; const f2 = iaClone(m.f); iaTirar(f2, el.dataset.k); iaNova('Sem “' + el.dataset.r + '”', f2, m.ordem); };
+  ACOES_X['ia-mk-mais'] = el => { const m = IA.msgs[+el.dataset.i]; if(!m) return; m.mostraM = (m.mostraM || 3) + 5; iaPintar(null, true); };
+  ACOES_X['ia-mk-ver'] = (el, ev) => {
+    ev.preventDefault();
+    const m = IA.msgs[+el.dataset.i]; if(!m || !m.f || !iaMk()) return;
+    iaMk().aplicar(m.f); fecharFolhas();
+    if(location.hash === '#/mercado') render(); else location.hash = '#/mercado';
+  };
   ACOES_X['ia-proj'] = (el, ev) => { ev.preventDefault(); const h = el.getAttribute('href'); fecharFolhas(); location.hash = h; };
   ACOES_X['ia-ver'] = (el, ev) => {
     ev.preventDefault();

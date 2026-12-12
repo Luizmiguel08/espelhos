@@ -1783,3 +1783,6 @@ dialog.folha.folha-ia{max-width:620px}
 .ia-mais,.ia-ver{width:100%}
 .ia-ver svg{width:18px;height:18px}
 .ia-limpar{align-self:center;color:var(--apoio)}
+.ia-sec{margin:6px 0 0;font-size:13px;line-height:18px;font-weight:650;letter-spacing:.01em;color:var(--apoio2)}
+.ia-ela .ia-sec ~ .ia-sec{margin-top:14px;padding-top:14px;border-top:1px dashed var(--linha)}
+.ia-t{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;min-height:44px;padding:8px 12px}
