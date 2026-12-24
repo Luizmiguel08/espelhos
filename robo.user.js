@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Robô do Espelho de Vendas
 // @namespace    https://luizmiguel08.github.io/espelhos/
-// @version      1.18.0
+// @version      1.18.1
 // @description  Lê a disponibilidade na BLL, no CV CRM (VitaUrbana, Maskan e Vitacon), no portal da ONE no Dommus da Mundo Apto, no espelho da Lavvi na Lior e no Anapro da Metrocasa (a lista de projetos vem do servidor) e atualiza o app Espelhos de Vendas. Só lê; não altera nada nos sistemas (na ONE, lê os outros empreendimentos em segundo plano, sem mexer na tela).
 // @match        https://app.blladv.com.br/*
 // @match        https://vitaurbana.cvcrm.com.br/*
@@ -30,7 +30,7 @@
   'use strict';
   const API = 'https://dptchfjbotmddaniuzvr.supabase.co/rest/v1/rpc/';
   const KEY = 'sb_publishable_K9--vOhW8y5ldlbwzo6m_Q_g_gB9rYP';
-  const VERSAO = '1.18.0';
+  const VERSAO = '1.18.1';
   const host = location.hostname;
   const FONTE = host.includes('blladv') ? 'bll' : host.includes('maskan.cvcrm') ? 'cvmaskan' : host.includes('vitacon.cvcrm') ? 'cvvitacon' : host.includes('cambur.cvcrm') ? 'cvcambur' : host.includes('cvcrm') ? 'cv' : host.includes('oneinnovation') ? 'one' : host.includes('dommus2') ? 'dommus' : host === 'painel.dommus.com.br' ? 'dommusgu' : host === 'app.liorassociados.com.br' ? 'lior' : host === 'metrocasa.anapro.com.br' ? 'anapro' : host === 'portal.sivez.com.br' ? 'sivez' : host === 'planoeplano.my.site.com' ? 'planoeplano' : host === 'vendas.canopus.com.br' ? 'canopus' : null;
   if (!FONTE) return;
@@ -118,6 +118,9 @@
   const modo24h = () => !!gget('modo24h', false);
   const loginDe = h => gget('login:' + h, null);
   let entrandoAuto = false;
+  function foraDoPortalPP() {                      // a raiz do endereço da Plano&Plano é outro site (Bot Priscila), com outro login
+    return FONTE === 'planoeplano' && !/^\/corretores\b/i.test(location.pathname);
+  }
   function visivel(el) {
     if (!el || el.disabled) return false;
     const r = el.getBoundingClientRect(); if (!(r.width > 0 && r.height > 0)) return false;
@@ -155,11 +158,11 @@
   function avisar24(rotulo, motivo) {
     if (!chave()) return;
     rpc('alerta_robo', { p_chave: chave(), p_fonte: FONTE === 'dommusgu' ? 'dommus' : FONTE,
-      p_msg: 'O robô 24h não conseguiu entrar sozinho no ' + rotulo + ' (' + motivo + '). Abra a tela da VPS e entre à mão.' }).catch(() => {});
+      p_msg: 'O robô 24h não conseguiu entrar sozinho no ' + rotulo + ' (' + motivo + '). Abra esse portal no Chrome do computador e entre à mão.' }).catch(() => {});
   }
   function guardarLoginAoEntrar() {               // modo 24h ligado e você entrando à mão: guarda o login deste sistema
     const pegar = () => {
-      if (entrandoAuto || !modo24h()) return;
+      if (entrandoAuto || !modo24h() || foraDoPortalPP()) return;
       const f = formLogin(); if (!f || !f.user) return;
       const u = String(f.user.value || '').trim(), sn = String(f.pw.value || '');
       if (!u || !sn) return;
@@ -174,7 +177,7 @@
     document.addEventListener('keydown', e => { if (e.key === 'Enter') pegar(); }, true);
   }
   function entrarSozinho(rotulo) {                 // true = tentou (ou está esperando para tentar de novo)
-    if (!modo24h() || FONTE === 'one') return false;
+    if (!modo24h() || FONTE === 'one' || foraDoPortalPP()) return false;
     const cred = loginDe(host); if (!cred) return false;
     const f = formLogin(); if (!f) return false;
     const tent = gget('tentativa:' + host, { t: 0, n: 0 });
@@ -201,7 +204,7 @@
     if (Date.now() - gget('volta:' + host, 0) < 10 * 60000) return false;
     gset('volta:' + host, Date.now());
     st.aviso = 'a sessão caiu: entrando de novo'; pintar(); diag24('voltando');
-    const casa = String(gget('home:' + host, '/') || '/');
+    const casa = String(gget('home:' + host, '') || (FONTE === 'planoeplano' ? '/corretores/s/' : '/'));
     setTimeout(() => { location.href = location.origin + (casa.charAt(0) === '/' ? casa : '/'); }, 1500);
     return true;
   }
@@ -209,7 +212,7 @@
   // ---------- painel do Dommus: volta para o VENDE quando a entrada do espelho vence ----------
   // A entrada no VENDE (espelho da Mundo Apto) vence umas 3 h depois do login, mas o painel continua logado. Quando foi o robô
   // que mandou a aba para cá, ou quando a aba do robô caiu aqui sozinha, ele clica em "Acessar" no card VENDE. Nunca digita
-  // senha: se o painel pedir login, só avisa. Painel aberto por você não é mexido.
+  // senha: se o painel pedir login, só avisa. Painel aberto por você só é mexido no modo Robô 24h, e só quando nenhum espelho está vivo.
   if (FONTE === 'dommusgu') {
     const agora = Date.now(), renov = gget('dommus:renov', 0), hbD = gget('hb:dommus', null);
     const pedido = agora - renov < 5 * 60000;
@@ -218,7 +221,8 @@
       guardarLoginAoEntrar();
       if (loginDe(host) && formLogin()) { gset('dommus:renov', Date.now()); mostrar = true; pintar(); setTimeout(() => entrarSozinho('painel do Dommus'), 3000); return; }
     }
-    if (!pedido && !caiu) return;
+    const parado = modo24h() && !!chave() && (!hbD || agora - hbD.t > 15 * 60000) && agora - renov > 30 * 60000;   // Robô 24h e nenhum espelho da Mundo Apto vivo
+    if (!pedido && !caiu && !parado) return;
     const avisar = msg => { if (chave()) rpc('alerta_robo', { p_chave: chave(), p_fonte: 'dommus', p_msg: msg }).catch(() => {}); };
     mostrar = true;
     if (agora - gget('dommus:clique', 0) < 10 * 60000) {   // já clicou em Acessar há pouco e caiu de novo: não insiste
@@ -226,7 +230,7 @@
       avisar('Não consegui voltar para o espelho da Mundo Apto pelo painel do Dommus. Entre no VENDE pelo Chrome do computador para os projetos continuarem ao vivo.');
       return;
     }
-    if (caiu) gset('dommus:renov', agora);
+    if (caiu || parado) gset('dommus:renov', agora);
     st.aviso = 'voltando para o espelho da Mundo Apto'; pintar();
     const t0 = Date.now();
     const tentar = () => {
@@ -241,7 +245,7 @@
       if (Date.now() - t0 < 60000) setTimeout(tentar, 2000);
       else { st.aviso = 'não achei o Acessar do VENDE no painel'; pintar(); }
     };
-    setTimeout(tentar, 2500);
+    setTimeout(tentar, parado ? 10000 : 2500);   // painel aberto por você: dá tempo de ver o aviso antes de sair da página
     return;
   }
 
@@ -679,20 +683,52 @@
     gset('pp:recarga', Date.now());
     setTimeout(() => { try { location.reload(); } catch (e) {} }, 1500);
   }
-  async function apexPP(classe, metodo, params) {
+  // A sessão (token e contexto do Aura) fica em Aura.initConfig só quando o script da página roda antes do framework. Com o
+  // framework já pronto (é o que acontece no Chrome do Mac), a página não deixa nada ali: a configuração vem do HTML do próprio
+  // portal e o token, do cookie que ela indica. Fica só na memória desta aba.
+  let ppSessao = null;
+  function configPP(html) {                        // objeto "auraConfig = {...}" do HTML, achando a chave que fecha
+    const i = html.search(/\bauraConfig\s*=\s*\{/); if (i < 0) return null;
+    const ini = html.indexOf('{', i);
+    let nivel = 0, texto = false, escape = false;
+    for (let k = ini; k < html.length; k++) {
+      const ch = html[k];
+      if (texto) { if (escape) escape = false; else if (ch === '\\') escape = true; else if (ch === '"') texto = false; continue; }
+      if (ch === '"') texto = true;
+      else if (ch === '{') nivel++;
+      else if (ch === '}' && --nivel === 0) { try { return JSON.parse(html.slice(ini, k + 1)); } catch (e) { return null; } }
+    }
+    return null;
+  }
+  async function sessaoPP(nova) {                  // nova = o portal recusou a sessão que a aba tinha: busca outra
+    const ic = W.Aura && W.Aura.initConfig;
+    if (!nova && ic && ic.token && ic.context && ic.context.fwuid) return { token: ic.token, c: ic.context };
+    if (!nova && ppSessao && Date.now() - ppSessao.em < 20 * 60000) return ppSessao;
+    const r = await fetch('/corretores/s/', { credentials: 'same-origin', cache: 'no-store' }), html = await r.text();
+    const cfg = r.ok ? configPP(html) : null, c = cfg && cfg.context, nome = cfg && cfg.eikoocnekot;
+    if (!cfg && html.length < 20000 && /\/login/.test(html)) throw new Sessao('login');   // deslogado, o portal devolve só o desvio para o login
+    const ck = nome ? document.cookie.split(/;\s*/).find(x => x.indexOf(nome + '=') === 0) : null;
+    let token = ''; try { token = ck ? decodeURIComponent(ck.slice(nome.length + 1)) : ''; } catch (e) {}
+    if (!c || !c.fwuid || !token) { if (nova || ppSessao) throw new Sessao('login'); throw new Error('portal ainda carregando'); }
+    ppSessao = { token, c, em: Date.now() };
+    return ppSessao;
+  }
+  async function apexPP(classe, metodo, params, nova) {
     if (/\/login\b/i.test(location.pathname)) throw new Sessao('login');
-    const ic = W.Aura && W.Aura.initConfig, c = ic && ic.context;
-    if (!ic || !ic.token || !c || !c.fwuid) throw new Error('portal ainda carregando');
+    const s = await sessaoPP(nova), c = s.c;
     const n = 9000 + (++ppSeq);
     const ctx = JSON.stringify({ mode: c.mode, fwuid: c.fwuid, app: c.app, loaded: c.loaded, dn: [], globals: {}, uad: true });
     const msg = { actions: [{ id: n + ';a', descriptor: 'aura://ApexActionController/ACTION$execute', callingDescriptor: 'UNKNOWN',
       params: { namespace: '', classname: classe, method: metodo, params: params, cacheable: false, isContinuation: false } }] };
-    const corpo = new URLSearchParams({ message: JSON.stringify(msg), 'aura.context': ctx, 'aura.pageURI': location.pathname + location.search, 'aura.token': ic.token });
+    const corpo = new URLSearchParams({ message: JSON.stringify(msg), 'aura.context': ctx, 'aura.pageURI': location.pathname + location.search, 'aura.token': s.token });
     const r = await fetch((c.contextPath || '/corretores/s/sfsites') + '/aura?r=' + n + '&aura.ApexAction.execute=1', { method: 'POST', credentials: 'same-origin', cache: 'no-store',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' }, body: corpo });
     const t = await r.text();
-    if (r.status === 401 || r.status === 403 || /aura:invalidSession/.test(t)) throw new Sessao('login');
-    if (/aura:clientOutOfSync/.test(t)) { recarregarPP(); throw new Error('o portal mudou de versão: recarregando'); }
+    if (r.status === 401 || r.status === 403 || /aura:invalidSession/.test(t)) {
+      if (!nova) return apexPP(classe, metodo, params, true);   // token velho: pega outro uma vez antes de dizer que a sessão caiu
+      throw new Sessao('login');
+    }
+    if (/aura:clientOutOfSync/.test(t)) { ppSessao = null; recarregarPP(); throw new Error('o portal mudou de versão: recarregando'); }
     let j; try { j = JSON.parse(t.replace(/^while\(1\);\s*/, '')); } catch (e) { throw new Error('resposta do portal fora do padrão (' + r.status + ')'); }
     const a = j && Array.isArray(j.actions) ? j.actions[0] : null;
     if (!a) throw new Error('o portal não respondeu');
@@ -1397,6 +1433,7 @@
         st.erro = null; st.sessao = false;
         return;
       }
+      if (foraDoPortalPP()) { st.aviso = 'este não é o portal do corretor, abra planoeplano.my.site.com/corretores'; return; }
       if (outroVivo()) { st.fase = 'espera'; return; }
       batimento(); st.fase = 'lendo';
       await lerConfigFonte();
