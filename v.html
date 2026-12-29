@@ -1024,7 +1024,7 @@ window.NEX = (function(){
     document.querySelectorAll('.modo').forEach(b => b.addEventListener('click', () => trocarModo(b.dataset.m)));
     marcarModo(); montarColecoes();
     // rodapé e WhatsApp
-    $('rodape-valores').textContent = (S.precos === 'apartir' ? 'Valores de partida e exemplos de pagamento pela tabela das construtoras de ' + mesAno(hojeYM()) + ', na unidade de entrada de cada planta. Mudam por andar e posição e podem mudar sem aviso; a disponibilidade é confirmada na reserva. ' : '') +
+    $('rodape-valores').textContent = (S.precos === 'apartir' ? 'Valores aproximados conforme a tabela disponível para cada planta. Mudam por andar e posição e podem mudar sem aviso; a disponibilidade é confirmada na reserva. ' : '') +
       'Imagens e plantas ilustrativas, divulgadas pelas construtoras. Metragens privativas.';
     $('rodape-cor').textContent = S.corretor ? 'Corretor: ' + S.corretor + (S.whats ? ', ' + S.whats : '') : '';
     if(S.whats){
@@ -1243,8 +1243,8 @@ window.NEX = (function(){
     if(tf) tx.appendChild(el('span', 'card-fato' + (ts.length ? '' : ' curto'), tf));
     const fx = p.fx || {};
     if(MODO === 'investir'){
-      if(S.precos === 'apartir' && fx.ent != null) tx.appendChild(el('span', 'card-fato', 'Entrada de ' + reais(fx.ent) + (fx.men != null && fx.nm ? ' e ' + fx.nm + ' mensais de ' + reais(fx.men) : '')));
-      else if(fx.po != null) tx.appendChild(el('span', 'card-fato', fx.po >= 100 ? 'Tudo pago direto à construtora, sem banco' : fx.po + '% pago até a entrega, o resto financiado'));
+      if(S.precos === 'apartir' && fx.ent != null && fx.ent>=0 && (fx.men==null || fx.men>=0) && (fx.po==null || (fx.po>=0 && fx.po<=100))) tx.appendChild(el('span', 'card-fato', 'Entrada estimada de ' + reais(fx.ent) + (fx.men != null && fx.nm ? ' e mensais a partir de ' + reais(fx.men) : '')));
+      else if(fx.po != null && fx.po>=0 && fx.po<=100) tx.appendChild(el('span', 'card-fato', fx.po >= 100 ? 'Tudo pago direto à construtora, sem banco' : fx.po + '% até a entrega. Confira as demais etapas'));
       const pm = S.precos === 'apartir' ? Math.min.apply(null, ts.map(t => t.pm2).filter(x => x)) : null;
       if(pm && isFinite(pm)) tx.appendChild(el('span', 'card-local', reais(pm) + ' o m², na unidade de entrada'));
     }else{
@@ -1430,10 +1430,41 @@ window.NEX = (function(){
   // fluxo: rótulo de cada linha
   const TIPO = {ato: 'Entrada', sinal: 'Sinal', entrada: 'Entrada', parc: 'Complemento da entrada', mensal: 'Mensais', semestral: 'Semestrais', inter: 'Intermediárias', anual: 'Anuais', unica: 'Parcela única', chaves: 'Chaves', fin: 'Financiamento', pos: 'Depois das chaves'};
   function rotLinha(r){ const can = TIPO[r.t] || 'Parcela', rot = String(r.rot || '').trim(); if(!rot || semAc(can).startsWith(semAc(rot))) return can; return rot; }
+  // _vitrine_projeto informa o piso em milhares e _vitrine_fluxo arredonda cada parcela a R$ 10.
+  // Reconciliar também pelos percentuais permite conferir a exibição sob consulta sem revelar valores.
+  function vitrineConferir(t, comV){
+    const rs=t?.fl?.rows;
+    if(!Array.isArray(rs) || !rs.length || (comV && (!Number.isFinite(t.p) || t.p<=0))) return null;
+    let soma=0, somaP=0, n=0, juros=false, antesP=0, posP=0;
+    for(const r of rs){
+      if(!r || !Number.isSafeInteger(r.n) || r.n<=0 || !Number.isFinite(r.p) || r.p<0) return null;
+      if((comV || r.v!=null) && (!Number.isFinite(r.v) || r.v<=0 || !Number.isSafeInteger(Math.round(r.v*r.n*100)))) return null;
+      if(r.t==='pos' && /\bcom juros\b/i.test(r.rot || '')) juros=true;
+      if(r.t==='pos') posP+=r.p;
+      else if(r.t!=='fin') antesP+=r.p;
+      somaP+=r.p; n+=r.n; soma+=(r.v || 0)*r.n;
+      if(comV){
+        const min=t.p*Math.max(0,r.p-0.0501)/100, max=(t.p+1000)*(r.p+0.0501)/100;
+        if(r.v*r.n<min-5*r.n-0.01 || r.v*r.n>max+5*r.n+0.01) return null;
+      }
+    }
+    const dif=0.0501*rs.length+0.05;
+    if(!Number.isFinite(somaP) || !(somaP>0) || somaP<100-dif || (!juros && somaP>100+dif) || somaP-posP>100+dif) return null;
+    if(comV){
+      const folga=n*5+Math.max(1,Math.min(200,t.p*0.0005));
+      if(soma<t.p-folga || (!juros && soma>t.p+1000+folga)) return null;
+    }
+    return {juros, soma, somaP, antesP, posP};
+  }
   function desenharFluxo(box, p, t){
     box.replaceChildren();
     const fl = t && t.fl; if(!fl || !Array.isArray(fl.rows) || !fl.rows.length){ box.appendChild(el('p', 'fl-nota', 'A condição desta planta eu passo pelo WhatsApp.')); return; }
     const comV = S.precos === 'apartir';
+    const conciliado=vitrineConferir(t,comV);
+    if(!conciliado){
+      box.appendChild(el('p','fl-nota','Condição de pagamento em revisão. Solicite a tabela atualizada pelo WhatsApp.'));
+      return;
+    }
     const tab = el('div', 'fluxo'); let obra = 0, obraP = 0;
     fl.rows.forEach(r => {
       const fin = r.t === 'fin', depois = fin || r.t === 'pos';
@@ -1454,8 +1485,16 @@ window.NEX = (function(){
     tot.appendChild(el('b', null, comV ? exato(obra) + ' (' + Math.round(obraP) + '%)' : Math.round(obraP) + '% do valor'));
     tab.appendChild(tot);
     box.appendChild(tab);
+    if(comV){
+      const total=el('div','fl-tot');
+      total.appendChild(el('span',null,conciliado.juros?'Total estimado com juros':'Total estimado das parcelas'));
+      total.appendChild(el('b',null,exato(conciliado.soma)));
+      tab.appendChild(total);
+    }
     const fonte = String(fl.fonte || fl.nome || 'tabela da construtora').replace(/\s*·\s*/g, ', ');
-    const nota = [comV ? 'Exemplo na unidade de entrada desta planta, que sai a partir de ' + partir(t.p) + '. Outras unidades mudam os valores.' : 'Proporções da condição da construtora. Os valores eu passo pelo WhatsApp.',
+    const nota = [comV ? 'Exemplo com preço-base a partir de ' + partir(t.p) + '. Valores aproximados, com parcelas arredondadas a R$ 10.' : 'Os valores eu passo pelo WhatsApp.',
+      conciliado.juros ? 'As parcelas pós-chaves incluem juros. Os percentuais se referem ao preço-base.' : '',
+      'Confirme datas e condições promocionais com o corretor.',
       'Fonte: ' + cap(fonte) + '.', fl.obs || ''].filter(Boolean).join(' ');
     box.appendChild(el('p', 'fl-nota', nota));
   }
@@ -1525,8 +1564,12 @@ window.NEX = (function(){
     const inv = el('div', 'inv'), iv = (b, s) => { const x = el('div'); x.appendChild(el('b', null, b)); x.appendChild(el('span', null, s)); inv.appendChild(x); };
     const pm2 = S.precos === 'apartir' ? Math.min.apply(null, ts.map(t => t.pm2).filter(x => x)) : null;
     if(pm2 && isFinite(pm2)) iv(reais(pm2) + ' o m²', 'na unidade de entrada');
-    const tb = ts.filter(t => t.fl && t.fl.rows).sort((a, b) => (a.p || 0) - (b.p || 0))[0];
-    if(tb){ const po = 100 - tb.fl.rows.filter(r => r.t === 'fin' || r.t === 'pos').reduce((s, r) => s + (+r.p || 0), 0); iv(Math.round(po) + '% até as chaves', po >= 99.5 ? 'pago direto à construtora, sem financiamento' : 'o resto no financiamento, na entrega'); }
+    const tb = ts.filter(t => vitrineConferir(t,S.precos==='apartir')).sort((a, b) => (a.p || 0) - (b.p || 0))[0];
+    if(tb){
+      const vf=vitrineConferir(tb,S.precos==='apartir');
+      iv(Math.round(vf.antesP)+'% até as chaves', vf.posP>0 ? (vf.juros?'inclui parcelas pós-chaves com juros':'há parcelas após as chaves') :
+        tb.fl.rows.some(r=>r.t==='fin') ? 'financiamento sujeito à aprovação' : 'pagamento direto à construtora');
+    }
     const m = p.fase === 'pronto' ? 0 : mesesAte(p.entrega);
     if(p.fase === 'pronto') iv('Pronto', 'sem espera de obra');
     else if(p.entrega) iv(m != null && m > 0 ? m + (m === 1 ? ' mês' : ' meses') : entregaTxt(p), 'até a entrega, em ' + mesAno(p.entrega));

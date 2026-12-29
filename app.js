@@ -10,7 +10,7 @@
   const LOCAL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);   // teste local: espelho copiado em /espelhos/
   const ESP = (NO_AR || LOCAL) ? '/espelhos/' : 'https://luizmiguel08.github.io/espelhos/';
   const FN_FOTO = CFG.url + '/functions/v1/corretor-foto';
-  const VERSAO = '3.0.0, de 17/10/2026';
+  const VERSAO = '3.1.0, de 29/12/2026';
   const K = {cod: 'espelhos-codigo', cor: 'espelhos-corretor', dono: 'espelhos-dono', cache: 'corretor-resumo-v2', tema: 'corretor-tema', filtro: 'corretor-filtro-v2'};
   const TZ = 'America/Sao_Paulo';
   const MQ_LARGO = matchMedia('(min-width: 1024px)');
@@ -151,7 +151,7 @@
   const tipoNome = k => ({S: 'Studio', 1: '1 dorm.', 2: '2 dorms', 3: '3 dorms ou +', L: 'Loja'}[k] || '');
 
   // ================= estado =================
-  const F0 = () => ({q: '', cons: [], fases: [], zonas: [], bairros: [], pmin: 0, pmax: 0, modo: 'pp', tipos: [], amin: 0, amax: 0, m2: 0, andar: 0, vaga: 0, ent: '', cats: [], extras: [], mov: '', perto: null, be: 0, bm: 0, bf: 0, livres: true, ordem: 'vendidos', ver: 'projetos', mostra: 12});
+  const F0 = () => ({q: '', cons: [], fases: [], zonas: [], bairros: [], pmin: 0, pmax: 0, modo: 'pp', tipos: [], amin: 0, amax: 0, m2: 0, andar: 0, vaga: 0, ent: '', cats: [], semCats: [], extras: [], mov: '', perto: null, be: 0, bm: 0, bf: 0, livres: true, ordem: 'vendidos', ver: 'projetos', mostra: 12});
   const S = {
     cod: LS.get(K.cod), carregado: false, offline: false, carregando: null, resumo: null, geradoEm: 0,
     P: [], byId: new Map(), M: [], dias7: [], hoje: '', U: null, Uem: 0, Ucarregando: null, Uerro: false,
@@ -229,16 +229,24 @@
     if(!S.cod) return;
     if(S.carregando) return S.carregando;
     S.carregando = (async () => {
-      const antes = S.carregado ? assinatura() : null;
+      const sessao=S.cod, antes = S.carregado ? assinatura() : null;
       try{
         const r = await rpc('corretor_resumo', {p_codigo: S.cod});
+        if(sessao!==S.cod) return;
         aplicarResumo(r); S.offline = false; S.cacheEm = 0; promoNoIndice(); carregarPromo();
         LS.set(K.cache, JSON.stringify({em: Date.now(), r}));
         const mudou = antes === null || assinatura() !== antes;
         if(motivo === 'auto'){ if(mudou) refrescar(); }
         else if(antes === null || rotaAtual === null) render();
         else if(mudou) refrescar();
-        if(!S.U || (mudou && Date.now() - S.Uem > 120000)) setTimeout(() => carregarUnidades(), S.U ? 0 : 900);
+        if(!S.U || mudou || S.Uerro || Date.now()-S.Uem>=300000){
+          setTimeout(() => { if(sessao===S.cod) carregarUnidades(!!S.U); }, S.U?0:900);
+        }
+        if(S.B && (mudou || Date.now()-S.Bem>=300000)){
+          S.B=null; S.Bem=0;
+          if(bolsoLigado(S.f)) carregarBolso(true);
+        }
+        if(!mudou && motivo==='auto') ddAoVivo();
       }catch(e){
         if(codigoInvalido(e)){ sair('Esse código não vale mais. Peça o código novo ao Luiz e digite de novo.'); return; }
         const era = S.offline; S.offline = true;
@@ -275,7 +283,7 @@
     if(S.Ucarregando) return S.Ucarregando;
     if(S.U && !forcar && Date.now() - S.Uem < 120000) return S.U;
     S.Ucarregando = (async () => {
-      try{ const r = await rpc('corretor_unidades', {p_codigo: S.cod}, 40000); aplicarUnidades(r); promoNoIndice(); }
+      try{ const sessao=S.cod, r = await rpc('corretor_unidades', {p_codigo: sessao}, 40000); if(sessao!==S.cod) return null; aplicarUnidades(r); promoNoIndice(); }
       catch(e){ if(codigoInvalido(e)){ sair('Esse código não vale mais. Digite o código novo do time.'); return null; } S.Uerro = true; }
       finally{ S.Ucarregando = null; }
       if(location.hash === '#/imoveis' && !document.querySelector('dialog[open]:not(#folha-filtros)')) atualizarImoveis();
@@ -288,7 +296,7 @@
     const c = S.det.get(id);
     if(c && !forcar && (c.pr || Date.now() - c.em < 60000)) return c.pr || c.v;
     const pr = rpc('corretor_projeto', {p_codigo: S.cod, p_id: id}).then(v => { promoNoDet(id, v); S.det.set(id, {v, em: Date.now()}); return v; })
-      .catch(e => { if(c && c.v){ S.det.set(id, c); return c.v; } S.det.delete(id); throw e; });
+      .catch(e => { if(c && c.v){ S.det.set(id, c); if(forcar) throw e; return c.v; } S.det.delete(id); throw e; });
     S.det.set(id, {pr, v: c && c.v, em: c ? c.em : 0});
     return pr;
   }
@@ -426,7 +434,8 @@
     const ae = document.activeElement; if(ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return;
     render();
   }
-  const assinatura = () => S.M.length + ':' + (S.M[0] ? S.M[0].em + S.M[0].n : '') + ':' + S.P.reduce((s, p) => s + p.livres * 3 + p.reservadas * 7 + p.vendidas, 0) + ':' + (S.offline ? 1 : 0);
+  const assinatura = () => JSON.stringify([S.offline, S.M.length, S.M[0]?.em, S.M[0]?.n,
+    S.P.map(p=>[p.id,p.nome,p.livres,p.reservadas,p.processo,p.vendidas,p.preco,p.avista,p.tabelaEm,p.atualizadoEm])]);
   function faixaOffline(){
     const em = S.cacheEm || S.geradoEm;
     return '<div class="faixa-aviso"><div class="aviso" role="status">' + ICO.nuvem + '<p>Sem internet. Você está vendo o que ficou salvo neste aparelho' + (em ? ' às ' + hora(em) + (diaKey(em) !== S.hoje ? ' de ' + fDM.format(em) : '') : '') + '. Preço e unidades livres podem ter mudado.</p></div></div>';
@@ -486,7 +495,8 @@
     });
   }
   function sair(msg){
-    S.cod = null; LS.del(K.cod); S.carregado = false; S.msgPortao = msg || ''; S.U = null;
+    S.cod = null; LS.del(K.cod); S.carregado = false; S.msgPortao = msg || ''; S.U = null; S.B=null; S.Bem=0;
+    S.det.clear(); S.sel.clear(); S.ui.tabSel.clear(); S.envio=null;
     fecharFolhas(); render();
   }
 
@@ -607,12 +617,18 @@
     }
   }
   function promoNoIndice(){   // filtro "Em promoção" e preço da busca com a promoção
-    if(S.U) for(const [pid, m] of S.promoUn){
-      const us = S.U.get(pid); if(!us) continue;
+    if(S.U) for(const [pid, us] of S.U){
+      const m = S.promoUn.get(pid);
       for(const u of us){
-        const it = m.get(String(u.n)); if(!it) continue;
-        if(!('_p0' in u)){ u._p0 = u.p; u._pv0 = u.pv; }
-        if(it[1] > 0 && it[0] > 0 && it[1] < it[0]){ u.p = it[1]; u.pv = u._pv0 > 0 ? Math.min(u._pv0, it[1]) : null; }
+        if('_p0' in u){
+          u.p = u._p0; u.pv = u._pv0; u.f = u._f0;
+          delete u._p0; delete u._pv0; delete u._f0;
+        }
+        const it = m && m.get(String(u.n)); if(!it) continue;
+        u._p0 = u.p; u._pv0 = u.pv; u._f0 = u.f;
+        const avista = !(it[2] > 0) && /^à vista/i.test(it[3] || '');
+        if(avista && it[1] > 0 && /^à vista$/i.test(it[3].trim())) u.pv = +it[1];
+        else if(!avista && it[1] > 0 && it[0] > 0 && it[1] < it[0]){ u.p = it[1]; u.pv = u._pv0 > 0 ? Math.min(u._pv0, it[1]) : null; }
         u.f = (u.f || 0) | 16;
       }
     }
@@ -825,12 +841,12 @@
     const semPreco = st.vend7 - st.vend7Preco;
     const dias = vendasPorDia(), mx = Math.max(1, ...dias.map(x => x.n));
     const rotDia = d => { const dt = new Date(d + 'T12:00:00-03:00'); return d === S.hoje ? 'hoje' : fSem.format(dt).replace('.', ''); };
-    return '<section class="placar" aria-labelledby="placar-t"><h2 id="placar-t" class="rotulo">VGV vendido nos espelhos em 7 dias</h2>' +
+    return '<section class="placar" aria-labelledby="placar-t"><h2 id="placar-t" class="rotulo">VGV estimado nos espelhos em 7 dias</h2>' +
       '<p class="grande num' + (st.vgv7 ? '' : ' zero') + '">' + esc(BRLmi(st.vgv7)) + '</p>' +
       '<dl class="placar-n"><div><dt>Vendas</dt><dd class="num">' + st.vend7 + '</dd></div><div><dt>Reservas</dt><dd class="num">' + st.res7 + '</dd></div><div><dt>Em processo</dt><dd class="num">' + st.proc7 + '</dd></div></dl>' +
       '<div class="mini-barras" role="img" aria-label="' + esc('Vendas por dia: ' + dias.map(x => rotDia(x.d) + ' ' + x.n).join(', ')) + '">' +
       dias.map(x => '<span class="' + (x.d === S.hoje ? 'hoje' : '') + '"><i style="height:' + Math.max(3, Math.round(x.n / mx * 56)) + 'px"></i><small>' + esc(rotDia(x.d)) + '</small></span>').join('') + '</div>' +
-      (st.vend7 ? '<p class="nota">Soma do preço de tabela ' + (semPreco ? 'de ' + st.vend7Preco + ' das ' + st.vend7 + ' vendas. ' + (semPreco === 1 ? 'A outra não tem preço no espelho.' : 'As outras ' + semPreco + ' não têm preço no espelho.') : (st.vend7 === 1 ? 'da venda.' : 'das ' + st.vend7 + ' vendas.')) + '</p>' : '') +
+      (st.vend7 ? '<p class="nota">Mudanças para vendido podem incluir atualizações em lote. Confirme as vendas da Fortal no CRM. Soma do preço de tabela ' + (semPreco ? 'de ' + st.vend7Preco + ' das ' + st.vend7 + ' vendas. ' + (semPreco === 1 ? 'A outra não tem preço no espelho.' : 'As outras ' + semPreco + ' não têm preço no espelho.') : (st.vend7 === 1 ? 'da venda.' : 'das ' + st.vend7 + ' vendas.')) + '</p>' : '') +
       '<a class="pilula" href="#/pregao">Abrir o pregão de hoje ' + ICO.seta + '</a></section>';
   }
   function rankingHtml(){
@@ -902,7 +918,7 @@
   // vale a conta aproximada pelo resumo do projeto.
   const prU = (u, f) => f.modo === 'pv' ? u.pv : u.p;
   const temFU = (f, ign) => !!((ign !== 'preco' && (f.pmin || f.pmax || f.modo === 'pv')) || (ign !== 'tipos' && f.tipos.length) || (ign !== 'area' && (f.amin || f.amax)) || (ign !== 'm2' && f.m2) ||
-    (ign !== 'andar' && f.andar) || (ign !== 'vaga' && f.vaga) || (ign !== 'cats' && f.cats.length) || (ign !== 'extras' && f.extras.length) || (ign !== 'bolso' && bolsoLigado(f)));
+    (ign !== 'andar' && f.andar) || (ign !== 'vaga' && f.vaga) || (ign !== 'cats' && (f.cats.length || f.semCats?.length)) || (ign !== 'extras' && f.extras.length) || (ign !== 'bolso' && bolsoLigado(f)));
   const catBate = (c, alvo) => alvo === 'H' ? /^H/.test(c || '') : c === alvo;
   function passaU(u, f, ign){
     const pr = prU(u, f);
@@ -911,7 +927,9 @@
     if(ign !== 'area' && (f.amin || f.amax)){ if(!(u.a > 0)) return false; if(f.amin && u.a < f.amin) return false; if(f.amax && u.a > f.amax) return false; }
     if(ign !== 'm2' && f.m2){ if(!(pr > 0 && u.a >= 10) || pr / u.a > f.m2) return false; }
     if(ign !== 'andar' && f.andar){ if(!(u.an >= f.andar)) return false; }
-    if(ign !== 'vaga' && f.vaga){ if(!(u.vg >= f.vaga)) return false; }
+    if(ign !== 'vaga' && f.vaga){ if(f.vaga < 0 ? u.vg !== 0 : !(u.vg >= f.vaga)) return false; }
+    if(ign !== 'cats' && f.semCats?.length && (!CAT_TXT[u.c] ||
+      f.semCats.some(c => catBate(u.c, c) || (u.c === 'H' && (c === 'H1' || c === 'H2'))))) return false;
     if(ign !== 'cats' && f.cats.length && !f.cats.some(c => catBate(u.c, c))) return false;
     if(ign !== 'extras' && f.extras.length){ for(const x of f.extras){ if(!(u.f & BIT[x])) return false; } }
     if(ign !== 'bolso' && bolsoLigado(f) && !cabeNoBolso(u, f)) return false;
@@ -925,6 +943,7 @@
     if(ign !== 'tipos' && f.tipos.length && !f.tipos.some(k => p.tipos.includes(k))) return false;
     if(ign !== 'area' && (f.amin || f.amax)){ if(f.amin && !(p.amax >= f.amin)) return false; if(f.amax && !(p.amin > 0 && p.amin <= f.amax)) return false; }
     if(ign !== 'm2' && f.m2 && !(p.pm2 > 0 && p.pm2 <= f.m2)) return false;
+    if((ign !== 'cats' && f.semCats?.length) || (ign !== 'vaga' && f.vaga < 0)) return false;
     if(ign !== 'vaga' && f.vaga && p.vaga === 'nenhuma') return false;
     if(ign !== 'cats' && f.cats.length && !f.cats.some(c => p.cats.some(x => catBate(x, c)))) return false;
     if(ign !== 'extras' && f.extras.length && !f.extras.every(x => p.flags.includes(FLAG_P[x]))) return false;
@@ -953,6 +972,7 @@
   }
   function resultado(f, ignP, ignU){
     const fu = temFU(f, ignU), usaU = fu && !!S.U;
+    if(ignU!=='bolso' && bolsoLigado(f) && (!S.U || S.Uerro)) return [];
     const out = [];
     for(const p of S.P){
       if(!passaP(p, f, ignP)) continue;
@@ -1022,13 +1042,14 @@
     if(f.amin || f.amax) L.push(['area', f.amin && f.amax ? f.amin + ' a ' + f.amax + ' m²' : f.amax ? 'até ' + f.amax + ' m²' : 'a partir de ' + f.amin + ' m²']);
     if(f.m2) L.push(['m2', 'R$/m² até ' + milTxt(f.m2)]);
     if(f.andar) L.push(['andar', 'A partir do ' + f.andar + 'º andar']);
-    if(f.vaga) L.push(['vaga', f.vaga > 1 ? f.vaga + ' vagas ou +' : 'Com vaga']);
+    if(f.vaga) L.push(['vaga', f.vaga < 0 ? 'Sem vaga' : f.vaga > 1 ? f.vaga + ' vagas ou +' : 'Com vaga']);
     if(f.ent) L.push(['ent', f.ent === 'pronto' ? 'Pronto para morar' : 'Chaves até ' + f.ent]);
     f.fases.forEach(k => L.push(['fases:' + k, FASE[k] || k]));
     f.zonas.forEach(z => L.push(['zonas:' + z, 'Zona ' + (ZONA[z] || z)]));
     f.bairros.forEach(b => L.push(['bairros:' + b, b]));
     if(f.perto) L.push(['perto', 'Até ' + kmTxt(f.perto.raio) + ' de você']);
     f.cons.forEach(c => L.push(['cons:' + c, nomeGrupo(c)]));
+    (f.semCats || []).forEach(c => L.push(['semCats:' + c, 'Sem ' + (CAT_TXT[c] || c)]));
     f.cats.forEach(c => L.push(['cats:' + c, (CATS.find(x => x[0] === c) || [c, c])[1]]));
     f.extras.forEach(x => L.push(['extras:' + x, (EXTRAS.find(e => e[0] === x) || [x, x])[1]]));
     if(f.mov) L.push(['mov', f.mov === 'hoje' ? 'Mexeu hoje' : 'Vendeu na semana']);
@@ -1194,7 +1215,7 @@
     const sub = $('#imv-sub');
     if(sub) sub.textContent = plural(S.P.length, 'projeto', 'projetos') + (S.U ? ', ' + plural([...S.U.values()].reduce((s, a) => s + a.length, 0), 'unidade livre', 'unidades livres') : '') + ' nos espelhos, ao vivo';
     const aviso = $('#imv-aviso');
-    if(aviso) aviso.innerHTML = fu && !S.U ? '<p class="aviso fino" role="status">' + (S.Uerro ? 'Não consegui abrir as unidades agora. O filtro está usando o resumo de cada projeto.' : 'Carregando as unidades para filtrar uma por uma…') + '</p>' : bolsoLigado(f) && !S.B ? '<p class="aviso fino" role="status">' + (S.Berro ? 'Não consegui abrir o fluxo das unidades agora. A busca pelo bolso volta quando a conexão voltar.' : 'Carregando o fluxo de pagamento das unidades…') + '</p>' : '';
+    if(aviso) aviso.innerHTML = bolsoLigado(f) && S.Uerro ? '<p class="aviso fino" role="status">Sem atualização das unidades. Confira a conexão para filtrar por orçamento.</p>' : fu && !S.U ? '<p class="aviso fino" role="status">' + (S.Uerro ? 'Não consegui abrir as unidades agora. O filtro está usando o resumo de cada projeto.' : 'Carregando as unidades para filtrar uma por uma…') + '</p>' : bolsoLigado(f) && !S.B ? '<p class="aviso fino" role="status">' + (S.Berro ? 'Não consegui abrir o fluxo das unidades agora. A busca pelo bolso volta quando a conexão voltar.' : 'Carregando o fluxo de pagamento das unidades…') + '</p>' : '';
     const nf = nFiltros(f), bf = $('#btn-filtros');
     if(bf){ bf.classList.toggle('ligado', !!nf); bf.setAttribute('aria-label', nf ? 'Filtros, ' + nf + (nf === 1 ? ' ligado' : ' ligados') : 'Filtros'); const b = bf.querySelector('.bolha'); if(nf){ if(b) b.textContent = nf; else bf.insertAdjacentHTML('beforeend', '<span class="bolha" aria-hidden="true">' + nf + '</span>'); } else if(b) b.remove(); }
     const sel = $('#ordem'); if(sel){ const o = sel.querySelector('option[value="perto"]'); if(o) o.disabled = !f.perto; if(sel.value !== f.ordem) sel.value = f.ordem; }
@@ -1284,7 +1305,7 @@
       '<div class="pilulas">' + [[0, 30, 'até 30 m²'], [30, 45, '30 a 45'], [45, 65, '45 a 65'], [65, 90, '65 a 90'], [90, 0, '90 m² ou +']].map(o => '<button type="button" class="pilula peq" data-acao="f-area" data-v="' + o[0] + '-' + o[1] + '" aria-pressed="' + (f.amin === o[0] && f.amax === o[1]) + '">' + o[2] + '</button>').join('') + '</div>');
     h += sec('m2', 'Preço por m²', '<div class="campos-2">' + campoNum('f-m2', 'Até', f.m2, 'Sem limite', '/m²') + '</div><div class="pilulas">' + [[8000, '8 mil'], [10000, '10 mil'], [12000, '12 mil'], [15000, '15 mil'], [20000, '20 mil']].map(o => '<button type="button" class="pilula peq" data-acao="f-m2" data-v="' + o[0] + '" aria-pressed="' + (f.m2 === o[0]) + '">até ' + o[1] + '</button>').join('') + '</div>');
     h += sec('andar', 'Andar', '<div class="pilulas">' + [[0, 'Qualquer'], [5, '5º ou +'], [10, '10º ou +'], [15, '15º ou +'], [20, '20º ou +']].map(o => '<button type="button" class="pilula peq" data-acao="f-andar" data-v="' + o[0] + '" aria-pressed="' + (f.andar === o[0]) + '">' + o[1] + '</button>').join('') + '</div>');
-    h += sec('vaga', 'Vaga de garagem', '<div class="pilulas">' + [[0, 'Tanto faz'], [1, 'Com vaga'], [2, '2 vagas ou +']].map(o => '<button type="button" class="pilula peq" data-acao="f-vaga" data-v="' + o[0] + '" aria-pressed="' + (f.vaga === o[0]) + '">' + o[1] + '</button>').join('') + '</div>', 'onde o espelho informa');
+    h += sec('vaga', 'Vaga de garagem', '<div class="pilulas">' + [[0, 'Tanto faz'], [-1, 'Sem vaga'], [1, 'Com vaga'], [2, '2 vagas ou +']].map(o => '<button type="button" class="pilula peq" data-acao="f-vaga" data-v="' + o[0] + '" aria-pressed="' + (f.vaga === o[0]) + '">' + o[1] + '</button>').join('') + '</div>', 'onde o espelho informa');
     h += sec('ent', 'Entrega', '<div class="pilulas">' + [['', 'Tanto faz'], ['pronto', 'Pronto'], ['2026', 'até 2026'], ['2027', 'até 2027'], ['2028', 'até 2028'], ['2029', 'até 2029'], ['2030', 'até 2030']].map(o => '<button type="button" class="pilula peq" data-acao="f-ent" data-v="' + o[0] + '" aria-pressed="' + (f.ent === o[0]) + '">' + o[1] + (o[0] ? '<span class="n" data-cnt="ent:' + o[0] + '">' + (fc.ent[o[0]] || 0) + '</span>' : '') + '</button>').join('') + '</div>' +
       '<p class="fsub">Fase da obra</p><div class="pilulas">' + ['lanc', 'breve', 'obras', 'pronto'].map(k => chipF('fases', k, FASE_CURTA[k], f.fases.includes(k), fc.fases[k])).join('') + '</div>');
     h += sec('mob', 'Mobília', '<div class="pilulas">' + chipF('extras', 'mob', 'Mobiliado', f.extras.includes('mob'), fc.extras.mob) + '</div>', 'entregue com móveis, onde a ficha informa');
@@ -1362,7 +1383,7 @@
     return out.length ? out : [{k: 'pp', label: 'Tabela'}];
   }
   const chaveBase = det => { const pc = precosCampos(det); return pc.some(x => x.k === 'pp') ? 'pp' : pc[0].k; };
-  const precoU = (a, k) => { const v = exDe(a)[k]; return typeof v === 'number' && v > 0 ? v : null; };
+  const precoU = (a, k) => { const v = exDe(a)[k]; return Number.isFinite(v) && v > 0 ? v : null; };
   const stLabel = (det, st) => (det.dados.status && det.dados.status[st]) || ({disponivel: 'Disponível', reservada: 'Reservada', vendida: 'Vendida', processo_final: 'Em processo'}[st] || st);
   const nomeTabela = t => /^tabela/i.test(String(t).trim()) ? String(t).trim() : 'Tabela ' + t;
   const vagaDe = (det, a) => { const v = det.info && det.info.vagas; if(!v || !['todas', 'algumas', 'nenhuma'].includes(v.r)) return null; if(v.r === 'nenhuma') return 0; const n = v.u && typeof v.u === 'object' ? parseInt(v.u[String(a[0])], 10) : NaN; return n > 0 ? n : (v.r === 'todas' && !(v.u && typeof v.u === 'object') ? 1 : 0); };
@@ -1399,45 +1420,112 @@
   }
 
   // fluxo de pagamento (mesma regra do app dos Espelhos)
-  function fluxoDe(det, a){
-    const ex = exDe(a), F = det.dados.tabela && det.dados.tabela.fluxos, FI = det.info && det.info.fluxo;
-    let T = null, src = null;
-    if(F){ const f = ex.fs || ex.fa; if(f && F[f[0]]){ T = F[f[0]]; src = 'T'; } }
-    if(!T && FI && Array.isArray(FI.tabelas) && FI.tabelas.length){ T = FI.tabelas.find(t => t.tipos && t.tipos.includes(a[3])) || FI.tabelas.find(t => t.padrao) || FI.tabelas[0]; src = 'I'; }
-    if(!T || !Array.isArray(T.cols)) return null;
-    const L = [];
-    if(src === 'T'){ const f = ex.fs || ex.fa; T.cols.forEach((c, i) => { const v = +f[i + 1]; if(v > 0) L.push({n: c.n || 1, v, d: c.d, t: c.t, rot: c.rot, fin: c.t === 'fin'}); }); }
-    else {
-      const tot = ex[FI.base || 'pp'];
-      if(FI.aprox || !(tot > 0)) return {T, linhas: [], aprox: true};
-      let usado = 0;
-      T.cols.forEach(c => { if(c.t === 'fin') return; const n = c.n || 1, v = tot * (+c.p || 0) / 100 / n; usado += v * n; if(v > 0) L.push({n, v, d: c.d, t: c.t, rot: c.rot}); });
-      const f = T.cols.find(c => c.t === 'fin'); if(f) L.push({n: 1, v: tot - usado, d: f.d, t: 'fin', rot: f.rot, fin: true});
+  // A ficha, a comparação, o envio e a proposta usam a mesma memória de cálculo.
+  const fxCent = v => Math.round((v + Number.EPSILON) * 100) / 100;
+  const fxTolerancia = v => Math.max(1, Math.min(200, v * 0.0005));
+  const fxReal = v => Number.isFinite(v) && Number.isSafeInteger(Math.round(v * 100));
+  const fxNumerico = v => (typeof v === 'number' || (typeof v === 'string' && /^\d+(?:\.\d+)?$/.test(v.trim()))) && fxReal(+v);
+  function fluxoDe(det, a, modo){
+    const ex = exDe(a), tab = det.dados.tabela || {}, F = tab.fluxos, FI = det.info && det.info.fluxo;
+    const base = FI && (FI.base || 'pp');
+    const k = modo || (ex.fs != null ? 'pp' : ex.fa != null ? 'pa' : base || chaveBase(det));
+    const f = k === 'pp' ? ex.fs : k === 'pa' ? ex.fa : null;
+    const preco = precoU(a, k);
+    let src = f != null ? 'T' : 'I', T;
+    const rotulo = (precosCampos(det).find(x => x.k === k) || {}).label || ({pp:'Parcelado', pa:'Associativo', pv:'À vista'}[k] || k);
+    const vetar = motivo => ({k, src, rotulo, preco, linhas: [], total: null, pos: 0, juros:false, bloqueado:true,
+      aviso: 'Fluxo em revisão. ' + motivo + ' Confira a tabela antes de enviar as parcelas.'});
+    if(src === 'T'){
+      if(!Array.isArray(f) || !F || !Object.prototype.hasOwnProperty.call(F, f[0])) return vetar('Referência de fluxo ausente.');
+      T = F[f[0]];
+    }else{
+      if(!FI || base !== k || !Array.isArray(FI.tabelas) || !FI.tabelas.length || !preco) return null;
+      T = FI.tabelas.find(t => t && Array.isArray(t.tipos) && t.tipos.includes(a[3])) || FI.tabelas.find(t => t && t.padrao) || FI.tabelas[0];
+      if(FI.aprox) return {T, k, src, rotulo, preco, linhas:[], total:null, aprox:true, pos:0, juros:false, bloqueado:false, aviso:'Condição aproximada. Solicite o fluxo à construtora.'};
     }
-    const total = L.reduce((s, l) => s + l.v * l.n, 0);
-    return {T, linhas: L, total, src};
+    if(!T || !Array.isArray(T.cols) || !T.cols.length || !preco || !fxReal(preco)) return vetar('Falta o preço ou a composição da modalidade.');
+    if(src === 'T' && f.length !== T.cols.length + 1) return vetar('A quantidade de valores difere da tabela.');
+    const L = [];
+    let pctUsado = 0, saldo = null;
+    for(let i=0; i<T.cols.length; i++){
+      const c = T.cols[i];
+      if(!c || typeof c !== 'object') return vetar('Etapa incompleta.');
+      const raw = src === 'T' ? f[i+1] : c.p;
+      if(raw != null && raw !== '' && (!fxNumerico(raw) || +raw < 0)) return vetar('Há um valor inválido ou negativo.');
+      const n = c.n == null ? 1 : Number(c.n), valor = +raw || 0;
+      const linha = {n, d:c.d, ini:c.ini, t:c.t, rot:c.rot, m:c.m, fin:c.t==='fin', p:c.p};
+      if(!valor && !(linha.fin && src === 'I')) continue;
+      if(!Number.isSafeInteger(n) || n <= 0 || (c.n != null && !fxNumerico(c.n))) return vetar('Quantidade de parcelas inválida.');
+      if(src === 'I' && linha.fin){
+        if(saldo || n !== 1) return vetar('Financiamento duplicado ou sem regra de divisão.');
+        saldo = linha; continue;
+      }
+      const v = fxCent(src === 'T' ? valor : preco * valor / 100 / n);
+      if(!(v>0) || !fxReal(v*n)) return vetar('Parcela inválida.');
+      if(src === 'I') pctUsado += valor;
+      L.push({...linha,v});
+    }
+    const soma = ls => fxCent(ls.reduce((s,l) => s + l.v*l.n, 0));
+    if(src === 'I'){
+      if(pctUsado > 100.000001 || ((!saldo || +saldo.p>0) && Math.abs(pctUsado + (saldo ? +saldo.p : 0) - 100) > 0.010001)) return vetar('Os percentuais não fecham em 100%.');
+      if(saldo){
+        const v = fxCent(preco - soma(L));
+        if(v < 0 || (v===0 && +saldo.p>0)) return vetar('O saldo do financiamento não confere.');
+        if(v>0) L.push({...saldo,v});
+      }
+    }
+    if(!L.length || L.length>8) return vetar(!L.length ? 'Não há parcelas positivas.' : 'Mais de oito séries. A ficha não comporta todas as parcelas.');
+    const total = soma(L), pos = soma(L.filter(l => l.t==='pos')), diferenca = fxCent(total-preco);
+    if(!fxReal(total) || total<=0) return vetar('O total das parcelas é inválido.');
+    const juros = pos>0 && L.some(l => l.t==='pos' && /\bcom juros\b/i.test(l.rot || ''));
+    const tol = fxTolerancia(preco);
+    if(Math.abs(diferenca)>tol){
+      // Juros declarados somente se os percentuais do principal fecham e cada etapa cabe na sua faixa.
+      const explicito = juros && diferenca>0 && Math.abs(L.reduce((s,l)=>s+(+l.p || 0),0)-100)<0.01 &&
+        L.every(l => +l.p>0 && (/\bcom juros\b/i.test(l.rot || '') && l.t==='pos' ?
+          l.n*l.v>=preco*l.p/100-tol : Math.abs(l.n*l.v-preco*l.p/100)<=tol));
+      if(!explicito) return vetar((ex._promo && k==='pp' ? 'A promoção não confere com as parcelas.' : 'A soma das parcelas não confere com o preço.') +
+        ' Diferença de ' + fmtV(Math.abs(diferenca)) + '.');
+    }
+    const avisos = [];
+    if(juros) avisos.push('Preço-base ' + fmtV(preco) + '. Total com juros ' + fmtV(total) + '.');
+    else if(Math.abs(diferenca)>=0.01) avisos.push('Preço ' + fmtV(preco) + '. Diferença de ' + fmtV(Math.abs(diferenca)) + ' na soma. Confirme o ajuste.');
+    if(src==='I') avisos.push(ex._promo && k==='pp' ? 'Simulação sobre a oferta. Confirme as condições promocionais.' : 'Simulação pelos percentuais da tabela.');
+    const mes = diaKey(Date.now()).slice(0,7);
+    if(L.some(l => /^\d{4}-\d{2}/.test(l.d || '') && String(l.d).slice(0,7)<mes)) avisos.push('Há datas anteriores ao mês atual. Confirme os vencimentos.');
+    return {T, k, rotulo, preco, linhas:L, total, src, pos, juros, diferenca, bloqueado:false, aviso:avisos.join(' ')};
   }
-  const ROT_FLUXO = {ato: 'Ato', sinal: 'Sinal', parc: 'Parcelas', mensal: 'Mensais', semestral: 'Semestrais', anual: 'Anuais', inter: 'Intermediárias', unica: 'Parcela única', chaves: 'Chaves', fin: 'Financiamento'};
+  function fxQuando(l){
+    if(l.d) return (l.n > 1 ? 'a partir de ' : 'em ') + mesAnoCurto(l.d);
+    return l.ini>0 ? (l.n>1?'a partir do mês ':'no mês ') + l.ini : '';
+  }
+  const ROT_FLUXO = {pos: 'Pós-chaves', habite: 'Habite-se', ato: 'Ato', sinal: 'Sinal', parc: 'Parcelas', mensal: 'Mensais', semestral: 'Semestrais', anual: 'Anuais', inter: 'Intermediárias', unica: 'Parcela única', chaves: 'Chaves', fin: 'Financiamento'};
   const CORES_FLUXO = ['#C8A24A', '#B08E42', '#9C7F3A', '#85703C', '#6E5F3A', '#5E5236'];
-  function fluxoHtml(det, a){
-    const fx = fluxoDe(det, a);
+  function fluxoHtml(det, a, modo){
+    const fx = fluxoDe(det, a, modo);
+    if(fx && fx.bloqueado) return '<p class="aviso erro" role="alert">' + esc(fx.aviso) + '</p>';
+    if(!fx && modo==='pv' && precoU(a,'pv')) return '<p class="nota">Pagamento à vista de ' + esc(fmtV(precoU(a,'pv'))) + '.</p>';
     const corr = (det.info && det.info.fluxo && det.info.fluxo.correcao) || (det.dados.tabela && det.dados.tabela.correcao) || '';
     const obs = det.info && det.info.fluxo && det.info.fluxo.obs;
     const cond = det.dados.tabela && Array.isArray(det.dados.tabela.condicoes) ? det.dados.tabela.condicoes.filter(Boolean) : [];
     if(!fx || !fx.linhas.length){
+      if(fx && fx.aprox) return '<p class="nota">' + esc(fx.aviso) + '</p>';
       if(!cond.length) return '';
       return '<p class="texto-2">Condições da ' + esc((det.dados.tabela && det.dados.tabela.nome) || 'tabela') + ':</p><ul class="lista-txt">' + cond.map(c => '<li>' + esc(c) + '</li>').join('') + '</ul>';
     }
-    const tot = fx.total, fin = fx.linhas.filter(l => l.fin).reduce((s, l) => s + l.v * l.n, 0), ate = tot - fin;
+    const tot = fx.total, fin = fx.linhas.filter(l => l.fin).reduce((s, l) => s + l.v * l.n, 0), ate = tot - fin - fx.pos;
     let ci = 0;
     const cores = fx.linhas.map(l => l.fin ? null : CORES_FLUXO[Math.min(ci++, CORES_FLUXO.length - 1)]);
     const corDe = (l, i) => l.fin ? 'var(--fin)' : cores[i];
-    return '<div class="fluxo-barra" role="img" aria-label="' + esc(pctTxt(pct(ate, tot)) + ' pagos até as chaves' + (fin ? ' e ' + pctTxt(pct(fin, tot)) + ' no financiamento' : '')) + '">' +
+    const resumo = [pctTxt(pct(ate, tot))+' até as chaves', fx.pos ? pctTxt(pct(fx.pos, tot))+' pós-chaves' : '', fin ? pctTxt(pct(fin, tot))+' no financiamento' : ''].filter(Boolean);
+    return '<p class="nota">' + esc(fx.rotulo + ' · Total das parcelas ' + fmtV(tot)) + '</p>' +
+      (fx.aviso ? '<p class="aviso fino">' + esc(fx.aviso) + '</p>' : '') +
+      '<div class="fluxo-barra" role="img" aria-label="' + esc(resumo.join(', ')) + '">' +
       fx.linhas.map((l, i) => '<i class="' + (l.fin ? 'fin' : '') + '" style="width:' + pct(l.v * l.n, tot) + '%;background:' + corDe(l, i) + '"></i>').join('') + '</div>' +
-      '<div class="fluxo-leg num"><span>' + esc(pctTxt(pct(ate, tot))) + ' até as chaves</span>' + (fin ? '<span>' + esc(pctTxt(pct(fin, tot))) + ' no financiamento</span>' : '') + '</div>' +
+      '<div class="fluxo-leg num" style="flex-wrap:wrap">' + resumo.map(t => '<span>' + esc(t) + '</span>').join('') + '</div>' +
       '<dl class="fluxo-lista">' + fx.linhas.map((l, i) => '<div><span class="cor' + (l.fin ? ' fin' : '') + '" aria-hidden="true" style="background:' + corDe(l, i) + '"></span>' +
-      '<dt>' + esc(l.rot || ROT_FLUXO[l.t] || l.t || 'Parcela') + '<small>' + esc((l.n > 1 ? l.n + ' parcelas' : '1 parcela') + (l.d ? (l.n > 1 ? ' a partir de ' : ' em ') + mesAnoCurto(l.d) : '')) + '</small></dt>' +
-      '<dd><b class="num">' + esc((l.n > 1 ? l.n + 'x ' : '') + BRL(l.v)) + '</b><small>' + esc(pctTxt(pct(l.v * l.n, tot))) + '</small></dd></div>').join('') + '</dl>' +
+      '<dt>' + esc(l.rot || ROT_FLUXO[l.t] || l.t || 'Parcela') + '<small>' + esc((l.n > 1 ? l.n + ' parcelas' : '1 parcela') + (l.d ? ' ' + fxQuando(l) : l.ini>0 ? ' ' + fxQuando(l) : '')) + '</small></dt>' +
+      '<dd><b class="num">' + esc((l.n > 1 ? l.n + 'x ' : '') + fmtV(l.v)) + '</b><small>' + esc(pctTxt(pct(l.v * l.n, tot))) + '</small></dd></div>').join('') + '</dl>' +
       ((corr || obs) ? '<p class="nota">' + esc([corr, obs].filter(Boolean).join(' ')) + '</p>' : '');
   }
   function fotosDoProjeto(det, c){
@@ -1598,7 +1686,7 @@
         tipos.slice(0, 10).map(t => '<a class="tt-lin" role="row" href="#/tabelas/' + esc(p.id) + '" data-acao="tab-tipo" data-v="' + esc(t.t) + '"><span role="cell"><b>' + esc(t.t) + '</b></span><span role="cell" class="num">' + t.n + '</span><span role="cell" class="num">' + esc(t.amin ? (Math.round(t.amin) === Math.round(t.amax) ? fmtM2(Math.round(t.amin)) : Math.round(t.amin) + ' a ' + fmtM2(Math.round(t.amax))) : '') + '</span><span role="cell" class="dir num ouro">' + (t.pmin ? esc(BRL(t.pmin)) : '<span class="apoio">sem preço</span>') + '</span></a>').join('') + '</div></section>';
     }
     const ref = unidadeRef(det, chave);
-    { const fh = fluxoHtml(det, ref || us[0] || []); if(fh) corpo += '<section class="sec fluxo" aria-labelledby="flx-t"><h2 class="t-2" id="flx-t">Como o cliente paga</h2>' + (ref ? '<p class="texto-2">' + esc('Na unidade ' + ref[0] + (precoU(ref, chave) ? ' de ' + BRL(precoU(ref, chave)) : '') + ', a mais em conta livre hoje.') + '</p>' : '') + fh + '</section>'; }
+    { const fh = fluxoHtml(det, ref || us[0] || [], chave); if(fh) corpo += '<section class="sec fluxo" aria-labelledby="flx-t"><h2 class="t-2" id="flx-t">Como o cliente paga</h2>' + (ref ? '<p class="texto-2">' + esc('Na unidade ' + ref[0] + (precoU(ref, chave) ? ' de ' + BRL(precoU(ref, chave)) : '') + ', a mais em conta livre hoje.') + '</p>' : '') + fh + '</section>'; }
     const mov = (det.mov || []).slice(0, 8);
     if(mov.length){
       const porN = new Map(us.map(a => [String(a[0]), a]));
@@ -1626,7 +1714,7 @@
     const plantas = plantasDoProjeto(det, c);
     S.plantasAtuais = plantas;
     if(plantas.length){
-      corpo += '<section class="sec" aria-labelledby="pla-t"><div class="sec-cab"><h2 class="t-2" id="pla-t">Plantas <span class="q">' + plantas.length + '</span></h2>' + (plantas.length > 1 ? '<button type="button" class="link-mais" data-acao="baixar-plantas" data-id="' + esc(p.id) + '">' + ICO.baixar + 'Baixar todas</button>' : '') + '</div>' +
+      corpo += '<section class="sec" aria-labelledby="pla-t"><div class="sec-cab"><h2 class="t-2" id="pla-t">Plantas <span class="q">' + plantas.length + '</span></h2>' + (plantas.length > 1 ? '<button type="button" class="link-mais" data-acao="baixar-plantas" data-id="' + esc(p.id) + '">' + ICO.baixar + 'Baixar todas (' + plantasDoProjeto(det, c, true).length + ')</button>' : '') + '</div>' +
         '<div class="grade-plantas">' + plantas.map((pl, i) => '<figure class="planta"><button type="button" class="mos-item" data-acao="luz-planta" data-i="' + i + '" aria-label="' + esc('Ampliar ' + pl.t) + '">' + imgTag(pl.src, pl.t, '', {w: 900, sizes: '(min-width: 1024px) 22vw, 70vw'}) + '</button><figcaption>' + esc(pl.t) + (pl.sub ? '<small>' + esc(pl.sub) + '</small>' : '') + '</figcaption></figure>').join('') + '</div>' +
         (c && c.aviso_planta ? '<p class="nota">' + esc(c.aviso_planta) + '</p>' : '') + '</section>';
     }
@@ -1652,7 +1740,7 @@
     mat.forEach(m => { if(m && (m.tipo === 'pdf' || m.tipo === 'video') && urlSegura(m.u)) docs.push({t: m.t, s: m.tipo === 'pdf' ? 'PDF' : 'Vídeo', u: m.u, x: m.tipo === 'pdf' ? 'pdf' : 'mp4'}); });
     const site = urlSegura(info.pagina) || urlSegura(info.site);
     if(site) docs.push({t: 'Site oficial do projeto', s: site.replace(/^https:\/\/(www\.)?/, '').split('/')[0], u: site, x: 'site'});
-    if(c && c.pagina) docs.unshift({t: 'Ficha completa nos Espelhos', s: 'Fotos, plantas por andar, vistas e simulador', u: ESP + 'nex/' + c.pagina, x: 'ficha'});
+    if(c && c.pagina) docs.unshift({t: 'Ficha completa nos Espelhos', s: 'Fotos, plantas por andar, vistas e simulador', u: ESP + 'nex/?p=' + encodeURIComponent(p.id), x: 'ficha'});
     if(docs.length) corpo += '<section class="sec" aria-labelledby="mat-t"><h2 class="t-2" id="mat-t">Material</h2><ul class="docs">' + docs.slice(0, 16).map(x => '<li><a href="' + esc(x.u) + '" target="_blank" rel="noopener"><span class="tipo" aria-hidden="true">' + esc(String(x.x).slice(0, 5)) + '</span><span class="t"><b>' + esc(x.t) + '</b>' + (x.s ? '<small>' + esc(x.s) + '</small>' : '') + '</span>' + ICO.seta + '</a></li>').join('') + '</ul>' +
       (det.docs && Array.isArray(det.docs.geral) && det.docs.geral.length ? '<p class="nota">A ' + esc(det.docs.construtora || 'construtora') + ' também tem ' + det.docs.geral.length + ' materiais gerais (treinamentos, campanhas e formulários) no app dos Espelhos.</p>' : '') + '</section>';
     if(d.nota) corpo += '<p class="legal">' + esc(d.nota) + '</p>';
@@ -1753,7 +1841,7 @@
     if(!det) return topo + '<div class="esqueleto" aria-busy="true"><div class="brilho" style="height:40px"></div><div class="brilho" style="height:60px"></div><div class="brilho" style="height:60px"></div><div class="brilho" style="height:60px"></div></div>';
     return topo + tabelaHtml(p, det);
   }
-  const modoTabela = (p, det) => { const pc = precosCampos(det).slice(0, 3); return S.ui.tabModo[p.id] && pc.some(x => x.k === S.ui.tabModo[p.id]) ? S.ui.tabModo[p.id] : chaveBase(det); };
+  const modoTabela = (p, det) => { const pc = precosCampos(det); return S.ui.tabModo[p.id] && pc.some(x => x.k === S.ui.tabModo[p.id]) ? S.ui.tabModo[p.id] : chaveBase(det); };
   function recentesDe(det){
     const r = new Map();
     for(const m of (det.mov || [])){ if(Date.now() - m[3] * 1000 < 36 * 3600e3 && !r.has(String(m[0]))) r.set(String(m[0]), m); }
@@ -1774,7 +1862,7 @@
     return {us, cont, recentes};
   }
   function tabelaHtml(p, det){
-    const d = det.dados, pc = precosCampos(det).slice(0, 3), modo = modoTabela(p, det), vista = vistaTab(det);
+    const d = det.dados, pc = precosCampos(det), modo = modoTabela(p, det), vista = vistaTab(det);
     const tab = d.tabela || {};
     const lido = d.atualizado_em ? quandoTxt(Date.parse(d.atualizado_em)) : '';
     const tabEm = tab.atualizado_em ? quandoTxt(Date.parse(tab.atualizado_em)) : '';
@@ -1791,7 +1879,7 @@
   }
   function tabListaHtml(p, det){
     if(vistaTab(det) === 'espelho') return tabMenorHtml(p, det) + espelhoCorpoHtml(p, det);
-    const pc = precosCampos(det).slice(0, 3), modo = modoTabela(p, det);
+    const pc = precosCampos(det), modo = modoTabela(p, det);
     const sel = S.ui.tabSel.get(p.id) || new Set();
     const {us, cont, recentes} = unidadesTabela(p, det, modo);
     const c = S.centralV.get(p.id) || null;
@@ -1801,7 +1889,7 @@
     const lim = S.ui.tabMostra || 150;
     const temPv = pc.some(x => x.k === 'pv') && modo !== 'pv';
     if(us.length && tabelaLarga()){
-      h += '<div class="tab-u" role="table" aria-label="Unidades do ' + esc(p.nome) + '"><div class="tu2 cab" role="row"><span role="columnheader"><span class="sr">Marcar</span></span><span role="columnheader">Unidade</span><span role="columnheader">Andar</span><span role="columnheader">Tipologia</span><span role="columnheader" class="dir">Área</span><span role="columnheader">Faixa</span><span role="columnheader">Status</span><span role="columnheader" class="dir">' + esc((pc.find(x => x.k === modo) || {}).label || 'Preço') + '</span>' + (temPv ? '<span role="columnheader" class="dir">À vista</span>' : '<span role="columnheader"></span>') + '<span role="columnheader" class="dir">R$/m²</span><span role="columnheader"><span class="sr">Fluxo</span></span></div>' +
+      h += '<div class="tab-u" role="table" aria-label="Unidades do ' + esc(p.nome) + '"><div class="tu2 cab" role="row"><span role="columnheader"><span class="sr">Marcar</span></span><span role="columnheader">Unidade</span><span role="columnheader">Planta</span><span role="columnheader">Andar</span><span role="columnheader">Tipologia</span><span role="columnheader" class="dir">Área</span><span role="columnheader">Faixa</span><span role="columnheader">Status</span><span role="columnheader" class="dir">' + esc((pc.find(x => x.k === modo) || {}).label || 'Preço') + '</span>' + (temPv ? '<span role="columnheader" class="dir">À vista</span>' : '<span role="columnheader"></span>') + '<span role="columnheader" class="dir">R$/m²</span><span role="columnheader"><span class="sr">Fluxo</span></span></div>' +
         us.slice(0, lim).map(a => linhaTabela(p, det, a, modo, sel, recentes, temPv)).join('') + '</div>';
     }else if(us.length) h += '<div class="unid" role="list">' + us.slice(0, lim).map(a => unidadeHtml(p, det, a, modo, sel, recentes)).join('') + '</div>';
     if(us.length > lim) h += '<button type="button" class="btn btn-largo" data-acao="tab-mais">Mostrar mais ' + Math.min(200, us.length - lim) + ' de ' + (us.length - lim) + '</button>';
@@ -1825,20 +1913,44 @@
     const qd = m ? (diaKey(m[3] * 1000) === S.hoje ? 'às ' + hora(m[3] * 1000) : quandoTxt(m[3] * 1000)) : '';
     return {livre, txt: livre ? (m ? 'voltou ' + qd : 'livre') : (stLabel(det, a[6]) + (m ? ' ' + qd : '')).toLowerCase(), cls: a[6] === 'vendida' ? 'st-vendida' : livre ? 'st-livre' : 'st-reservada'};
   }
+
+  function plCard(p,det,a,modo,mobile){
+    const pl=plantaDaUnidade(det,S.centralV.get(p.id)||null,a);
+    const n=String(a[0]), pendente=!S.centralV.has(p.id);
+    const fx=fluxoDe(det,a,modo);
+    const rot=pendente?'Buscando…':plRot(pl);
+    const cond=fx && (fx.bloqueado||fx.aprox)?'Conferir fluxo':fx && fx.linhas?.length?'Ver fluxo':modo==='pv' && precoU(a,modo)?'À vista':'Sem fluxo';
+    const alt='Unidade '+n+' · '+(pendente?'Buscando planta':plDescricao(pl))+' · '+cond;
+    return '<button type="button" class="pl-chip pl-'+(pl?pl.estado:'ausente')+'" data-acao="esp-u" data-n="'+esc(n)+'" aria-label="'+esc(alt)+'" title="'+esc(pl?.motivo || alt)+'">'+
+      (pl?.src ? imgTag(plThumb(pl),'','pl-thumb',{w:240,semSet:true,extra:' data-pl-mini="1"'}) : '<span class="pl-vazia" aria-hidden="true">'+ICO.planta+'</span>')+
+      '<span>'+esc(rot)+(mobile?'<small>'+esc(cond)+'</small>':'')+'</span></button>';
+  }
+  document.addEventListener('error', e=>{
+    const img=e.target;
+    if(!img?.dataset?.plMini)return;
+    const label=img.nextElementSibling;
+    img.hidden=true;
+    if(label && label.firstChild)label.firstChild.textContent='Sem prévia';
+    if(img.parentElement)img.parentElement.title='Prévia indisponível. Abra para conferir os dados da unidade.';
+  },true);
+  function plFluxoBotao(det,a,modo){
+    const fx=fluxoDe(det,a,modo);
+    return (fx?.bloqueado||fx?.aprox)?'Revisar':fx?.linhas?.length?'Fluxo':modo==='pv' && precoU(a,modo)?'À vista':'Sem fluxo';
+  }
   function linhaTabela(p, det, a, modo, sel, recentes, temPv){
     const n = String(a[0]), v = precoU(a, modo), pv = temPv ? precoU(a, 'pv') : null, mk = sel.has(n), m = recentes.get(n), ar = areaU(a), aberta = S.ui.tabAberta === p.id + ':' + n;
     const st = stDe(det, a, m), cat = (det.dados.cat_nome && det.dados.cat_nome[a[3]]) || a[3] || '';
     const pr = st.livre && emPromo(a), de = pr ? dePromo(a, v) : null;
     return '<div class="tu2-bloco' + (mk ? ' marcada' : '') + (st.livre ? '' : ' indisp') + (m ? ' novo' : '') + (pr ? ' promo' : '') + '"><div class="tu2" role="row">' +
       '<span role="cell">' + (st.livre ? '<button type="button" class="ck-btn" data-acao="tab-ck" data-id="' + esc(p.id) + '" data-n="' + esc(n) + '" aria-pressed="' + mk + '" aria-label="Marcar a unidade ' + esc(n) + '"><span class="ck">' + ICO.ok + '</span></button>' : '') + '</span>' +
-      '<span role="cell" class="num"><b>' + esc(n) + '</b>' + (pr ? tagPromo(a) : '') + '</span><span role="cell">' + esc(andarTxt(a[4])) + '</span><span role="cell">' + esc(tipologiaU(det, a) || '') + '</span>' +
+      '<span role="cell" class="num"><b>' + esc(n) + '</b>' + (pr ? tagPromo(a) : '') + '</span><span role="cell">' + plCard(p,det,a,modo,false) + '</span><span role="cell">' + esc(andarTxt(a[4])) + '</span><span role="cell">' + esc(tipologiaU(det, a) || '') + '</span>' +
       '<span role="cell" class="dir num">' + esc(ar ? fmtM2(ar) : '') + '</span><span role="cell" class="pequeno">' + esc(cat) + '</span>' +
       '<span role="cell" class="' + st.cls + '">' + esc(st.txt) + '</span>' +
       '<span role="cell" class="dir num">' + (de ? '<s class="de-promo"><span class="sr">de </span>' + esc(BRL(de)) + '</s>' : '') + '<b>' + (v ? (de ? '<span class="sr">por </span>' : '') + esc(BRL(v)) : '<span class="apoio">sem preço</span>') + '</b></span>' +
       '<span role="cell" class="dir num">' + (pv ? esc(BRL(pv)) : '') + '</span>' +
       '<span role="cell" class="dir num apoio">' + (v && ar ? esc(BRL(v / ar)) : '') + '</span>' +
-      '<span role="cell"><button type="button" class="link-mais" data-acao="tab-abrir" data-id="' + esc(p.id) + '" data-n="' + esc(n) + '" aria-expanded="' + aberta + '">Fluxo ' + ICO.baixo + '</button></span></div>' +
-      (aberta ? '<div class="detalhe">' + (fluxoHtml(det, a) || '<p class="texto-2">Sem fluxo cadastrado para esta unidade.</p>') + '</div>' : '') + '</div>';
+      '<span role="cell"><button type="button" class="link-mais" data-acao="tab-abrir" data-id="' + esc(p.id) + '" data-n="' + esc(n) + '" aria-expanded="' + aberta + '">' + plFluxoBotao(det,a,modo) + ' ' + ICO.baixo + '</button></span></div>' +
+      (aberta ? '<div class="detalhe">' + (fluxoHtml(det, a, modo) || '<p class="texto-2">Sem fluxo nesta modalidade. Toque na planta para ver a ficha da unidade.</p>') + '</div>' : '') + '</div>';
   }
   function unidadeHtml(p, det, a, modo, sel, recentes){
     const n = String(a[0]), v = precoU(a, modo), mk = sel.has(n), m = recentes.get(n), aberta = S.ui.tabAberta === p.id + ':' + n;
@@ -1848,10 +1960,10 @@
     const pr = st.livre && emPromo(a), de = pr ? dePromo(a, v) : null;
     return '<div class="u' + (mk ? ' marcada' : '') + (st.livre ? '' : ' indisp') + (m ? ' novo' : '') + (pr ? ' promo' : '') + '" role="listitem"><div class="u-grade' + (st.livre ? '' : ' sem-ck') + '">' +
       (st.livre ? '<button type="button" class="ck-btn" data-acao="tab-ck" data-id="' + esc(p.id) + '" data-n="' + esc(n) + '" aria-pressed="' + mk + '" aria-label="Marcar a unidade ' + esc(n) + ' para mandar"><span class="ck">' + ICO.ok + '</span></button>' : '') +
-      '<button type="button" class="u-lin" data-acao="tab-abrir" data-id="' + esc(p.id) + '" data-n="' + esc(n) + '" aria-expanded="' + aberta + '">' +
+      plCard(p,det,a,modo,true) + '<button type="button" class="u-lin" data-acao="tab-abrir" data-id="' + esc(p.id) + '" data-n="' + esc(n) + '" aria-expanded="' + aberta + '">' +
       '<span class="n num">' + esc(n) + '<small>' + esc(sub) + '</small></span><span class="d">' + esc(desc) + '<small class="' + st.cls + '">' + esc(st.txt) + '</small></span>' +
       '<span class="p num">' + (pr ? tagPromo(a) : '') + (de ? '<s class="de-promo"><span class="sr">de </span>' + esc(BRL(de)) + '</s>' : '') + (v ? (de ? '<span class="sr">por </span>' : '') + esc(BRL(v)) : '<span class="apoio">sem preço</span>') + '</span></button></div>' +
-      (aberta ? '<div class="detalhe">' + (fluxoHtml(det, a) || '<p class="texto-2">Sem fluxo cadastrado para esta unidade.</p>') + '</div>' : '') + '</div>';
+      (aberta ? '<div class="detalhe">' + (fluxoHtml(det, a, modo) || '<p class="texto-2">Sem fluxo nesta modalidade. Toque na planta para ver a ficha da unidade.</p>') + '</div>' : '') + '</div>';
   }
 
   // ================= ENVIAR PRO CLIENTE =================
@@ -1876,24 +1988,25 @@
     const comPers = persDoProjeto(id).filter(n => livres.some(a => String(a[0]) === n));
     const st = {id, sel, modo: S.ui.tabModo[id] || chave, formato: [...sel].some(n => persDe(id, n)) ? 'pers' : c && c.pagina ? 'ficha' : 'selecao', central: !!(c && c.pagina)};
     S.envio = st;
+    st.unidades = new Map(livres.map(a=>[String(a[0]),a]));
     const listaU = livres.filter((a, i) => i < 80 || sel.has(String(a[0]))).sort((x, y) => sel.has(String(y[0])) - sel.has(String(x[0]))).map(a => {
-      const n = String(a[0]), v = precoU(a, st.modo) || precoU(a, chave);
-      return '<label class="u-opc"><input type="checkbox" data-input="env-u" value="' + esc(n) + '"' + (sel.has(n) ? ' checked' : '') + '><span class="u-opc-t"><b class="num">' + esc(n) + '</b><span>' + esc([tipologiaU(det, a), areaU(a) ? fmtM2(areaU(a)) : '', andarTxt(a[4])].filter(Boolean).join(', ')) + '</span></span><span class="num ouro">' + (v ? esc(BRLc(v)) : '') + '</span></label>';
+      const n = String(a[0]), v = precoU(a, st.modo);
+      return '<label class="u-opc"><input type="checkbox" data-input="env-u" value="' + esc(n) + '"' + (sel.has(n) ? ' checked' : '') + '><span class="u-opc-t"><b class="num">' + esc(n) + '</b><span>' + esc([tipologiaU(det, a), areaU(a) ? fmtM2(areaU(a)) : '', andarTxt(a[4])].filter(Boolean).join(', ')) + '</span><small class="pl-aviso" title="' + esc(plantaDaUnidade(det,c,a)?.motivo||'') + '">' + esc(plDescricao(plantaDaUnidade(det,c,a))) + '</small></span><span class="num ouro">' + (v ? esc(BRLc(v)) : 'Sem preço') + '</span></label>';
     }).join('');
     corpoFolha(
       '<div class="env-proj">' + miniProj(p) + '<p><b>' + esc(p.nome) + '</b><span>O cliente recebe um link com fotos e os valores das unidades marcadas.</span></p></div>' +
       '<label class="campo">Nome do cliente<input id="env-cli" maxlength="60" autocomplete="off" placeholder="Ex.: Maria" required></label>' +
       envFormatosHtml(st, comPers) +
       '<fieldset><legend>Unidades (' + livres.length + ' livres)</legend><div class="u-opcs" id="env-us">' + (listaU || '<p class="texto-2">Nenhuma unidade livre agora.</p>') + '</div>' + (livres.length > 80 ? '<p class="nota">Mostrando as 80 mais em conta.</p>' : '') + '</fieldset>' +
-      (pc.length > 1 ? '<fieldset id="env-modo-f"' + (st.formato === 'pers' ? ' hidden' : '') + '><legend>Valor mostrado</legend><div class="seg" role="group">' + pc.slice(0, 3).map(x => '<button type="button" data-acao="env-modo" data-v="' + esc(x.k) + '" aria-pressed="' + (st.modo === x.k) + '">' + esc(x.label) + '</button>').join('') + '</div></fieldset>' : '') +
+      (pc.length > 1 ? '<fieldset id="env-modo-f"' + (st.formato === 'pers' ? ' hidden' : '') + '><legend>Valor mostrado</legend><div class="seg" role="group">' + pc.map(x => '<button type="button" data-acao="env-modo" data-v="' + esc(x.k) + '" aria-pressed="' + (st.modo === x.k) + '">' + esc(x.label) + '</button>').join('') + '</div></fieldset>' : '') +
       camposAssinatura() + '<p class="erro-txt" id="env-erro" role="alert"></p>',
       '<button type="button" class="btn btn-pri btn-alto" data-acao="env-criar" id="env-ok">' + ICO.enviar + 'Criar o link</button>', dlg);
     setTimeout(() => { const i = $('#env-cli'); if(i && !ehToque()) i.focus(); }, 80);
   }
   function envFormatosHtml(st, comPers){
     const ops = [];
-    if(comPers.length) ops.push(['pers', 'Ficha com o fluxo personalizado', 'O fluxo que você montou' + (comPers.length <= 3 ? ' (' + comPers.join(', ') + ')' : '') + ', com fotos e plantas. As outras unidades marcadas recebem a mesma entrada e parcelas. Até 4 unidades.']);
-    ops.push(['ficha', st.central ? 'Ficha completa' : 'Ficha com a condição da tabela', 'Fotos, plantas' + (st.central ? ', lazer, mapa' : ' e mapa') + ' e o fluxo da tabela de cada unidade. Até 4 unidades.']);
+    if(comPers.length) ops.push(['pers', 'Ficha com o fluxo personalizado', 'O fluxo que você montou' + (comPers.length <= 3 ? ' (' + comPers.join(', ') + ')' : '') + ', com fotos e plantas quando disponíveis. As outras unidades marcadas recebem a mesma entrada e parcelas. Até 4 unidades.']);
+    ops.push(['ficha', st.central ? 'Ficha completa' : 'Ficha com a condição da tabela', 'Fotos, plantas e fluxo conforme disponibilidade. Confira as referências na prévia. Até 4 unidades.']);
     ops.push(['selecao', 'Só as unidades', 'Uma página com as unidades marcadas, fotos e o preço de cada uma. Até 40 unidades.']);
     return '<fieldset><legend>O que o cliente recebe</legend><div class="env-ops" role="radiogroup" aria-label="O que o cliente recebe">' + ops.map(o => '<button type="button" class="env-op" role="radio" data-acao="env-fmt" data-v="' + o[0] + '" aria-checked="' + (st.formato === o[0]) + '"><i aria-hidden="true"></i><span><b>' + esc(o[1]) + '</b><small>' + esc(o[2]) + '</small></span></button>').join('') + '</div></fieldset>';
   }
@@ -1901,9 +2014,9 @@
     if(!S.sel.size) return;
     const its = [...S.sel.values()].map(v => ({p: S.byId.get(v.p), u: (S.U && S.U.get(v.p) || []).find(u => u.n === v.n), n: v.n})).filter(x => x.p);
     const porP = new Map(); for(const x of its){ if(!porP.has(x.p.id)) porP.set(x.p.id, []); porP.get(x.p.id).push(x); }
-    S.envio = {multi: true, modo: S.f.modo};
+    S.envio = {multi: true, modo: S.f.modo, previas:its};
     const lista = [...porP.values()].map(g => '<div class="env-grupo"><p class="env-g-t">' + miniProj(g[0].p, 'peq') + '<b>' + esc(g[0].p.nome) + '</b><span>' + esc(plural(g.length, 'unidade', 'unidades')) + '</span></p>' +
-      g.map(x => '<p class="env-u"><span class="num"><b>' + esc(x.n) + '</b></span><span>' + esc(x.u ? [tipoNome(x.u.k), x.u.a ? fmtM2(x.u.a) : '', andarCurto(x.u.at)].filter(Boolean).join(', ') : '') + '</span><span class="num ouro">' + (x.u && prU(x.u, S.f) ? esc(BRLc(prU(x.u, S.f))) : '') + '</span></p>').join('') + '</div>').join('');
+      g.map(x => '<p class="env-u" data-idx="' + its.indexOf(x) + '"><span class="num"><b>' + esc(x.n) + '</b></span><span>' + esc(x.u ? [tipoNome(x.u.k), x.u.a ? fmtM2(x.u.a) : '', andarCurto(x.u.at)].filter(Boolean).join(', ') : '') + '</span><span class="num ouro">' + (x.u && prU(x.u, S.f) ? esc(BRLc(prU(x.u, S.f))) : '') + '</span></p>').join('') + '</div>').join('');
     abrirFolha('envio', 'Mandar pro cliente',
       '<p class="texto-2">' + esc(plural(its.length, 'unidade', 'unidades') + ' de ' + plural(porP.size, 'projeto', 'projetos')) + '. O cliente recebe uma página com as fotos e os valores e pode abrir cada projeto.</p>' +
       '<label class="campo">Nome do cliente<input id="env-cli" maxlength="60" autocomplete="off" placeholder="Ex.: Maria" required></label>' +
@@ -1911,6 +2024,33 @@
       '<fieldset><legend>Unidades</legend><div class="env-lista">' + lista + '</div></fieldset>' + camposAssinatura() + '<p class="erro-txt" id="env-erro" role="alert"></p>',
       '<button type="button" class="btn btn-pri btn-alto" data-acao="env-criar" id="env-ok">' + ICO.enviar + 'Criar o link</button>');
     setTimeout(() => { const i = $('#env-cli'); if(i && !ehToque()) i.focus(); }, 80);
+  }
+  async function conferirEnvio(st,itens,formato){
+    const ids=[...new Set(itens.map(x=>x.p))], sessao=S.cod;
+    if(itens.length>40 || ids.length>15) falhaFx('Marque até 40 unidades de até 15 projetos.');
+    const consulta=async id=>{
+      const det=await detalhe(id,true);
+      for(const it of itens.filter(x=>x.p===id)){
+        const a=(det?.dados?.unidades||[]).find(u=>String(u[0])===String(it.n));
+        const quem=(S.byId.get(id)?.nome||id)+' · '+it.n;
+        if(!a || a[6]!=='disponivel') falhaFx(quem+' saiu da lista de disponíveis. Revise a seleção.');
+        if(gradeDivergente(det,a)) falhaFx(quem+' tem situações diferentes na mesma posição do espelho. Solicite a conferência antes de gerar o link.');
+        if(formato!=='selecao') continue;
+        const v=precoU(a,st.modo);
+        if(!v) falhaFx(quem+' não tem preço nesta modalidade. Revise a seleção.');
+        const ant=st.unidades?.get(String(it.n)), prev=st.previas?.find(x=>x.p.id===id && String(x.n)===String(it.n))?.u;
+        const visto=ant?precoU(ant,st.modo):prev?prU(prev,st):null;
+        if(visto && Math.abs(visto-v)>1) falhaFx(quem+' mudou de preço. Reabra a seleção para conferir.');
+      }
+      return det;
+    };
+    let d;
+    for(let i=0;i<ids.length;i+=3){
+      const lote=await Promise.all(ids.slice(i,i+3).map(consulta));
+      if(!i) d=lote[0];
+      if(!sessao || sessao!==S.cod || st!==S.envio || !$('#folha-envio')?.open) falhaFx('Seleção alterada. Confira antes de enviar.');
+    }
+    return d;
   }
   async function criarEnvio(){
     const st = S.envio; if(!st) return;
@@ -1936,8 +2076,15 @@
     const b = $('#env-ok'); b.disabled = true; b.textContent = 'Criando o link…'; erro('');
     try{
       let url, avisos = false, pelaTabela = [];
+      const modoInicio=st.modo, formatoInicio=st.formato;
+      const det=await conferirEnvio(st,itens,formato);
+      if(st.modo!==modoInicio || st.formato!==formatoInicio) falhaFx('A modalidade mudou. Revise o envio.');
       if(formato === 'ficha' || formato === 'pers'){
-        const det = await detalhe(p.id), vs = valoresDoEnvio(det, p.id, itens.map(x => x.n), formato, st.modo);
+        if(st.unidades && formato==='ficha') for(const it of itens){
+          const anterior=st.unidades.get(String(it.n)), atual=det.dados.unidades.find(a=>String(a[0])===String(it.n));
+          if(anterior && atual && precoU(anterior,st.modo)!==precoU(atual,st.modo)) falhaFx('O preço da unidade '+it.n+' mudou. Reabra a ficha e confira o valor antes de criar o link.');
+        }
+        const vs = valoresDoEnvio(det, p.id, itens.map(x => x.n), formato, st.modo);
         pelaTabela = vs.pelaTabela;
         const r = await rpc('link_criar', {p_codigo: S.cod, p_dono: dono(), p_endpoint: null, p_projeto: p.id, p_cliente: cli, p_corretor: cor, p_whats: tel, p_unidades: vs.itens});
         const c = await fichaCentral(p.id);
@@ -1965,6 +2112,7 @@
     }catch(e){
       b.disabled = false; b.innerHTML = ICO.enviar + 'Criar o link';
       const t = (e && e.body) || '';
+      if(e && e.fluxo){ erro(e.message); return; }
       erro(codigoInvalido(e) ? 'O código do time mudou. Entre de novo.' : /unidade_invalida/.test(t) ? 'Uma das unidades saiu do espelho. Feche e abra de novo.' : /limite_/.test(t) ? 'Limite de links por dia atingido neste aparelho. Tente amanhã.' : /muitas_unidades|muitos_projetos/.test(t) ? 'Seleção grande demais: até 40 unidades de até 15 projetos.' : 'Não consegui criar o link agora. Confira a internet e tente de novo.');
     }
   }
@@ -2432,11 +2580,29 @@
     if(!(ar > 0)) return null;
     return ms.find(m => m && m.tipo === 'video' && Array.isArray(m.m2) && m.m2.length === 2 && ar >= +m.m2[0] - 0.005 && ar <= +m.m2[1] + 0.005 && urlSegura(m.u) && /\.mp4(?:[?#]|$)/i.test(m.u)) || null;
   }
+  // Duas chaves de unidade não podem liberar a mesma posição ocupada do espelho.
+  const gradeConflitos = new WeakMap();
+  function gradeDivergente(det,a){
+    if(!a || a[4]==null || a[5]==null || !espTemGrade(det)) return false;
+    const us=det.dados.unidades;
+    if(!Array.isArray(us)) return false;
+    const pos=b=>JSON.stringify([String(b[4]),String(b[5])]);
+    let flags=gradeConflitos.get(us);
+    if(!flags){
+      flags=new Map();
+      for(const b of us) if(b && b[4]!=null && b[5]!=null && b[6]){
+        const k=pos(b); flags.set(k,(flags.get(k)||0)|(b[6]==='disponivel'?1:2));
+      }
+      gradeConflitos.set(us,flags);
+    }
+    return flags.get(pos(a))===3;
+  }
   function unidadeCorpoHtml(p, det, c, a){
-    const n = String(a[0]), ex = exDe(a), pc = precosCampos(det).slice(0, 3), ar = areaU(a), tl = tipologiaU(det, a), m = recentesDe(det).get(n), st = stDe(det, a, m);
+    const n = String(a[0]), ex = exDe(a), pc = precosCampos(det), ar = areaU(a), tl = tipologiaU(det, a), m = recentesDe(det).get(n), st = stDe(det, a, m);
     const vg = vagaDe(det, a), fin = finalNum(det, a), vi = (det.dados.vistas || []).find(v => +a[5] >= +v.col_ini && +a[5] <= +v.col_fim);
     const base = precoU(a, chaveBase(det));
     let h = '<div class="un-topo"><span class="un-st s-' + esc(a[6]) + '"><i aria-hidden="true"></i>' + esc(stLabel(det, a[6])) + '</span>' + (m ? '<span class="sub">' + esc(st.txt) + '</span>' : '') + '</div>';
+    if(gradeDivergente(det,a)) h+='<p role="alert" class="aviso">Disponibilidade em revisão. Há registros com situações diferentes nesta posição. Confirme com a construtora antes de oferecer.</p>';
     const precos = pc.map(x => ({l: x.label, v: precoU(a, x.k)})).filter(x => x.v);
     if(precos.length) h += '<div class="un-precos">' + precos.map(x => '<div><span>' + esc(x.l) + '</span><b class="num">' + esc(BRL(x.v)) + '</b></div>').join('') + (base && ar ? '<div><span>Por m²</span><b class="num">' + esc(BRL(base / ar)) + '</b></div>' : '') + '</div>';
     else if(a[6] === 'disponivel') h += '<p class="aviso fino">' + esc(det.dados.sem_tabela || 'Unidade sem preço na tabela. Confirme o valor com a construtora.') + '</p>';
@@ -2448,7 +2614,8 @@
     const pl = plantaDaUnidade(det, c, a), ad = andarDaUnidade(det, c, a), vs = vistaDaUnidade(det, c, a);
     const luz = [];
     let mid = '';
-    if(pl){ const ip = luz.push({src: pl.src, t: pl.t + (pl.sub ? ', ' + pl.sub : '')}) - 1; if(pl.opcao) luz.push(pl.opcao); mid += '<figure class="planta un-planta"><button type="button" class="mos-item" data-acao="luz-un" data-i="' + ip + '" aria-label="' + esc('Ampliar a ' + pl.t) + '">' + imgTag(pl.src, pl.t, '', {w: 900, semSet: true}) + '</button><figcaption>' + esc(pl.exata ? pl.t : pl.t + ' (da tipologia)') + (pl.sub ? '<small>' + esc(pl.sub) + '</small>' : '') + (pl.duvida ? '<small>Há outra planta com essa metragem: confirme com a construtora.</small>' : '') + (pl.opcao ? '<small>Tem opção de planta: amplie para ver.</small>' : '') + '</figcaption></figure>'; }
+    if(pl){ const ip = luz.push({src: pl.src, t: pl.t + (pl.sub ? ', ' + pl.sub : '')}) - 1; if(pl.opcao) luz.push(pl.opcao); mid += '<figure class="planta un-planta"><button type="button" class="mos-item" data-acao="luz-un" data-i="' + ip + '" aria-label="' + esc('Ampliar a ' + pl.t) + '">' + imgTag(pl.src, pl.t, '', {w: 900, semSet: true}) + '</button><figcaption>' + esc(plDescricao(pl) + ' · ' + pl.t) + (pl.sub ? '<small>' + esc(pl.sub) + '</small>' : '') + (pl.motivo ? '<small>' + esc(pl.motivo) + '</small>' : '') + (pl.opcao ? '<small>Tem opção de planta: amplie para ver.</small>' : '') + '</figcaption></figure>'; }
+    if(!pl && c!==undefined) h += '<p class="nota pl-falta">Sem planta vinculada a esta unidade. Consulte os documentos do projeto.</p>';
     const dv = decoradoDaUnidade(det, a);   // ao lado da planta
     if(dv){ const capa = urlSegura(dv.capa); mid += '<figure class="planta un-video"><video src="' + esc(dv.u + (capa ? '' : '#t=0.1')) + '"' + (capa ? ' poster="' + esc(capa) + '" preload="none"' : ' preload="metadata"') + ' controls playsinline aria-label="' + esc(dv.t) + '"></video><figcaption>' + esc(dv.t) + (dv.sub ? '<small>' + esc(dv.sub) + '</small>' : '') + '</figcaption></figure>'; }
     const pv = ad ? null : pavimentoDaUnidade(det, a);
@@ -2458,8 +2625,11 @@
     S.unLuz = luz;
     if(mid) h += '<div class="un-midia">' + mid + '</div>';
     else if(c === undefined) h += '<div class="brilho" style="height:180px;border-radius:14px"></div>';
-    const fx = fluxoHtml(det, a);
+    const fx = fluxoHtml(det, a, modoTabela(p,det));
+    if(!fx) h+='<p class="nota">Sem fluxo publicado nesta modalidade.</p>';
     if(fx) h += '<details class="un-fluxo" open><summary>Como o cliente paga' + (fx && persDe(p.id, n) ? '<small>pela tabela</small>' : '') + '</summary>' + fx + '</details>';
+    if(a[6] === 'disponivel') h += '<button type="button" class="btn ia-sim-un" data-acao="ia-sim" data-p="' + esc(p.id) + '" data-n="' + esc(n) + '">Simular rentabilidade desta unidade</button>';
+    if(a[6] === 'disponivel') h += '<button type="button" class="btn ia-sim-un" data-acao="ia-web" data-p="' + esc(p.id) + '" data-n="' + esc(n) + '">Consultar IA sobre esta unidade</button>';
     h += persSecaoHtml(p, det, a);
     if(c && c.aviso_planta && pl) h += '<p class="nota">' + esc(c.aviso_planta) + '</p>';
     return h;
@@ -2479,7 +2649,7 @@
     const dlg = $('#folha-un'); if(dlg){ dlg.dataset.n = String(n); dlg.dataset.pid = id; corpoFolha(unidadeCorpoHtml(p, det, c0, a), null, dlg); if(S.fe) feTotais(); }
     if(c0 === undefined){
       const c = await fichaCentral(id).catch(() => null);
-      const d2 = $('#folha-un'); if(d2 && d2.isConnected && d2.dataset.n === String(n)){ const cp = $('.folha-corpo', d2), y = cp.scrollTop; corpoFolha(unidadeCorpoHtml(p, det, c, a), null, d2); cp.scrollTop = y; if(S.fe) feTotais(); }
+      const d2 = $('#folha-un'); if(d2 && d2.isConnected && d2.dataset.pid === id && d2.dataset.n === String(n)){ const cp = $('.folha-corpo', d2), y = cp.scrollTop; corpoFolha(unidadeCorpoHtml(p, det, c, a), null, d2); cp.scrollTop = y; if(S.fe) feTotais(); }
     }
   }
   function marcarUnidade(id, n){
@@ -2612,6 +2782,7 @@
   }
   function cpFluxo(det, a){
     const fx = fluxoDe(det, a); if(!fx) return null;
+    if(fx.bloqueado) return {txt:fx.aviso,prazo:null};
     const prazo = fx.T && fx.T.prazo != null ? +fx.T.prazo : prazoDatas(fx.T);
     if(!fx.linhas || !fx.linhas.length || !(fx.total > 0)) return {txt: null, prazo, aprox: true};
     const L = fx.linhas, tot = fx.total, soma = ls => ls.reduce((s, l) => s + l.v * l.n, 0);
@@ -2620,7 +2791,8 @@
     if(atoV) t.push(pc1(atoV / tot * 100) + ' de entrada' + (atoN > 1 ? ' em ' + atoN + 'x' : ''));
     if(parcN) t.push(parcN + (parcN === 1 ? ' parcela' : ' parcelas'));
     t.push(finV ? pc1(finV / tot * 100) + ' no financiamento' : 'sem financiamento');
-    return {txt: t.join(', '), prazo};
+    if(fx.pos) t.push(fmtV(fx.pos) + ' pós-chaves');
+    return {txt: fx.rotulo + ' · ' + t.join(', ') + (fx.aviso ? '. '+fx.aviso : ''), prazo};
   }
   const cpComparavel = (x, y) => { if(x == null || y == null) return true; const a = Math.max(x, CP_PRAZO_MIN), b = Math.max(y, CP_PRAZO_MIN); return Math.max(a, b) / Math.min(a, b) <= CP_RAZAO; };
 
@@ -2733,7 +2905,7 @@
       const box = $('.cp-pl[data-cpk="' + k + '"]');
       if(box){
         const pl = det && a ? plantaDaUnidade(det, c, a) : null;
-        if(pl){ it.pl = pl; box.innerHTML = '<figure class="planta"><button type="button" class="mos-item" data-acao="luz-cp" data-k="' + k + '" aria-label="' + esc('Ampliar a ' + pl.t) + '">' + imgTag(pl.src, pl.t, '', {w: 640, semSet: true}) + '</button><figcaption>' + esc(pl.t) + (pl.exata ? '' : '<small>Planta da tipologia</small>') + (pl.duvida ? '<small>Há outra planta com essa metragem: confirme com a construtora.</small>' : '') + '</figcaption></figure>'; }
+        if(pl){ it.pl = pl; box.innerHTML = '<figure class="planta"><button type="button" class="mos-item" data-acao="luz-cp" data-k="' + k + '" aria-label="' + esc('Ampliar a ' + pl.t) + '">' + imgTag(pl.src, pl.t, '', {w: 640, semSet: true}) + '</button><figcaption>' + esc(pl.t) + '<small>' + esc(plDescricao(pl)) + '</small>' + (pl.motivo ? '<small>' + esc(pl.motivo) + '</small>' : '') + '</figcaption></figure>'; }
         else box.innerHTML = '<p class="nota">Planta não cadastrada.</p>';
       }
       const fb = $('.cp-fx[data-cpk="' + k + '"] dd');
@@ -2838,47 +3010,60 @@
   const proxMes = () => { const d = new Date(); d.setMonth(d.getMonth() + 1, 1); return MES3[d.getMonth()] + '/' + d.getFullYear(); };
   const NOME_FLUXO = {ato: 'Ato', sinal: 'Sinal', parc: 'parcelas', mensal: 'mensais', semestral: 'semestrais', anual: 'anuais', inter: 'intermediárias', unica: 'Parcela única', chaves: 'Chaves', fin: 'Financiamento bancário'};
   // o fluxo da tabela da unidade em linhas editáveis; sem fluxo, uma linha com o preço
-  function linhasDaTabela(det, a){
-    const fx = fluxoDe(det, a);
+  function linhasDaTabela(det, a, modo){
+    const fx = fluxoDe(det, a, modo);
     if(fx && fx.linhas && fx.linhas.length){
       const ls = fx.linhas.map(l => {
         const q = l.n || 1, base = l.rot ? String(l.rot) : (NOME_FLUXO[l.t] || 'Parcela');
         return {q, nome: q > 1 ? base.charAt(0).toLowerCase() + base.slice(1) : base, valor: Math.round(l.v * 100) / 100,
-          quando: l.d ? (q > 1 ? 'a partir de ' : 'em ') + mesAnoCurto(l.d) : (l.fin ? 'na entrega das chaves' : '')};
+          quando: fxQuando(l) || (l.fin ? 'data de repasse a confirmar' : '')};
       });
-      return {ls, total: totalDe(ls), fluxo: true};
+      return {ls, total: totalDe(ls), fluxo: true, fx};
     }
-    const v = precoU(a, chaveBase(det)) || precoU(a, 'pv') || 0;
-    return {ls: [{q: 1, nome: 'À vista', valor: v, quando: 'no fechamento'}], total: v, fluxo: false};
+    const k = modo || chaveBase(det), v = precoU(a,k) || 0;
+    return {ls:[{q:1,nome:k==='pv'?'À vista':'Valor de referência',valor:v,quando:'a confirmar'}],total:v,fluxo:false,fx};
   }
 
   // ---------- o que vai para o cliente (mesmo formato do link da central dos Espelhos) ----------
   const NOTA_VALOR = 'Valor na data do envio, sujeito a alteração e à disponibilidade da unidade.';
   const corta = (s, n) => { s = String(s || '').trim(); if(s.length <= n) return s; const c = s.slice(0, n); const p = c.lastIndexOf('. '); return (p > 80 ? c.slice(0, p + 1) : c.slice(0, n - 1) + '…').trim(); };
+  function falhaFx(m){ throw Object.assign(new Error(m), {fluxo:true}); }
+  function erroPers(pz){
+    if(!pz || !Array.isArray(pz.linhas) || !pz.linhas.length || pz.linhas.length>MAX_LINHAS) return 'Confira o número de séries na condição personalizada.';
+    if(pz.erroFx) return pz.erroFx;
+    if(pz.linhas.some(l=>!l || !String(l.nome||'').trim() || !Number.isSafeInteger(+l.q) || +l.q<1 || +l.q>480 || !fxReal(+l.valor) || +l.valor<=0 || fxCent(+l.valor)!==+l.valor)) return 'Confira os valores e quantidades da condição personalizada.';
+    const total=totalDe(pz.linhas);
+    if(!fxReal(total) || total<=0 || (pz.alvo!=null && (!fxReal(+pz.alvo) || +pz.alvo<=0 || Math.abs(total-pz.alvo)>Math.max(0.01,0.005*pz.linhas[linhaFechamento(pz.linhas)].q+0.001)))) return 'A condição não fecha no total negociado. Edite o fluxo antes de enviar.';
+    return '';
+  }
   function valoresPers(pz){
+    const erro=erroPers(pz); if(erro) falhaFx(erro);
     const dia = new Date().toLocaleDateString('pt-BR', {timeZone: 'America/Sao_Paulo'});
-    return {base: 'personalizado', rotulo: 'Condição personalizada', total: totalDe(pz.linhas), linhas: linhasDe(pz.linhas).slice(0, MAX_LINHAS),
+    return {base: 'personalizado', rotulo: 'Condição personalizada', total: totalDe(pz.linhas), linhas: linhasDe(pz.linhas),
       nota: 'Condição personalizada preparada em ' + dia + ', sujeita à aprovação da construtora e à disponibilidade da unidade.'};
   }
   function valoresTabela(det, a, modo){
     const tab = det.dados.tabela || {}, corr = (det.info && det.info.fluxo && det.info.fluxo.correcao) || tab.correcao || '';
     const nota = corta([tab.regra_curta, corr].filter(Boolean).join(' ') || NOTA_VALOR, 400), rot = tab.nome ? nomeTabela(tab.nome) : '';
-    const tb = linhasDaTabela(det, a);
-    if(tb.fluxo && (!modo || modo === chaveBase(det))) return {base: 'tabela', rotulo: rot || 'Tabela de vendas', total: Math.round(tb.total), linhas: linhasDe(tb.ls).slice(0, MAX_LINHAS), nota};
-    const pc = precosCampos(det), k = modo && precoU(a, modo) ? modo : chaveBase(det), v = precoU(a, k);
-    if(!v) return null;
-    const lab = (pc.find(x => x.k === k) || {}).label || 'Valor';
-    return {base: k, rotulo: rot, total: v, linhas: [{t: lab, v: BRL(v), s: ''}], nota};
+    const k = modo || chaveBase(det), tb = linhasDaTabela(det,a,k), fx=tb.fx;
+    if(fx && fx.bloqueado) falhaFx('Unidade ' + a[0] + '. ' + fx.aviso + ' Para enviar só o preço, escolha “Só as unidades”.');
+    if(tb.fluxo) return {base:'tabela',rotulo:corta(fx.rotulo+(rot ? ' · '+rot : ''),90),total:tb.total,linhas:linhasDe(tb.ls),nota:corta([fx.aviso,nota].filter(Boolean).join(' '),400)};
+    const v = precoU(a,k);
+    if(!v) falhaFx('A unidade '+a[0]+' não tem valor nessa modalidade. Selecione outro pagamento.');
+    const lab = (precosCampos(det).find(x => x.k === k) || {}).label || 'Valor';
+    return {base:k,rotulo:rot,total:v,linhas:[{t:lab,v:fmtV(v),s:''}],nota};
   }
   // fluxo que fecha sozinho e sem total negociado acompanha o valor atual da tabela (ex.: tabela nova do mês), como na central
   function persAtual(det, a, pz){
     if(!pz || !pz.auto || pz.alvo) return pz;
     const tb = linhasDaTabela(det, a); if(!(tb.total > 0)) return pz;
+    if(erroPers(pz)) return pz;
     const ls = pz.linhas.map(l => Object.assign({}, l));
-    return fecharConta(ls, tb.total).resto > 0 ? Object.assign({}, pz, {linhas: ls}) : pz;
+    return fecharConta(ls, tb.total).resto > 0 ? Object.assign({}, pz, {linhas: ls}) : Object.assign({},pz,{erroFx:'O preço mudou e as parcelas ultrapassam o total. Edite a condição antes de enviar.'});
   }
   // a condição montada numa unidade aplicada a outra: mesma entrada e parcelas, o financiamento fecha no valor dela
   function persDerivado(det, a, pz){
+    if(erroPers(pz)) falhaFx(erroPers(pz));
     const tb = linhasDaTabela(det, a); if(!(tb.total > 0)) return null;
     const ls = pz.linhas.map(l => Object.assign({}, l)), r = fecharConta(ls, tb.total);
     return r.resto > 0 ? {linhas: ls, em: pz.em} : null;
@@ -2888,7 +3073,8 @@
     const porN = new Map((det.dados.unidades || []).map(a => [String(a[0]), a]));
     const fonte = formato === 'pers' ? ns.map(n => persDe(pid, n)).find(Boolean) : null, pelaTabela = [];
     const out = ns.map(n => {
-      const a = porN.get(String(n)); if(!a) return {n};
+      const a = porN.get(String(n));
+      if(!a || a[6]!=='disponivel') falhaFx('A unidade '+n+' não está mais livre. Atualize a seleção.');
       if(formato === 'pers'){
         const pz = persAtual(det, a, persDe(pid, n)) || (fonte ? persDerivado(det, a, fonte) : null);
         if(pz) return {n, valores: valoresPers(pz)};
@@ -2977,6 +3163,8 @@
   function feValidar(){
     const e = S.fe, ls = e.linhas;
     if(!ls.length) return 'Inclua pelo menos uma parcela.';
+    if(ls.length>MAX_LINHAS) return 'Revise a quantidade de séries.';
+    if(e.alvo && (!(numBR(e.alvo)>0) || !fxReal(numBR(e.alvo)))) return 'Informe um total negociado positivo.';
     const fc = feRecalc(); if(fc && fc.resto <= 0) return passaTxt(fc, ls);
     for(const l of ls){
       if(!String(l.nome || '').trim()) return 'Dê um nome a cada parcela (ex.: Ato, mensais, Financiamento).';
@@ -2991,6 +3179,7 @@
     const er = feValidar(); if(er){ feErro(er); const b = $('#fe-erro'); if(b) b.scrollIntoView({block: 'center', behavior: menosMov() ? 'auto' : 'smooth'}); return false; }
     const pz = {linhas: e.linhas.map(l => ({q: +l.q || 1, nome: String(l.nome).trim(), valor: Math.round((+l.valor) * 100) / 100, quando: String(l.quando || '').trim()})),
       em: new Date().toISOString(), auto: !!e.auto, alvo: e.auto ? (numBR(e.alvo) || null) : null};
+    if(erroPers(pz)){ feErro(erroPers(pz)); return false; }
     if(!persGravar(e.pid, e.n, pz)){ feErro('Não consegui guardar neste aparelho. Confira se o navegador não está em modo privado.'); return false; }
     S.fe = null;
     if(!silencioso){ feRedesenhar(); toast('Fluxo salvo. Toque em Mandar para enviar ao cliente com ele.', 4200); }
@@ -3039,7 +3228,7 @@
     const u = feUnidade(); if(!u) return;
     const acao = b.dataset.fe;
     if(acao === 'abrir') return feAbrir();
-    if(acao === 'copiar'){ const pz = persAtual(u.det, u.a, persDe(u.pid, u.n)); if(pz) copiar(textoPers(u.p, u.det, u.a, pz), 'Fluxo copiado. Cole na conversa com o cliente.'); return; }
+    if(acao === 'copiar'){ const pz = persAtual(u.det, u.a, persDe(u.pid, u.n)); if(erroPers(pz)){toast(erroPers(pz));return;} if(pz) copiar(textoPers(u.p, u.det, u.a, pz), 'Fluxo copiado. Cole na conversa com o cliente.'); return; }
     if(acao === 'descartar'){   // dois toques, sem janela do navegador
       if(b.dataset.certo !== '1'){ b.dataset.certo = '1'; b.textContent = 'Toque de novo para descartar'; setTimeout(() => { if(b.isConnected){ b.dataset.certo = ''; b.textContent = 'Descartar'; } }, 4000); return; }
       persGravar(u.pid, u.n, null); feRedesenhar(); toast('Fluxo personalizado descartado.'); return;
@@ -3081,7 +3270,7 @@
     const e = S.fe;
     if(k === 'alvo'){ e.alvo = t.value; feTotais(); return; }
     const r = t.closest('.fe-ln'), l = r && e.linhas[+r.dataset.i]; if(!l) return;
-    if(k === 'q'){ const q = parseInt(t.value, 10); l.q = isFinite(q) && q > 0 ? Math.min(q, 480) : 1; }
+    if(k === 'q'){ l.q = Number(t.value); }
     else if(k === 'nome') l.nome = t.value;
     else if(k === 'valor') l.valor = numBR(t.value) || 0;
     else if(k === 'quando') l.quando = t.value;
@@ -3199,15 +3388,53 @@
     fim.setUint32(12, tamC, true); fim.setUint32(16, off, true); fim.setUint16(20, 0, true);
     return new Blob(partes.concat(central, [fim.buffer]), {type: tipo || 'application/zip'});
   }
-  function xlsxBlob(aba, linhas, larguras, congelar){   // células: texto, número ou {v, s}; s: 1 negrito, 2 R$, 3 área, 4 título
+
+  async function plImagensXlsx(linhas){
+    const fontes=[...new Set(linhas.flatMap(l=>l.map(o=>o?.mini).filter(Boolean)))], imagens=new Map();
+    if(!fontes.length || typeof createImageBitmap!=='function') return imagens;
+    const ctl=new AbortController(), timer=setTimeout(()=>ctl.abort(),12000);
+    let i=0;
+    async function obter(){
+      while(!ctl.signal.aborted && i<fontes.length){
+        const src=fontes[i++];
+        let img;
+        try{
+          const r=await fetch(src,{signal:ctl.signal,credentials:'omit',referrerPolicy:'no-referrer',mode:'cors'});
+          if(!r.ok) continue;
+          const b=await r.blob(); if(!b.type.startsWith('image/') || b.size>8000000)continue;
+          img=await createImageBitmap(b);
+          const cv=document.createElement('canvas');cv.width=240;cv.height=180;
+          const ctx=cv.getContext('2d'),k=Math.min(240/img.width,180/img.height);
+          ctx.fillStyle='#fff';ctx.fillRect(0,0,240,180);
+          ctx.drawImage(img,(240-img.width*k)/2,(180-img.height*k)/2,img.width*k,img.height*k);
+          const jpg=await new Promise(resolve=>cv.toBlob(resolve,'image/jpeg',.85));
+          if(jpg){ const bytes=new Uint8Array(await jpg.arrayBuffer()); imagens.set(src,{id:imagens.size+1,bytes}); }
+        }catch(e){ /* O rótulo e o link da planta continuam disponíveis sem CORS. */ }
+        finally{if(img?.close)img.close();}
+      }
+    }
+    await Promise.all([obter(),obter(),obter(),obter()]);
+    clearTimeout(timer);
+    return imagens;
+  }
+  function xlsxBlob(aba, linhas, larguras, congelar, imagens=new Map()){   // células: texto, número ou {v, s}; s: 1 negrito, 2 R$, 3 área, 4 título
     const colL = i => { let s = ''; i++; while(i > 0){ const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
     const x = s => String(s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     let sd = '';
+    const links=[],figuras=[];
     linhas.forEach((lin, r) => {
-      sd += '<row r="' + (r + 1) + '">';
+      const dados=lin.some(o=>o?.s===5||o?.s===6);
+      const ht=dados ? Math.min(405,Math.max(59,Math.ceil(Math.max(...lin.map((o,k)=>o?.s>=5 ? String(o.v||'').length/(larguras[k]*.75):0)))*16+7)) : 0;
+      sd += '<row r="' + (r + 1) + '"' + (ht?' ht="'+ht+'" customHeight="1"':'') + '>';
       (lin || []).forEach((c, k) => {
         if(c == null || c === '') return;
         const o = typeof c === 'object' ? c : {v: c}, ref = colL(k) + (r + 1), s = o.s ? ' s="' + o.s + '"' : '';
+        if(o.href && /^https:\/\//i.test(o.href))links.push({ref,url:o.href});
+        if(o.mini){
+          const imagem=imagens.get(o.mini);
+          if(imagem)figuras.push({col:k,row:r,id:imagem.id});
+          else {sd+='<c r="'+ref+'" t="inlineStr"><is><t>Ver link</t></is></c>';return;}
+        }
         if(typeof o.v === 'number' && isFinite(o.v)) sd += '<c r="' + ref + '"' + s + '><v>' + o.v + '</v></c>';
         else sd += '<c r="' + ref + '"' + s + ' t="inlineStr"><is><t xml:space="preserve">' + x(o.v) + '</t></is></c>';
       });
@@ -3218,15 +3445,17 @@
     const folha = X + '<worksheet xmlns="' + NS + 'spreadsheetml/2006/main" xmlns:r="' + NS + 'officeDocument/2006/relationships">' +
       (congelar ? '<sheetViews><sheetView workbookViewId="0"><pane ySplit="' + congelar + '" topLeftCell="A' + (congelar + 1) + '" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' : '') +
       '<cols>' + larguras.map((w, i) => '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>').join('') + '</cols>' +
-      '<sheetData>' + sd + '</sheetData></worksheet>';
-    const estilos = X + '<styleSheet xmlns="' + NS + 'spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="&quot;R$&quot; #,##0"/></numFmts>' +
-      '<fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="14"/><name val="Calibri"/></font></fonts>' +
+      '<sheetData>' + sd + '</sheetData>' +
+      (links.length?'<hyperlinks>'+links.map((h,i)=>'<hyperlink ref="'+h.ref+'" r:id="rId'+(i+1)+'"/>').join('')+'</hyperlinks>':'')+
+      (figuras.length?'<drawing r:id="rIdDesenho"/>':'')+'</worksheet>';
+    const estilos = X + '<styleSheet xmlns="' + NS + 'spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="&quot;R$&quot; #,##0.00"/></numFmts>' +
+      '<fonts count="4"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="14"/><name val="Calibri"/></font><font><u/><sz val="11"/><color rgb="FF175688"/><name val="Calibri"/></font></fonts>' +
       '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>' +
       '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>' +
       '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
-      '<cellXfs count="5"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>' +
+      '<cellXfs count="7"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>' +
       '<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="4" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' +
-      '<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs>' +
+      '<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment wrapText="1" vertical="center"/></xf><xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment wrapText="1" vertical="center"/></xf></cellXfs>' +
       '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
     const arqs = [
       ['[Content_Types].xml', X + '<Types xmlns="' + NS + 'package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>' +
@@ -3238,8 +3467,21 @@
       ['xl/styles.xml', estilos],
       ['xl/worksheets/sheet1.xml', folha]
     ];
+    const rels=body=>X+'<Relationships xmlns="'+NS+'package/2006/relationships">'+body+'</Relationships>';
+    if(links.length||figuras.length)arqs.push(['xl/worksheets/_rels/sheet1.xml.rels',rels(links.map((h,i)=>'<Relationship Id="rId'+(i+1)+'" Type="'+NS+'officeDocument/2006/relationships/hyperlink" Target="'+x(h.url)+'" TargetMode="External"/>').join('')+(figuras.length?'<Relationship Id="rIdDesenho" Type="'+NS+'officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/>':''))]);
+    if(figuras.length){
+      arqs[0][1]=arqs[0][1].replace('</Types>','<Default Extension="jpg" ContentType="image/jpeg"/><Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/></Types>');
+      let draw=X+'<xdr:wsDr xmlns:xdr="'+NS+'drawingml/2006/spreadsheetDrawing" xmlns:a="'+NS+'drawingml/2006/main" xmlns:r="'+NS+'officeDocument/2006/relationships">';
+      const ext='cx="838200" cy="628650"';
+      figuras.forEach((f,j)=>{
+        draw+='<xdr:oneCellAnchor><xdr:from><xdr:col>'+f.col+'</xdr:col><xdr:colOff>28575</xdr:colOff><xdr:row>'+f.row+'</xdr:row><xdr:rowOff>28575</xdr:rowOff></xdr:from><xdr:ext '+ext+'/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="'+(j+1)+'" name="Planta '+(j+1)+'"/><xdr:cNvPicPr/></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId'+f.id+'"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>';
+      });
+      arqs.push(['xl/drawings/drawing1.xml',draw+'</xdr:wsDr>']);
+      arqs.push(['xl/drawings/_rels/drawing1.xml.rels',rels([...imagens.values()].map(f=>'<Relationship Id="rId'+f.id+'" Type="'+NS+'officeDocument/2006/relationships/image" Target="../media/planta'+f.id+'.jpg"/>').join(''))]);
+      for(const f of imagens.values())arqs.push(['xl/media/planta'+f.id+'.jpg',f.bytes]);
+    }
     const enc = new TextEncoder();
-    return zipar(arqs.map(([nome, txt]) => ({nome, dados: enc.encode(txt)})), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    return zipar(arqs.map(([nome, txt]) => ({nome, dados: typeof txt==='string' ? enc.encode(txt) : txt})), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   }
 
   // ================= BAIXAR E ENVIAR =================
@@ -3256,7 +3498,7 @@
     corpoFolha(menuBaixarHtml(p, det, c), '', dlg);
   }
   function menuBaixarHtml(p, det, c){
-    const fotos = fotosDoProjeto(det, c), plantas = plantasDoProjeto(det, c), bk = bookDe(det, c);
+    const fotos = fotosDoProjeto(det, c), plantas = plantasDoProjeto(det, c, true), bk = bookDe(det, c);
     const livres = (det.dados.unidades || []).filter(a => a[6] === 'disponivel').length;
     const sel = S.ui.tabSel.get(p.id);
     const nU = sel && sel.size ? plural(sel.size, 'unidade marcada', 'unidades marcadas') : plural(livres, 'unidade livre', 'unidades livres');
@@ -3281,7 +3523,7 @@
     let det, c;
     try{ [det, c] = await Promise.all([detalhe(id), fichaCentral(id)]); }
     catch(e){ if(codigoInvalido(e)) return sair('Esse código não vale mais. Digite o código novo do time.'); corpoFolha('<p class="erro-txt" role="alert">Não consegui abrir o projeto agora. Confira a internet.</p>', '', dlg); return; }
-    const lista = (tipo === 'plantas' ? plantasDoProjeto(det, c).map(x => ({src: x.src, t: x.t})) : fotosDoProjeto(det, c)).slice(0, tipo === 'enviar' ? 10 : MAX_ZIP);
+    const lista = (tipo === 'plantas' ? plantasDoProjeto(det, c, true).map(x => ({src: x.src, t: x.t})) : fotosDoProjeto(det, c)).slice(0, tipo === 'enviar' ? 10 : tipo === 'plantas' ? Infinity : MAX_ZIP);
     const voltar = '<button type="button" class="btn" data-acao="menu-baixar" data-id="' + esc(id) + '">Voltar</button>';
     if(!lista.length){ corpoFolha('<p class="texto-2">Este projeto ainda não tem ' + nomeT + ' publicadas.</p>', voltar, dlg); return; }
     const job = {cancelado: false, dlg}; S.baixa = job;
@@ -3352,9 +3594,13 @@
 
   // ================= PDF (impressão) e planilha =================
   const dataHora = s => { const t = Date.parse(s); return isFinite(t) ? fDMA.format(t) + ' às ' + hora(t) : ''; };
-  function fluxoTxt(det, a){
-    const fx = fluxoDe(det, a); if(!fx || !fx.linhas.length) return '';
-    return fx.linhas.map(l => (l.rot || ROT_FLUXO[l.t] || l.t || 'Parcela') + ': ' + (l.n > 1 ? l.n + 'x ' : '') + BRL(l.v) + (l.d ? (l.n > 1 ? ' a partir de ' : ' em ') + mesAnoCurto(l.d) : '')).join('; ');
+  function fluxoTxt(det, a, modo){
+    const fx = fluxoDe(det, a, modo);
+    if(!fx) return modo==='pv' && precoU(a,'pv') ? 'À vista · ' + fmtV(precoU(a,'pv')) : '';
+    if(!fx.linhas.length || fx.bloqueado) return fx.aviso || '';
+    return fx.rotulo + ' · ' + fx.linhas.map(l => (l.rot || ROT_FLUXO[l.t] || l.t || 'Parcela') + ': ' +
+      (l.n>1 ? l.n + 'x ' : '') + fmtV(l.v) + (fxQuando(l) ? ' ' + fxQuando(l) : '')).join('; ') +
+      '. Total ' + fmtV(fx.total) + (fx.aviso ? '. ' + fx.aviso : '');
   }
   function imgImp(src, w, cls){
     if(!src) return '';
@@ -3365,7 +3611,7 @@
     const pf = perfil(), d = det.dados, info = det.info || {};
     const quem = [pf.nome || 'Fortal Inteligência Imobiliária', pf.tel, pf.creci ? 'CRECI ' + pf.creci : ''].filter(Boolean);
     return '<footer class="imp-rod"><div class="imp-cor"><img src="img/logo-fortal.png" alt="" class="imp-logo-p"><p><b>' + esc(quem[0]) + '</b>' + quem.slice(1).map(x => '<span>' + esc(x) + '</span>').join('') + '</p></div>' +
-      '<p class="imp-legal">' + esc('Valores e disponibilidade do espelho de ' + (dataHora(d.atualizado_em) || fDMA.format(Date.now())) + ', sujeitos a alteração sem aviso. Imagens ilustrativas.' + (c && c.legal ? ' ' + c.legal : '') + (info.capa_fonte ? ' Fotos: ' + info.capa_fonte + '.' : '')) + '</p></footer>';
+      '<p class="imp-legal">' + esc('Valores e disponibilidade do espelho de ' + (dataHora(d.atualizado_em) || 'data não informada') + ', sujeitos a alteração sem aviso. Imagens ilustrativas.' + (c && c.legal ? ' ' + c.legal : '') + (info.capa_fonte ? ' Fotos: ' + info.capa_fonte + '.' : '')) + '</p></footer>';
   }
   function htmlFicha(p, det, c){
     const d = det.dados, info = det.info || {}, chave = chaveBase(det), pc = precosCampos(det);
@@ -3391,12 +3637,13 @@
     if(sobre) h += '<section class="imp-sec"><h2>Sobre o projeto</h2><p>' + esc(sobre) + '</p></section>';
     if(tipos.length) h += '<section class="imp-sec"><h2>Unidades disponíveis</h2><table class="imp-t"><thead><tr><th>Tipologia</th><th class="dir">Disponíveis</th><th>Metragem</th><th class="dir">A partir de</th></tr></thead><tbody>' +
       tipos.slice(0, 14).map(t => '<tr><td><b>' + esc(t.t) + '</b></td><td class="dir">' + t.n + '</td><td>' + esc(t.amin ? (Math.round(t.amin) === Math.round(t.amax) ? fmtM2(Math.round(t.amin)) : Math.round(t.amin) + ' a ' + fmtM2(Math.round(t.amax))) : '') + '</td><td class="dir"><b>' + (t.pmin ? esc(BRL(t.pmin)) : 'sob consulta') + '</b></td></tr>').join('') + '</tbody></table></section>';
-    const fx = ref ? fluxoDe(det, ref) : null;
+    const fx = ref ? fluxoDe(det, ref, chave) : null;
     const corr = (info.fluxo && info.fluxo.correcao) || (d.tabela && d.tabela.correcao) || '';
-    if(fx && fx.linhas.length){
+    if(fx?.bloqueado||fx?.aviso) h+='<p class="imp-sub">'+esc(fx.aviso || 'Condição de pagamento em revisão.')+'</p>';
+    if(fx && !fx.bloqueado && fx.linhas.length){
       h += '<section class="imp-sec"><h2>Como pagar</h2><p class="imp-sub">' + esc('Exemplo na unidade ' + ref[0] + (pRef ? ' de ' + BRL(pRef) : '') + ', a mais em conta disponível hoje.') + '</p>' +
         '<table class="imp-t"><thead><tr><th>Etapa</th><th>Parcelas</th><th class="dir">Valor</th><th class="dir">% do total</th></tr></thead><tbody>' +
-        fx.linhas.map(l => '<tr><td>' + esc(l.rot || ROT_FLUXO[l.t] || l.t || 'Parcela') + '</td><td>' + esc((l.n > 1 ? l.n + 'x' : '1x') + (l.d ? (l.n > 1 ? ' a partir de ' : ' em ') + mesAnoCurto(l.d) : '')) + '</td><td class="dir">' + esc(BRL(l.v)) + '</td><td class="dir">' + esc(pctTxt(pct(l.v * l.n, fx.total))) + '</td></tr>').join('') + '</tbody></table>' +
+        fx.linhas.map(l => '<tr><td>' + esc(l.rot || ROT_FLUXO[l.t] || l.t || 'Parcela') + '</td><td>' + esc((l.n > 1 ? l.n + 'x' : '1x') + (l.d ? (l.n > 1 ? ' a partir de ' : ' em ') + mesAnoCurto(l.d) : '')) + '</td><td class="dir">' + esc(fmtV(l.v)) + '</td><td class="dir">' + esc(pctTxt(pct(l.v * l.n, fx.total))) + '</td></tr>').join('') + '</tbody></table>' +
         (corr ? '<p class="imp-sub">' + esc(corr) + '</p>' : '') + '</section>';
     }
     const lazer = c && Array.isArray(c.lazer) && c.lazer.length ? c.lazer.map(l => (l.onde ? l.onde + ': ' : '') + (l.itens || []).join(', ')) : (Array.isArray(info.lazer) && info.lazer.length ? [info.lazer.filter(Boolean).join(', ')] : []);
@@ -3435,17 +3682,22 @@
     return [tab.regra_curta, tab.regra_avista, (info.fluxo && info.fluxo.correcao) || tab.correcao, info.fluxo && info.fluxo.obs].concat(Array.isArray(tab.condicoes) ? tab.condicoes : []).filter(Boolean).map(String).filter((t, i, a) => a.indexOf(t) === i);
   }
   function htmlTabela(p, det, us, modo, rotulo){
-    const d = det.dados, pc = precosCampos(det).slice(0, 3), tab = d.tabela || {};
-    const todasLivres = us.every(a => a[6] === 'disponivel'), comFluxo = us.length <= 24;
+    const d = det.dados, pc = precosCampos(det), tab = d.tabela || {};
+    const todasLivres = us.every(a => a[6] === 'disponivel'), central=S.centralV.get(p.id)||null;
+    const rotModo = pc.find(x=>x.k===modo)?.label || modo;
     const nCols = 6 + (todasLivres ? 0 : 1) + pc.length;
-    let h = '<article class="imp imp-tabela"><header class="imp-cab"><img src="img/logo-fortal.png" alt="Fortal" class="imp-logo"><div class="imp-cab-t"><p class="imp-k">Tabela de unidades</p><h1>' + esc(p.nome) + '</h1>' +
-      '<p>' + esc([quemDe(p), p.bairro].filter(Boolean).join(', ') + '. ' + maiusc1(rotulo) + '. Espelho de ' + (dataHora(d.atualizado_em) || 'hoje') + (tab.nome ? '. ' + nomeTabela(tab.nome) : '') + '.') + '</p></div></header>' +
+    let h = '<article class="imp imp-tabela"><header class="imp-cab"><img src="img/logo-fortal.png" alt="Fortal" class="imp-logo"><div class="imp-cab-t"><p class="imp-k">Tabela de unidades · ' + esc(rotModo) + '</p><h1>' + esc(p.nome) + '</h1>' +
+      '<p>' + esc([quemDe(p), p.bairro].filter(Boolean).join(', ') + '. ' + maiusc1(rotulo) + '. Espelho de ' + (dataHora(d.atualizado_em) || 'data não informada') + (tab.nome ? '. ' + nomeTabela(tab.nome) : '') + '.') + '</p></div></header>' +
       '<table class="imp-t imp-t-u"><thead><tr><th>Unidade</th><th>Andar</th><th>Tipologia</th><th class="dir">Área</th><th>Faixa</th>' + (todasLivres ? '' : '<th>Status</th>') + pc.map(x => '<th class="dir">' + esc(x.label) + '</th>').join('') + '<th class="dir">R$/m²</th></tr></thead><tbody>';
     for(const a of us){
-      const ar = areaU(a), v = precoU(a, modo), fx = comFluxo ? fluxoTxt(det, a) : '';
+      const ar = areaU(a), v = precoU(a, modo), fx = fluxoTxt(det, a, modo) || (modo==='pv' && v ? 'Pagamento à vista.' : 'Sem fluxo publicado nesta modalidade.');
+      const pl = plantaDaUnidade(det,central,a);
+      const mini = pl && !pl.duvida ? imgImp(plThumb(pl),320,'pl-imp-mini') : '';
+      const legenda = plDescricao(pl) + (pl && !pl.duvida ? ' · '+pl.t : '');
+      const nota = pl?.motivo || '';
       h += '<tr' + (fx ? ' class="com-fluxo"' : '') + '><td><b>' + esc(a[0]) + '</b></td><td>' + esc(andarTxt(a[4])) + '</td><td>' + esc(tipologiaU(det, a) || '') + '</td><td class="dir">' + esc(ar ? fmtM2(ar) : '') + '</td><td>' + esc(a[3] || '') + '</td>' +
         (todasLivres ? '' : '<td>' + esc(stLabel(det, a[6])) + '</td>') + pc.map(x => { const pv = precoU(a, x.k); return '<td class="dir">' + (pv ? '<b>' + esc(BRL(pv)) + '</b>' : '') + '</td>'; }).join('') +
-        '<td class="dir">' + (v && ar ? esc(BRL(v / ar)) : '') + '</td></tr>' + (fx ? '<tr class="fluxo-l"><td colspan="' + nCols + '">' + esc(fx) + '</td></tr>' : '');
+        '<td class="dir">' + (v && ar ? esc(BRL(v / ar)) : '') + '</td></tr>' + '<tr class="fluxo-l"><td colspan="' + nCols + '"><div class="pl-imp">' + mini + '<div><b>' + esc(legenda) + '</b>' + (nota ? ' · ' + esc(nota) : '') + '<div>' + esc(fx) + '</div></div></div></td></tr>' + '</tbody><tbody>';
     }
     h += '</tbody></table>';
     const cond = condicoesDe(det);
@@ -3458,6 +3710,7 @@
     const antes = document.title; document.title = titulo;
     const imgs = $$('img', box);
     await Promise.race([Promise.all(imgs.map(im => im.complete ? 1 : new Promise(r => { im.addEventListener('load', r, {once: true}); im.addEventListener('error', r, {once: true}); }))), new Promise(r => setTimeout(r, 9000))]);
+    imgs.filter(i=>i.classList.contains('pl-imp-mini') && (!i.complete||!i.naturalWidth)).forEach(i=>i.replaceWith(document.createTextNode('Prévia indisponível. ')));
     try{ await document.fonts.ready; }catch(e){}
     const fim = () => { document.title = antes; window.removeEventListener('afterprint', fim); };
     window.addEventListener('afterprint', fim);
@@ -3490,26 +3743,30 @@
     const det = r.det, d = det.dados, tab = d.tabela || {};
     const {us, modo, rotulo} = unidadesExport(p, det);
     if(!us.length){ toast('Nenhuma unidade para a planilha com esse filtro.'); return; }
-    const pc = precosCampos(det).slice(0, 3), todasLivres = us.every(a => a[6] === 'disponivel');
-    const cab = ['Unidade', 'Andar', 'Tipologia', 'Área (m²)', 'Faixa'].concat(todasLivres ? [] : ['Status'], pc.map(x => x.label), ['R$/m²', 'Vaga', 'Fluxo de pagamento']);
+    const pc = precosCampos(det), todasLivres = us.every(a => a[6] === 'disponivel');
+    const cab = ['Unidade', 'Andar', 'Tipologia', 'Área (m²)', 'Faixa'].concat(todasLivres ? [] : ['Status'], pc.map(x => x.label), ['R$/m²','Vaga','Prévia','Planta','Fluxo · ' + (pc.find(x=>x.k===modo)?.label || modo)]);
     const linhas = [
       [{v: 'Tabela do ' + p.nome, s: 4}],
-      [[quemDe(p), p.bairro].filter(Boolean).join(', ') + '. ' + maiusc1(rotulo) + '. Espelho de ' + (dataHora(d.atualizado_em) || 'hoje') + (tab.nome ? '. ' + nomeTabela(tab.nome) : '') + '.'],
+      [[quemDe(p), p.bairro].filter(Boolean).join(', ') + '. ' + maiusc1(rotulo) + '. Espelho de ' + (dataHora(d.atualizado_em) || 'data não informada') + (tab.nome ? '. ' + nomeTabela(tab.nome) : '') + '.'],
       [],
       cab.map(t => ({v: t, s: 1}))
     ];
     for(const a of us){
-      const ar = areaU(a), v = precoU(a, modo), vg = vagaDe(det, a);
+      const ar = areaU(a), v = precoU(a, modo), vg = vagaDe(det, a), pl=plantaDaUnidade(det,r.c,a);
+      const href=plOriginal(pl), mini=href?plThumb(pl):'';
+      const detalhePlanta=plDescricao(pl)+(pl && !pl.duvida?' · '+pl.t:'')+(pl?.motivo?' · '+pl.motivo:'');
       linhas.push([String(a[0]), andarTxt(a[4]), tipologiaU(det, a) || '', ar ? {v: +ar, s: 3} : '', a[3] || ''].concat(
         todasLivres ? [] : [stLabel(det, a[6])],
         pc.map(x => { const pv = precoU(a, x.k); return pv ? {v: pv, s: 2} : ''; }),
-        [v && ar ? {v: Math.round(v / ar), s: 2} : '', vg == null ? '' : vg ? vg + (vg > 1 ? ' vagas' : ' vaga') : 'Sem vaga', fluxoTxt(det, a)]));
+        [v && ar ? {v: Math.round(v / ar), s: 2} : '', vg == null ? '' : vg ? vg + (vg > 1 ? ' vagas' : ' vaga') : 'Sem vaga', {v:mini?'':'—',mini}, {v:detalhePlanta,href,s:href?6:5}, {v:fluxoTxt(det,a,modo) || (modo==='pv' && v?'Pagamento à vista':'Sem fluxo publicado nesta modalidade'),s:5}]));
     }
     linhas.push([]);
     condicoesDe(det).forEach(t => linhas.push([t]));
     linhas.push(['Valores sujeitos a alteração sem aviso. Gerado no App do Corretor da Fortal em ' + fDMA.format(Date.now()) + ' às ' + hora(Date.now()) + '.']);
-    const larg = [10, 12, 24, 11, 10].concat(todasLivres ? [] : [14], pc.map(() => 15), [12, 11, 80]);
-    salvarBlob(xlsxBlob('Unidades', linhas, larg, 4), 'tabela-' + slug(p.nome) + '.xlsx');
+    const larg = [10, 12, 24, 11, 10].concat(todasLivres ? [] : [14], pc.map(() => 15), [12,11,15,44,82]);
+    toast('Preparando as plantas e os fluxos da planilha…', 5000);
+    const imagens=await plImagensXlsx(linhas);
+    salvarBlob(xlsxBlob('Unidades', linhas, larg, 4, imagens), 'tabela-' + slug(p.nome) + '.xlsx');
     toast('Planilha salva com ' + rotulo + '.', 4000);
   }
 
@@ -3566,6 +3823,7 @@
       if(campo === 'f-pmin' || campo === 'f-pmax'){ if(n > 0 && n < 20) n *= 1e6; else if(n >= 20 && n < 10000) n *= 1e3; }
       if(campo === 'f-m2' && n > 0 && n < 100) n *= 1e3;
     }
+    if(['f-be','f-bm','f-bf'].includes(campo)) return n;
     return Math.round(n);
   }
   const tog = (arr, x) => arr.includes(x) ? arr.filter(y => y !== x) : arr.concat([x]);
@@ -3684,7 +3942,15 @@
       case 'bf-pausa': bfPausar(); break;
       case 'promo-rolar': { const f = document.getElementById(el.dataset.alvo); if(f) f.scrollBy({left: (+el.dataset.v || 1) * Math.max(240, f.clientWidth * 0.9), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'}); bfMexeu(); break; }
       case 'enviar': ev.preventDefault(); abrirEnvio(id, el.dataset.sel === '1'); break;
-      case 'env-modo': if(S.envio){ S.envio.modo = v; $$('[data-acao="env-modo"]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v)); } break;
+      case 'env-modo': if(S.envio){ S.envio.modo = v;
+        if(S.envio.previas) $$('#folha-envio .env-u[data-idx]').forEach(row=>{
+          const u=S.envio.previas[+row.dataset.idx]?.u, valor=u && prU(u,{modo:v}), span=row.querySelector('.ouro');
+          if(span) span.textContent=valor>0 ? fmtV(valor) : 'Sem preço';
+        });
+        if(S.envio.unidades) $$('#env-us input').forEach(i=>{
+          const el=i.closest('.u-opc')?.querySelector('.ouro'), a=S.envio.unidades.get(i.value), valor=a && precoU(a,v);
+          if(el) el.textContent=valor ? fmtV(valor) : 'Sem preço';
+        }); $$('[data-acao="env-modo"]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v)); } break;
       case 'env-fmt': if(S.envio){ S.envio.formato = v; $$('[data-acao="env-fmt"]').forEach(b => b.setAttribute('aria-checked', b.dataset.v === v)); const md = $('#env-modo-f'); if(md) md.hidden = v === 'pers'; } break;
       case 'env-criar': criarEnvio(); break;
       case 'env-copiar': { const m = $('#env-msg'); copiar(m ? m.value : (S.envioPronto || {}).msg, 'Mensagem com o link copiada.'); break; }
@@ -3800,12 +4066,28 @@
   const endpointAtual = () => LS.get('espelhos-endpoint') || null;   // aparelho com aviso ligado: o mesmo do app anterior
   // administrador: o servidor diz pelo escritório (só o código de administrador lê a atividade)
   let adminP = null;
-  function ehAdmin(){
+  // Só uma resposta positiva e vinculada à sessão atual libera funções administrativas.
+  function ehAdmin(forcar=false){
     if(!S.cod) return Promise.resolve(false);
-    if(!adminP) adminP = rpc('escritorio_atividade', {p_codigo: S.cod, p_desde: new Date().toISOString()})
-      .then(r => { S.admin = !(r && r.erro === 'so_admin'); atualizarNavX(); return S.admin; })
-      .catch(() => { adminP = null; return false; });
-    return adminP;
+    if(adminP && !forcar)return adminP;
+    const cod=S.cod;
+    const requisicao=rpc('escritorio_atividade',{p_codigo:cod,p_desde:new Date().toISOString()})
+      .then(r=>{
+        if(cod!==S.cod || requisicao!==adminP)return false;
+        const ok=!!(r && r.ok===true && !r.erro && !r.error);
+        const negado=r && (r.erro==='so_admin'||r.error==='so_admin');
+        S.admin=ok;
+        if(!ok && !negado)adminP=null;
+        atualizarNavX();
+        if(location.hash==='#/mais' && ok && !document.querySelector('[data-aba-link="auditoria"]'))render();
+        return ok;
+      })
+      .catch(()=>{
+        if(requisicao===adminP && S.cod===cod){adminP=null;S.admin=false;atualizarNavX();}
+        return false;
+      });
+    adminP=requisicao;
+    return requisicao;
   }
 
   // ---- endereços do app anterior (links do aviso das 8h, do Gênio, da central e dos favoritos)
@@ -3879,7 +4161,7 @@
     if(box.dataset.v !== html){ box.innerHTML = html; box.dataset.v = html; }
     $$('[data-aba]', box).forEach(a => { if(a.dataset.aba === abaAtual) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     const mais = $('#nav [data-aba="mais"]');
-    if(mais){ const naMais = ['mais', 'radar', 'comparar', 'posts', 'avisos', 'enviadas', 'docs', 'resumo', 'escritorio', 'perfil'].includes(abaAtual); if(naMais) mais.setAttribute('aria-current', 'page'); else mais.removeAttribute('aria-current'); }
+    if(mais){ const naMais = ['mais', 'radar', 'comparar', 'posts', 'avisos', 'enviadas', 'docs', 'resumo', 'escritorio', 'auditoria', 'perfil'].includes(abaAtual); if(naMais) mais.setAttribute('aria-current', 'page'); else mais.removeAttribute('aria-current'); }
   }
   const _atualizarLateral = atualizarLateral;
   atualizarLateral = function(){ _atualizarLateral(); atualizarNavX(); };
@@ -4554,7 +4836,9 @@
     if(f.pmin) fora.push('O preço mínimo de ' + BRLc(f.pmin) + ': o aviso guarda só o preço máximo');
     if(f.m2) fora.push('O preço por m² até ' + BRLc(f.m2));
     if(f.andar) c.andar_min = +f.andar;
-    if(f.vaga) c.vaga_min = +f.vaga;
+    if(f.vaga > 0) c.vaga_min = +f.vaga;
+    if(f.vaga < 0) fora.push('Sem vaga');
+    if(f.semCats?.length) fora.push(f.semCats.map(c => 'Sem ' + CAT_TXT[c]).join(', '));
     if(f.cats && f.cats.length) fora.push('O enquadramento: ' + avListaE(f.cats.map(k => (CATS.find(x => x[0] === k) || [k, k])[1])));
     if(f.extras && f.extras.length) fora.push('Os extras da unidade: ' + avListaE(f.extras.map(k => (EXTRAS.find(x => x[0] === k) || [k, k])[1])));
     if(f.mov) fora.push(f.mov === 'hoje' ? 'O filtro Mexeu hoje' : 'O filtro Vendeu na semana');
@@ -5746,7 +6030,8 @@
         const x = [];
         if(f.modo === 'pv') x.push('preço à vista');
         if(f.be || f.bm || f.bf) x.push('entrada e parcela');
-        if(f.cats.length) x.push('enquadramento');
+        if(f.cats.length || f.semCats?.length) x.push('enquadramento');
+        if(f.vaga < 0) x.push('confirmação de ausência de vaga');
         if(f.extras.length) x.push(f.extras.map(k => (EXTRAS.find(e => e[0] === k) || [k, k])[1].toLowerCase()).join(', '));
         if(f.andar) x.push('andar');
         return x;
@@ -7441,27 +7726,15 @@
     // ---------- fluxos da tabela da unidade (mesma regra do app anterior, nos dados do app) ----------
     const rotLinha = l => l.rot ? String(l.rot) : l.fin ? (l.m === 'assoc' ? 'Financiamento associativo' : 'Financiamento bancário') : (ROT_FLUXO[l.t] || 'Parcela');
     function fluxosTabela(det, a){
-      const ex = exDe(a), F = det.dados.tabela && det.dados.tabela.fluxos, pc = precosCampos(det), out = [];
-      if(F){   // tabela com fluxo por unidade: um por coluna de preço (fs no parcelado, fa na outra)
-        for(const c of pc){
-          const f = ex[c.k === 'pa' ? 'fa' : c.k === 'pp' ? 'fs' : ''], T = Array.isArray(f) ? F[f[0]] : null;
-          if(!T || !Array.isArray(T.cols)) continue;
-          const L = [];
-          T.cols.forEach((col, i) => { const v = +f[i + 1]; if(v > 0) L.push({n: +col.n || 1, v, d: col.d, t: col.t, rot: col.rot, m: col.m, fin: col.t === 'fin'}); });
-          if(L.length) out.push({k: c.k, rotulo: c.label, linhas: L, total: precoU(a, c.k) || r2(L.reduce((s, l) => s + l.v * l.n, 0))});
-        }
-        return out;
-      }
-      const fx = fluxoDe(det, a);   // fluxo em % da tabela (info.fluxo): cada parcela sai do preço da unidade
-      if(fx && fx.src === 'I' && fx.linhas.length){
-        const fin = (fx.T.cols || []).find(c => c.t === 'fin'), k = (det.info && det.info.fluxo && det.info.fluxo.base) || 'pp';
-        out.push({k, rotulo: (pc.find(x => x.k === k) || {}).label || 'Tabela', linhas: fx.linhas.map(l => Object.assign({}, l, {m: l.fin && fin ? fin.m : null})), total: r2(fx.total)});
-      }
-      return out;
+      return precosCampos(det).map(c=>fluxoDe(det,a,c.k)).filter(f=>f && !f.bloqueado && f.linhas.length);
+    }
+    function fxPendencia(det,a){
+      const f=precosCampos(det).map(c=>fluxoDe(det,a,c.k)).find(f=>f && f.bloqueado);
+      return f ? f.rotulo+' · '+f.aviso : '';
     }
     function linhaTab(l){
       const ym = l.d ? String(l.d).slice(0, 7) : '', t = rotLinha(l), v = fmtV(l.v), n = l.n || 1;
-      const qd = l.fin ? (ym ? 'previsto para ' + mesAnoCurto(ym) : 'na entrega das chaves') : ym ? (n > 1 ? 'a partir de ' : 'em ') + mesAnoCurto(ym) : (/^(ato|sinal)$/.test(l.t || '') ? 'na assinatura' : '');
+      const qd = fxQuando(l) || (l.fin ? 'repasse a confirmar' : (/^(ato|sinal)$/.test(l.t || '') ? 'na assinatura' : ''));
       return {t, dir: n > 1 ? n + 'x de ' + v : v, sub: [qd, n > 1 && !ym ? 'total de ' + fmtV(r2(l.v * n)) : ''].filter(Boolean).join(', '), saldo: !!l.fin,
         txt: t + ': ' + (n > 1 ? n + 'x de ' : '') + v + (qd ? ' (' + qd + ')' : '')};
     }
@@ -7472,18 +7745,18 @@
     function modos(det, a, pid, n){
       const ops = [], fxs = fluxosTabela(det, a), ps = precosUn(det, a), soPv = ps.length === 1 && ps[0].k === 'pv';
       if(persAtual(det, a, persDe(pid, n))) ops.push(['pers', 'Fluxo personalizado']);
-      fxs.forEach(f => ops.push(['tab:' + f.k, fxs.length > 1 ? 'Tabela ' + minusc(f.rotulo) : 'Fluxo da tabela']));
-      if(!fxs.length) ops.push(['fluxo', 'Montar fluxo']);
+      fxs.forEach(f => ops.push(['tab:' + f.k, (f.src==='I'?'Simulação ':'Fluxo ') + minusc(f.rotulo)]));
+      if(!fxs.length && !fxPendencia(det,a)) ops.push(['fluxo', 'Montar fluxo']);
       if(precoU(a, 'pv')) ops.push(['avista', 'À vista']);
       if(ps.length && !soPv && !(fxs.length === 1 && ps.length === 1)) ops.push(['tabela', fxs.length ? 'Só os valores' : 'Valores da tabela']);
-      if(fxs.length) ops.push(['fluxo', 'Montar fluxo']);
+      if(fxs.length || fxPendencia(det,a)) ops.push(['fluxo', 'Montar fluxo']);
       return ops;
     }
 
     // ---------- Montar fluxo ----------
     function fxSalvo(pid, det, a){
       let f = {}; try{ f = JSON.parse(LS.get(K_FX(pid)) || '{}') || {}; }catch(e){}
-      const base = precoU(a, 'pp') || (precosUn(det, a)[0] || {}).v || null, s = v => v == null ? '' : String(v);
+      const base = precoU(a,S.ui.tabModo[pid] || 'pp') || (precosUn(det, a)[0] || {}).v || null, s = v => v == null ? '' : String(v);
       return {base, total: base ? numTxt(base) : '', ent: s(f.ent) || '10%', entq: s(f.entq), mq: s(f.mq), mv: s(f.mv), mi: proxMesISO(),
         an: !!f.an, aq: s(f.aq), av: s(f.av), am: s(f.am) || '12', sl: SALDO[f.sl] ? f.sl : 'fin'};
     }
@@ -7515,14 +7788,21 @@
       if(aq > 0 && av > 0){ const t = aq > 1 ? 'Intermediárias anuais' : 'Intermediária anual', qd = 'em ' + MESES[am - 1] + ' de cada ano';
         linhas.push({t, dir: aq + 'x de ' + fmtV(av), sub: qd, txt: t + ': ' + aq + 'x de ' + fmtV(av) + ' (' + qd + ')'}); }
       if(!direto){ const x = SALDO[sl], v = fmtV(Math.max(0, resto)); linhas.push({t: x.t, dir: v, sub: x.sub, saldo: true, txt: x.t + ': ' + v + ' (' + x.sub + ')'}); }
-      return {total, ent, entq, mq, mv, aq, av, resto, direto, linhas};
+      const quantidades = [f.entq,f.mq,an?f.aq:''].filter(v=>String(v??'').trim());
+      const incorreta = quantidades.some(v=>!/^\d+$/.test(String(v).trim()) || +v<1 || +v>480);
+      const valores = [f.total,es.replace(/%$/,''),direto?'':f.mv,an?f.av:''].filter(v=>String(v??'').trim());
+      const invalida = valores.some(v=>!fxReal(numBR(v)) || numBR(v)<0 || /^[-−]/.test(String(v).trim())) ||
+        (/%$/.test(es) && (!Number.isFinite(Number(es.slice(0,-1).replace(',','.'))) || +es.slice(0,-1).replace(',','.')>100));
+      const ajuste=r2(total-(entq*r2(ent/entq)+mq*mv+aq*av+(direto?0:Math.max(0,resto))));
+      return {total, ent, entq, mq, mv, aq, av, resto, direto, linhas, an, incorreta, invalida, ajuste};
     }
     function avaliaFx(c){
-      if(!c.total) return {erro: 'Informe o valor do imóvel.'};
+      if(c.incorreta || c.invalida || ![c.total,c.ent,c.mv,c.av,c.resto].every(fxReal) || c.total<=0 || c.ent<0 || c.mv<0 || c.av<0) return {erro:'Use valores positivos e quantidades inteiras de 1 a 480.'};
+      if((c.mq>0)!==(c.mv>0) || (c.an && (!c.aq || !c.av)) || (c.entq>1 && !c.ent)) return {erro:'Complete os valores e as quantidades das parcelas.'};
       if(c.resto < 0) return {erro: 'As parcelas passam do valor do imóvel em ' + fmtV(-c.resto) + '. Ajuste antes de mandar.'};
       if(c.direto && !c.mq) return {erro: 'Direto com a construtora: diga quantas mensais, que o app calcula o valor de cada uma.'};
       if(c.direto && c.resto > 0) return {erro: 'Ainda sobram ' + fmtV(c.resto) + '. Aumente as mensais ou as anuais.'};
-      return {ok: 'Conferido: o fluxo soma ' + fmtV(c.total) + '.'};
+      return {ok:c.ajuste ? 'Confirme o ajuste de ' + fmtV(Math.abs(c.ajuste)) + ' por arredondamento.' : 'O fluxo soma ' + fmtV(c.total) + '.'};
     }
     function resumoFx(){
       const box = $('#fx-resumo'); if(!box || !pr) return;
@@ -7556,12 +7836,12 @@
       }else if(s.modo.startsWith('tab:')){
         const f = fluxosTabela(det, a).find(x => x.k === s.modo.slice(4));
         if(f){
-          m.fluxo = {titulo: 'Fluxo da tabela, ' + minusc(f.rotulo), total: f.total, linhas: f.linhas.map(linhaTab)};
+          m.fluxo = {titulo:(f.src==='I'?'Simulação pelos percentuais, ':'Fluxo da tabela, ')+minusc(f.rotulo), total:f.total, juros:f.juros, linhas:f.linhas.map(linhaTab)};
           const corr = corta(String((info.fluxo && info.fluxo.correcao) || tab.correcao || ''), 160);
-          m.nota = corr && !/[.?]$/.test(corr) ? corr + '.' : corr;
+          m.nota = [f.aviso,corr && !/[.?]$/.test(corr) ? corr + '.' : corr].filter(Boolean).join(' ');
         }
       }else if(s.modo === 'fluxo'){
-        const c = calcFluxo(s.fx); m.fluxo = {titulo: c.direto ? 'Fluxo de pagamento, direto com a construtora' : 'Fluxo de pagamento', total: c.total, linhas: c.linhas};
+        const c = calcFluxo(s.fx); m.nota='Simulação sujeita à aprovação da construtora.'+(c.ajuste?' Confirme o ajuste de '+fmtV(Math.abs(c.ajuste))+' por arredondamento.':''); m.fluxo = {titulo: c.direto ? 'Fluxo de pagamento, direto com a construtora' : 'Fluxo de pagamento', total: c.total, linhas: c.linhas};
       }
       if(!m.fluxo){
         const ps = precosUn(det, a);
@@ -7575,7 +7855,7 @@
       if(m.detalhes) L.push(m.detalhes);
       L.push('');
       if(m.fluxo){
-        L.push('Valor do imóvel: *' + fmtV(m.fluxo.total || 0) + '*', '', '*' + m.fluxo.titulo + '*');
+        L.push((m.fluxo.juros?'Total com juros: *':'Total das parcelas: *') + fmtV(m.fluxo.total || 0) + '*', '', '*' + m.fluxo.titulo + '*');
         m.fluxo.linhas.forEach(l => L.push('• ' + l.txt));
       }else if(m.precos.length){
         m.precos.forEach(x => L.push(x.label + ': *' + fmtV(x.v) + '*'));
@@ -7650,7 +7930,7 @@
       if(D){ g.fillStyle = C.linha; g.fillRect(X, py, XR - X, 2); }
       py += 40;
       if(m.fluxo){
-        if(D) escreve(g, 'Valor do imóvel', X, py, '600 28px ' + F_TXT, C.apoio);
+        if(D) escreve(g, m.fluxo.juros?'Total com juros':'Total das parcelas', X, py, '600 28px ' + F_TXT, C.apoio);
         py += 42;
         const tv = fmtV(m.fluxo.total || 0), st = cabe(g, tv, XR - X, 104, 60, '700', F_LARGA);
         if(D) escreve(g, tv, X - 3, py, '700 ' + st + 'px ' + F_LARGA, C.ouro);
@@ -7717,7 +7997,7 @@
       if(cv.width !== 1080) cv.width = 1080;
       if(cv.height !== L.H) cv.height = L.H;
       card(g, m, L);
-      try{ const b = await new Promise(res => cv.toBlob(res, 'image/png')); if(pr === s && vez === s.vez) s.blob = b; }catch(e){}
+      try{ const b = await new Promise(res => cv.toBlob(res, 'image/png')); if(pr === s && vez === s.vez){ s.blob = b; s.modeloImagem=JSON.stringify(m); } }catch(e){}
     }
     const redesenhar = () => depois('pr-desenho', 140, desenhar);
 
@@ -7741,7 +8021,7 @@
       const box = $('#pr-modos'); if(box) box.innerHTML = modosHtml();
       const fxb = $('#pr-fx'); if(fxb) fxb.hidden = s.modo !== 'fluxo';
       const nt = $('#pr-modo-nota'); if(nt) nt.textContent = notaModo();
-      const base = precoU(s.a, 'pp') || (precosUn(s.det, s.a)[0] || {}).v || null, inp = $('#fx-total');
+      const base = precoU(s.a,S.ui.tabModo[s.pid] || 'pp') || (precosUn(s.det, s.a)[0] || {}).v || null, inp = $('#fx-total');
       if(base && inp && s.fx.base && numBR(inp.value) === s.fx.base){ inp.value = numTxt(base); s.fx.total = inp.value; }
       s.fx.base = base;
       resumoFx();
@@ -7763,9 +8043,10 @@
           return null;
         }
         const a = acharU(det, s.n);
+        const anterior=JSON.stringify([s.det.dados.tabela,s.det.info?.fluxo]);
         s.det = det;
         if(!a || a[6] !== 'disponivel'){ s.conf = {em: Date.now(), ok: false}; bloquear(a ? stLabel(det, a[6]) : ''); return false; }
-        const mudou = JSON.stringify(exDe(a)) !== JSON.stringify(exDe(s.a));
+        const mudou = JSON.stringify(exDe(a)) !== JSON.stringify(exDe(s.a)) || anterior!==JSON.stringify([det.dados.tabela,det.info?.fluxo]);
         s.a = a; s.conf = {em: Date.now(), ok: true};
         estado('Conferida às ' + hora(Date.now()) + ': a unidade continua livre.');
         if(mudou){ atualizarModos(); desenhar(); toast('Os valores da unidade mudaram na tabela. A proposta já está com os novos.', 4500); }
@@ -7778,6 +8059,14 @@
       const s = pr; if(!s) return false;
       const parar = msg => { if(ev && ev.preventDefault) ev.preventDefault(); if(msg) toast(msg, 5000); return false; };
       if(s.bloqueio) return parar(s.bloqueio);
+      if(gradeDivergente(s.det,s.a)) return parar('Duas situações para a mesma posição. Confirme a disponibilidade antes de emitir a proposta.');
+      if(s.modo.startsWith('tab:')){
+        const fx=fluxoDe(s.det,s.a,s.modo.slice(4));
+        if(!fx || fx.bloqueado || !fx.linhas.length) return parar(fx?.aviso || 'Condição indisponível. Confira a tabela.');
+      }
+      if(s.modo==='pers'){
+        const er=erroPers(persAtual(s.det,s.a,persDe(s.pid,s.n))); if(er) return parar(er);
+      }
       if(s.modo === 'fluxo'){ const er = avaliaFx(calcFluxo(s.fx)).erro; if(er) return parar(er); }
       if(!(s.conf && s.conf.ok === true && Date.now() - s.conf.em < FRESCO)){
         parar('Conferindo a unidade antes de mandar…');
@@ -7789,6 +8078,7 @@
         });
         return false;
       }
+      if(arquivo && s.blob && s.modeloImagem!==JSON.stringify(modelo())){desenhar();return parar('A condição mudou. Confira a nova prévia.');}
       if(arquivo && !s.blob){ desenhar(); return parar('A imagem ainda está sendo montada. Tente de novo em um instante.'); }
       return true;
     }
@@ -7810,6 +8100,12 @@
     function modosHtml(){ return pr.ops.map(o => '<button type="button" class="pilula peq" data-acao="pr-modo" data-v="' + esc(o[0]) + '" aria-pressed="' + (pr.modo === o[0]) + '">' + esc(o[1]) + '</button>').join(''); }
     function notaModo(){
       const m = pr.modo;
+      if(m.startsWith('tab:')){
+        const f = fluxoDe(pr.det,pr.a,m.slice(4));
+        if(f && f.aviso) return f.aviso;
+      }
+      const alerta = fxPendencia(pr.det,pr.a);
+      if(alerta && !m.startsWith('tab:')) return alerta + ' Use apenas o preço ou monte uma condição sujeita à aprovação.';
       return m === 'pers' ? 'O fluxo que você montou na ficha da unidade, guardado neste aparelho.' : m.startsWith('tab:') ? 'As parcelas que a tabela da construtora dá para esta unidade.'
         : m === 'fluxo' ? 'Você monta a entrada, as mensais e as anuais e escolhe como o saldo é pago.' : m === 'avista' ? 'Só o valor à vista da tabela.' : 'Os valores da tabela, sem as parcelas.';
     }
@@ -7862,6 +8158,9 @@
       const a = acharU(det, n);
       if(!a || a[6] !== 'disponivel'){ toast('A unidade ' + n + ' não está mais livre no espelho.'); return; }
       const ops = modos(det, a, pid, n);
+      const escolhida=S.ui.tabModo[pid], preferida=escolhida==='pv'?'avista':'tab:'+escolhida;
+      const ordem=ops.findIndex(o=>o[0]===preferida);
+      if(escolhida && ordem>0 && ops[0][0]!=='pers') ops.unshift(ops.splice(ordem,1)[0]);
       const s = pr = {pid, n, det, a, ops, modo: ops[0][0], fx: fxSalvo(pid, det, a), val: diaKey(Date.now() + 3 * 864e5), conf: null, bloqueio: '', blob: null, vez: 0, timer: null, conferindo: null};
       abrirFolha('pr', 'Proposta da unidade ' + n, corpoHtml(), peHtml(), 'folha-pr');
       const dlg = $('#folha-pr'); if(!dlg){ pr = null; return; }
@@ -8036,7 +8335,7 @@
       if((campo === 'f-be' || campo === 'f-bf') && n < 1000) n *= 1e3;        // "50" = 50 mil
       if(campo === 'f-bm' && n < 50) n = Math.round(n * 1e3);                  // "3" ou "3,5" = 3 mil ou 3,5 mil por mês
     }
-    return n;
+    return Math.round(n);
   };
   const bolsoLigado = f => !!(f && (f.be || f.bm || f.bf));
   // resumo do fluxo vem de corretor_bolso (só quando o filtro é ligado) e é pendurado nas unidades de S.U
@@ -8050,7 +8349,8 @@
     if(S.B && !forcar && Date.now() - S.Bem < 300000) return S.B;
     S.Bcarregando = (async () => {
       try{
-        const r = await rpc('corretor_bolso', {p_codigo: S.cod}, 40000), mapa = new Map();
+        const sessao=S.cod, r = await rpc('corretor_bolso', {p_codigo:sessao},40000), mapa=new Map();
+        if(S.cod!==sessao) return null;
         for(const pid in (r.u || {})){
           const m = new Map();
           for(const lin of String(r.u[pid]).split(';')){
@@ -8061,7 +8361,7 @@
           mapa.set(pid, m);
         }
         S.B = mapa; S.Bem = Date.now(); S.Berro = false; pendurarBolso();
-      }catch(e){ if(codigoInvalido(e)){ sair('Esse código não vale mais. Digite o código novo do time.'); return null; } S.Berro = true; S.Bfalhou = Date.now(); }
+      }catch(e){ if(codigoInvalido(e)){ sair('Esse código não vale mais. Digite o código novo do time.'); return null; } S.B=null; S.Berro = true; S.Bfalhou = Date.now(); }
       finally{ S.Bcarregando = null; }
       if(location.hash === '#/imoveis' && !document.querySelector('dialog[open]:not(#folha-filtros)')) atualizarImoveis();
       return S.B;
@@ -8071,7 +8371,7 @@
   const _aplicarUnidadesBase = aplicarUnidades;
   aplicarUnidades = function(r){ _aplicarUnidadesBase(r); pendurarBolso(); };
   function cabeNoBolso(u, f){
-    if(!S.B){ if(!S.Berro || Date.now() - (S.Bfalhou || 0) > 30000) carregarBolso(); return true; }   // enquanto carrega (ou sem rede), não esconde nada; o aviso diz
+    if(!S.B || S.Uerro){ if(!S.B && (!S.Berro || Date.now()-(S.Bfalhou||0)>30000)) carregarBolso(); return false; }
     const b = u.bo; if(!b) return false;
     if(f.be && b.e > f.be) return false;
     if(f.bm && !(b.m > 0 && b.m <= f.bm)) return false;   // sem mensal (pronto, à vista) não cabe em "por mês até"
@@ -8097,7 +8397,7 @@
     if(!b) return 'sem fluxo na tabela';
     const p = [];
     if(b.e) p.push('entrada ' + brlCurto(b.e));
-    if(b.m) p.push(b.nm + 'x ' + brlCurto(b.m));
+    if(b.m) p.push((b.nm>0 ? b.nm + 'x ' : 'mensal até ') + fmtV(b.m));
     if(b.r) p.push('reforços ' + brlCurto(b.r));
     if(b.fi) p.push('financia ' + brlCurto(b.fi));
     return p.join(', ');
@@ -8105,7 +8405,7 @@
   function bolsoCampos(f){
     return '<div class="campos-2">' + campoNum('f-be', 'Entrada até', f.be, 'R$ 0') + campoNum('f-bm', 'Por mês até', f.bm, 'R$ 0') + '</div>' +
       '<div class="campos-2">' + campoNum('f-bf', 'Financia até', f.bf, 'Sem limite') + '</div>' +
-      '<p class="nota">Entrada é o ato, o sinal e as parcelas dos primeiros meses. Por mês é a mensal paga até as chaves: com ele preenchido, unidade sem mensal (pronta ou à vista) fica de fora. Reforços e financiamento aparecem em cada unidade.</p>';
+      '<p class="nota">Entrada é o ato, o sinal e as parcelas dos primeiros meses. O teto mensal inclui séries após as chaves identificadas como mensais. Unidades sem mensal ficam fora desse filtro. Reforços e financiamento aparecem em cada unidade.</p>';
   }
   function bolsoVazio(f){   // nada no filtro: o menor valor que existe hoje nos espelhos, para o corretor saber até onde dá para descer
     if(!S.B) return '';
@@ -8118,14 +8418,14 @@
   }
   function bolsoCard(r){   // linha do cartão do projeto com o filtro ligado
     if(!bolsoLigado(S.f) || !r || !r.us || !r.us.length) return '';
-    let be = null, bm = null;
-    for(const u of r.us){
-      if(!u.bo) continue;
-      if(be == null || u.bo.e < be) be = u.bo.e;
-      if(u.bo.m > 0 && (bm == null || u.bo.m < bm)) bm = u.bo.m;
-    }
-    if(be == null) return '';
-    return 'Entrada a partir de ' + brlCurto(be) + (bm != null ? ', mensais a partir de ' + brlCurto(bm) : '');
+    let u = null;
+    const preco = x => prU(x, S.f) > 0 ? prU(x, S.f) : Infinity;
+    for(const x of r.us) if(x.bo && (!u || preco(x) < preco(u))) u = x;
+    if(!u) return '';
+    const b = u.bo;
+    return ['Un. ' + u.n, b.e > 0 ? 'entrada ' + fmtV(b.e) : 'entrada a confirmar',
+      b.m > 0 ? (b.nm > 0 ? b.nm + '× ' : 'mensal ') + fmtV(b.m) : '',
+      b.r > 0 ? 'com reforços' : ''].filter(Boolean).join(' · ');
   }
 
   // ---------------- x_dados.js ----------------
@@ -8156,8 +8456,8 @@
     try{ if(!('caches' in window)) return null; const c = await caches.open(DD_CACHE); const r = await c.match(ddReq(k)); return r ? await r.json() : null; }catch(e){ return null; }
   }
   // assinatura do projeto no resumo: muda quando vende, reserva, libera ou o preço muda
-  const ddSig = id => { const p = S.byId.get(id); if(!p) return ''; const m = S.M.find(x => x.p === id); return [p.livres, p.reservadas, p.processo, p.vendidas, p.preco, m ? m.em + ':' + m.n + ':' + m.para : ''].join('|'); };
-  const ddUnSig = v => ((v && v.dados && v.dados.unidades) || []).map(a => a[0] + a[6] + JSON.stringify(a[7] || '')).join(';');
+  const ddSig = id => { const p = S.byId.get(id); if(!p) return ''; const m = S.M.find(x => x.p === id); return [p.livres, p.reservadas, p.processo, p.vendidas, p.preco, p.avista, p.tabelaEm, p.atualizadoEm, m ? m.em + ':' + m.n + ':' + m.para : ''].join('|'); };
+  const ddUnSig = v => JSON.stringify([v?.dados?.unidades,v?.dados?.tabela,v?.dados?.precos_campos,v?.info?.fluxo,v?.info?.plantas]);
 
   // ---- detalhe do projeto: guarda o último, usa o guardado sem internet, junta as fotos do Drive
   const _detalheDD = detalhe;
@@ -8173,7 +8473,7 @@
       }
       return v;
     }, async e => {
-      if(codigoInvalido(e)) throw e;
+      if(forcar || codigoInvalido(e)) throw e;
       const v = await ddLer('p-' + id);
       if(v && v.dados){ promoNoDet(id, v); S.det.set(id, {v, em: Date.now() - 50000}); return v; }
       throw e;
@@ -8216,7 +8516,7 @@
     if(!m || !S.carregado || !S.cod || DD.busy || S.offline) return;
     const id = m[2], ch = S.det.get(id);
     if(!ch || !ch.v || ch.pr) return;
-    if(DD.sig.get(id) === ddSig(id)) return;
+    if(DD.sig.get(id) === ddSig(id) && Date.now()-ch.em<300000) return;
     DD.busy = true;
     try{
       const antes = ddUnSig(ch.v);
@@ -8540,6 +8840,80 @@
     return Object.assign({}, det, {fotos: fs.filter(f => !(f && f.k === 'planta' && f.bl) || n.startsWith(String(f.bl)))});
   };
   plantaDaUnidade = function(det, c, a){ det = fotosDaTorre(det, a); return _plantaDaUnidadeX(det, c, a) || plantaReserva(det, c, a) || plantaOutras(det, c, a); };
+
+  // Uma imagem parecida não basta para identificar a planta da unidade.
+  const plVinculoCache = new WeakMap();
+  const plSugerir = plantaDaUnidade;
+  const plRot = pl => !pl ? 'Sem planta' : pl.duvida ? 'Revisar' : pl.exata ? 'Exata' : 'Tipologia';
+  const plDescricao = pl => !pl ? 'Sem planta vinculada' : pl.duvida ? 'Conferir planta' : pl.exata ? 'Planta da unidade' : 'Referência de tipologia';
+  const plThumb = pl => pl && (pl.mini || tamImg(pl.src,240));
+  const plOriginal = pl => {
+    if(!pl || !pl.src || pl.duvida) return '';
+    try { const u = new URL(pl.src, location.href); return u.protocol === 'https:' && !u.username && !u.password ? u.href : ''; } catch(e){ return ''; }
+  };
+  function plVinculo(det,c,a){
+    const pl = plSugerir(det,c,a);
+    if(!pl || !pl.src) return null;
+    const fin = plFinalU(det,a), an = andarNum(a), ar = areaU(a), tipo = norm(String(a[1] || '')).trim();
+    const tl = tipologiaU(det,a) || '', tk = tipoKDe(tl) || plTipoK(tl);
+    const centrais = c && Array.isArray(c.plantas) ? c.plantas : [];
+    const fonte = centrais.find(x=>imgCentral(c,x.id)===pl.src);
+    const problemas = [], aviso = c && c.nota_planta_andar && c.nota_planta_andar[String(an)];
+    const mesmoTipo = x => !!tipo && Array.isArray(x.tipos) && x.tipos.some(t=>norm(String(t)).trim()===tipo);
+    const mesmoFim = x => fin!=null && Array.isArray(x.finais) && x.finais.map(Number).includes(fin);
+    const andarOk = x => (x.de==null && x.ate==null) || (an!=null && (x.de==null || an>=+x.de) && (x.ate==null || an<=+x.ate));
+    let vinculo = false, titulo = pl.t, med = [], mini = null;
+    const rotuloColuna=det.dados?.grade?.rotulos_colunas?.[+a[5]];
+    const finalExplicito=rotuloColuna!=null && /^\d+$/.test(String(rotuloColuna).trim());
+    const numero=String(a[0]||'').replace(/^[A-Z]-/i,'').replace(/^0+(?=\d{3})/,'');
+    const sufixo=(an>0 && /^\d{3,5}$/.test(numero) && numero.startsWith(String(an)) && numero.length-String(an).length===2)?+numero.slice(-2):null;
+    if(finalExplicito && sufixo!=null && sufixo!==fin)problemas.push('O número e a coluna indicam finais diferentes. Confira o espelho.');
+    if(fonte){
+      const candidatas = centrais.filter(x=>andarOk(x) && (mesmoTipo(x)||mesmoFim(x)));
+      const ok = andarOk(fonte) && (mesmoTipo(fonte)||mesmoFim(fonte));
+      vinculo = ok && (mesmoTipo(fonte)||finalExplicito);
+      mini = imgCentral(c,fonte.id,true);
+      if(candidatas.length>1) problemas.push('Há mais de uma planta para esta combinação de andar e final.');
+      if(pl.exata && !ok) problemas.push('Confira o andar e o final.');
+      if(pl.exata && fonte.finais?.length && fin!=null && !mesmoFim(fonte)) problemas.push('O final não coincide com o cadastro.');
+      if(pl.exata && fonte.tipos?.length && tipo && !mesmoTipo(fonte)) problemas.push('O código da planta não coincide.');
+      // Mesmos bytes nos arquivos 21 e 24 em dezembro de 2026. Remover a ressalva após validação do material.
+      if((c.id==='nex-estacao-eucaliptos'||c.pasta==='img/eu/') && ['p21','p24'].includes(fonte.id)) problemas.push('O material usa a mesma imagem para 21 e 24 m². Confirme a planta.');
+    }else{
+      const td = fotosDaTorre(det,a);
+      const x = plantasTodas(td,null).find(z=>z.src===pl.src);
+      if(x){
+        titulo = x.tt; med = x.as;
+        const porFinal = fin!=null && x.fins.includes(fin);
+        vinculo = porFinal && finalExplicito && !x.opc && !x.pav;
+        if(pl.exata && x.andares.length && (an==null || !x.andares.some(([l,h])=>an>=l&&an<=h))) problemas.push('Confira o andar.');
+        if(pl.exata && x.fins.length && !porFinal) problemas.push('Confira o final.');
+      }
+    }
+    const faixa = /(\d+(?:[.,]\d+)?)\s*(?:a|até)\s*(\d+(?:[.,]\d+)?)\s*m²/i.exec(titulo);
+    const nominal = plAreaTit(titulo);
+    if(!med.length && nominal) med=[nominal];
+    const delta = ar>0 && med.length ? Math.min(...med.map(v=>Math.abs(v-ar))) : null;
+    const tkPl = plTipoK(titulo);
+    if(tk && tkPl && tk!==tkPl) problemas.push('Tipologia diferente da unidade.');
+    if(delta!=null && !faixa && !/a partir/i.test(titulo) && delta>1) problemas.push('Metragem diferente da unidade.');
+    if(faixa && ar>0 && (ar<+faixa[1].replace(',','.')-.05 || ar>+faixa[2].replace(',','.')+.05)) problemas.push('Área fora da faixa da planta.');
+    if(pl.duvida) problemas.push('Mais de uma planta compatível. Confirme com a construtora.');
+    if(aviso) problemas.push(String(aviso));
+    const duvida = problemas.length>0;
+    const exata = !!(pl.exata && vinculo && !duvida && !faixa && an!=null && !/a partir/i.test(titulo) && delta!=null && delta<=.051);
+    const motivo = problemas.join(' ') || (exata ? '' : 'Imagem de referência. A posição e as medidas podem variar.');
+    return {...pl, mini, duvida, exata, motivo, estado:duvida?'revisar':exata?'exata':'referencia'};
+  }
+  plantaDaUnidade = function(det,c,a){
+    if(!det || !a) return null;
+    let memo=plVinculoCache.get(det);
+    if(!memo || memo.c!==c || memo.fotos!==det.fotos || memo.info!==det.info){
+      memo={c,fotos:det.fotos,info:det.info,unidades:new WeakMap()}; plVinculoCache.set(det,memo);
+    }
+    if(!memo.unidades.has(a)) memo.unidades.set(a,plVinculo(det,c,a));
+    return memo.unidades.get(a);
+  };
   // planta do andar inteiro também pelos títulos ("Planta do 13º pavimento")
   const _pavimentoDaUnidadeX = pavimentoDaUnidade;
   pavimentoDaUnidade = function(det, a){
@@ -8551,12 +8925,12 @@
   };
   // na galeria, as fotos que são plantas saem das fotos e ficam na seção Plantas
   const _plantasDoProjetoX = plantasDoProjeto;
-  plantasDoProjeto = function(det, c){
+  plantasDoProjeto = function(det, c, completas){
     const base = _plantasDoProjetoX(det, c);
     const tem = new Set(base.map(x => x.src));
     const extra = plantasTodas(det, c).filter(x => !tem.has(x.src)).sort((p, q) => p.pav - q.pav || (p.as[0] || 0) - (q.as[0] || 0)).map(x => ({src: x.src, t: x.t, sub: x.sub}));
     const vistosL = new Set(), lista = base.concat(extra).filter(x => !vistosL.has(x.src) && vistosL.add(x.src));   // a mesma planta nas duas torres entra uma vez
-    if(lista.length <= 24) return lista;
+    if(completas || lista.length <= 24) return lista;
     // uma planta por final e por andar (Nurban: 127 no Rua das Palmeiras): na ficha do projeto fica uma por final,
     // a que vale para mais andares; a folha da unidade continua com a planta exata do andar dela
     const info = new Map(plantasTodas(det, c).map(x => [x.src, x]));
@@ -8685,8 +9059,32 @@
     return v;
   }
   // lê a frase: devolve só os filtros que ela pede (o resto fica como no F0), a ordem e as notas para o corretor
+  // Separar referências de unidades e cenários do leitor de preços.
+  function iaPedido(txt){
+    const t = norm(txt).trim();
+    const u = /\b(?:unidade|apto|apartamento|un\.?|planta|fluxo)\s*(?:n(?:[º°o.]|umero)?\s*)?[:#-]?\s*([a-z]?\d{1,7}(?:[-/][a-z0-9]+|[a-z])?)\b(?![.,]\d|\s*(?:m²|(?:mil|mi|m2|metros?|dorm(?:itorio)?s?|quartos?|vagas?|suites?)\b))/.exec(t);
+    const andar = /\b(\d+)\s*(?:º|o|°)?\s*andar\b/.exec(t);
+    const n = u && !/^\d+[km]$/.test(u[1]) ? u[1] : '';
+    if(/\b(?:rentabilidade|rendimento|rende|renderia|yield|diarias?|aluguel|locacao|airbnb|ocupacao|retorno do investimento)\b/.test(t)){
+      const dia = /\bdiaria(?: de)?\s*[:=]?\s*(?:r\$\s*)?(\d[\d.,]*)/.exec(t) || /(\d[\d.,]*)\s*(?:reais\s*)?(?:a |por |de )?(?:diaria|noite)\b/.exec(t);
+      const oc = /(\d+(?:[.,]\d+)?)\s*%\s*(?:de )?ocupacao/.exec(t) || /\bocupacao(?: de)?\s*[:=]?\s*(\d+(?:[.,]\d+)?)\s*%/.exec(t);
+      return {acao:'sim', n, diaria:dia ? iaNum(dia[1]) : '', ocupacao:oc ? iaNum(oc[1]) : '',
+        aviso:'Simule o aluguel com suas premissas. Confira o preço, a ocupação e as despesas.'};
+    }
+    if(n || /\b(?:fluxo|planta) (?:da |do )?(?:unidade|apartamento|apto)\b/.test(t) || /^(?:planta|fluxo)(?: de pagamento)?[?.! ]*$/.test(t))
+      return {acao:'un', n, andar:andar ? +andar[1] : null, foco:/\bplanta\b/.test(t) ? 'planta' : /\bfluxo\b/.test(t) ? 'fluxo' : '',
+        aviso:'Consultar a unidade na tabela do projeto aberto.'};
+    if(/\d\s*(?:m|metros?|mts?|km|min(?:utos?)?)\s+(?:da|de|do|ate|a pe|ao)\b|\b(?:\d+\s*(?:minutos?|km)\b)/.test(t))
+      return {aviso:'A busca não mede distância nem tempo de percurso. Busque pelo bairro e confira o trajeto no mapa.'};
+    if(/%|\bpor cento\b/.test(t))
+      return {aviso:'Informe os limites de preço, entrada e parcela em reais. Porcentagens não são filtros de preço.'};
+    if(/\b(?:sem (?:financiamento|entrada|anuais|reforcos|intermediarias|mobilia|moveis|mobili[a-z]+|condominio)|\d+\s*(?:x|vezes|parcelas|de)\s*(?:de\s*)?(?:r\$\s*)?\d+)\b/.test(t))
+      return {aviso:'Não consigo filtrar essa condição. Informe a entrada e a parcela em reais e confira o fluxo da unidade.'};
+    return null;
+  }
   function iaLer(txt, voc){
     const R = {f: {}, ordem: null, notas: [], ign: [], limpa: {}, local: false, bairroPal: []};
+    const pedido = iaPedido(txt); if(pedido) return Object.assign(R, pedido);
     const q = [];
     let t = iaPrep(txt).replace(/\bmeio milhao\b/g, ' 500 mil ').replace(/\b(?:um|1) milhao e meio\b/g, ' 1,5 mi ')
       .replace(/\b(um|dois|tres) milh(?:ao|oes)\b/g, (m, a) => ' ' + iaN(a) + ' mi ');
@@ -8729,6 +9127,12 @@
     tira(/\b(?:novos? )?lancamentos?\b|\blancto\b/g, () => { iaAdd(R.f, 'fases', 'lanc'); });
     tira(/\b(?:em obras?|em construcao|obras?|construindo)\b/g, () => { iaAdd(R.f, 'fases', 'obras'); });
     tira(/\b(?:prontos? (?:pra|para) morar|pronta entrega|prontos?|prontas?|entregues?|ja entregue|(?:pra|para) morar ja|morar ja)\b/g, () => { R.f.ent = 'pronto'; });
+    const semCat = /\b(?:sem|exceto|menos|nao quero|nao quer|nao pode ser|excluir|excluindo|nao incluir|tirando|que nao seja|nao)\s+(?:as?\s+|os?\s+)?((?:his(?:\s*-?\s*[12]\b)?|hmp|r2v|nr)\b(?:\s*(?:(?:e|ou|nem|\/)\s*)?(?:his(?:\s*-?\s*[12]\b)?|hmp|r2v|nr)\b)*)/g;
+    tira(semCat, (m, lista) => {
+      const cod = {his:'H', his1:'H1', his2:'H2', hmp:'P', r2v:'R', nr:'N'};
+      for(const item of lista.match(/his(?:\s*-?\s*[12]\b)?|hmp|r2v|nr/g)) iaAdd(R.f, 'semCats', cod[item.replace(/[\s-]/g,'')]);
+      R.notas.push('Desconsiderei as unidades sem enquadramento confirmado.');
+    });
     // enquadramento e extras
     tira(/\bhis\s*-?\s*1\b/g, () => { iaAdd(R.f, 'cats', 'H1'); });
     tira(/\bhis\s*-?\s*2\b/g, () => { iaAdd(R.f, 'cats', 'H2'); });
@@ -8759,7 +9163,7 @@
     // vaga e andar
     tira(/\b(?:com|tenha|que tenha|tem)\s+(?:pelo menos\s+)?(\d|uma|duas|tres)?\s*vagas?\b/g, (m, n) => { R.f.vaga = n ? iaN(n) : 1; });
     tira(/\b(\d|uma|duas|tres)\s*vagas?\b/g, (m, n) => { R.f.vaga = iaN(n) || 1; });
-    tira(/\bsem vagas?\b/g, () => {});
+    tira(/\b(?:sem|nao quero|nao quer|nao pode ter) vagas?\b/g, () => { R.f.vaga = -1; });
     tira(/\b(?:a partir do|apartir do|acima do|do|no|minimo|min)\s*(\d{1,2})\s*(?:o\s+)?andar\b/g, (m, n) => { R.f.andar = +n; });
     tira(/\b(\d{1,2})\s*(?:o\s+)?andar\b/g, (m, n) => { R.f.andar = +n; });
     tira(/\bandar(?:es)? alt[oa]s?\b/g, () => { R.f.andar = 10; });
@@ -8767,10 +9171,10 @@
     const U = '(mil|kk|k|milhoes|milhao|mi|reais|m2|metros quadrados|metro quadrado|metros|metro|mts|mt|m)';
     const AREA = /^(m2|metros quadrados|metro quadrado|metros|metro|mts|mt)$/;
     tira(rx('\\b(?:entre|de|dos|das|na faixa de|faixa de|valores de|precos de)?\\s*(?:r\\$\\s*)?' + IA_NRE + '(?:\\s*' + U + ')?\\s*(?:a|e|ate|aos|ao|as|-|/)\\s*(?:r\\$\\s*)?' + IA_NRE + '(?:\\s*' + U + ')?\\b'), (m, a, ua, b, ub) => {
-      const tipo = u => !u ? '' : (AREA.test(u) ? 'a' : u === 'm' ? '' : 'p');
+      const tipo = u => !u ? '' : (AREA.test(u) || u === 'm' ? 'a' : 'p');
       if(ua && ub && tipo(ua) && tipo(ub) && tipo(ua) !== tipo(ub)) return false;   // "30 m2 até 1 milhão" não é faixa
       const uu = ub || ua || '', yb = iaNum(b);
-      if(AREA.test(uu) || (uu === 'm' && yb < 300) || (!uu && yb >= 10 && yb < 100)){
+      if(AREA.test(uu) || (uu === 'm') || (!uu && yb >= 10 && yb < 100)){
         const x = iaNum(a); if(!(x >= 10 && yb <= 1000 && yb > x)) return false;
         R.f.amin = Math.floor(x); R.f.amax = Math.ceil(yb); return;
       }
@@ -8788,8 +9192,8 @@
     tira(rx(IA_CMP + '(?:de\\s+|com\\s+)?' + IA_NRE + '\\s*(?:m2|metros quadrados|metro quadrado|metros|metro|mts|mt)\\b'), (m, cx, cn, ca, n) => { const v = iaNum(n); if(!(v >= 10 && v <= 1000)) return false; iaFaixa(R.f, 'a', v, iaModo(cx, cn, ca, true)); });
     tira(rx(IA_CMP + '(?:de\\s+|com\\s+)?' + IA_NRE + '\\s*m\\b'), (m, cx, cn, ca, n) => {
       const v = iaNum(n);
-      if(v >= 10 && v < 300){ iaFaixa(R.f, 'a', v, iaModo(cx, cn, ca, true)); return; }
-      const p = iaValor(n, 'mil', 'preco'); if(!(p >= 30000)) return false; iaFaixa(R.f, 'p', p, iaModo(cx, cn, ca));
+      if(v >= 10 && v <= 1000){ iaFaixa(R.f, 'a', v, iaModo(cx, cn, ca, true)); return; }
+      R.notas.push('Para preço, use mil ou mi. Para área, use m².');
     });
     // "até 400" (sem "mil") e número solto: preço em milhares
     tira(rx('\\b(?:(' + IA_CX + ')|(' + IA_CN + ')|(' + IA_CA + '))\\s+(?:de\\s+)?' + IA_NRE + '\\b'), (m, cx, cn, ca, n) => { const v = iaValor(n, '', 'preco'); if(!(v >= 30000)) return false; iaFaixa(R.f, 'p', v, iaModo(cx, cn, ca)); });
@@ -8858,6 +9262,8 @@
       if('pmin' in R.f || 'pmax' in R.f){ f.pmin = 0; f.pmax = 0; }
       if('amin' in R.f || 'amax' in R.f){ f.amin = 0; f.amax = 0; }
       if(R.limpa.preco){ f.pmin = 0; f.pmax = 0; f.modo = 'pp'; f.be = 0; f.bm = 0; f.bf = 0; f.m2 = 0; }
+      if(R.f.cats) f.semCats = (f.semCats || []).filter(x => !R.f.cats.some(c => x === c || (x === 'H' && c.startsWith('H'))));
+      if(R.f.semCats) f.cats = f.cats.filter(x => !R.f.semCats.some(c => x === c || (c === 'H' && x.startsWith('H'))));
       if(R.limpa.tipos) f.tipos = [];
       if(R.limpa.area){ f.amin = 0; f.amax = 0; }
       for(const k in R.f){
@@ -8901,7 +9307,7 @@
     const pr = u => { const v = prU(u, f); return v > 0 ? v : 1e12; };
     for(const r of res){
       const us = r.us || (S.U ? (S.U.get(r.p.id) || []) : null);
-      if(us){ r.lista = us.slice().sort((a, b) => pr(a) - pr(b)); r.nU = us.length; const v0 = r.lista.length ? prU(r.lista[0], f) : 0; if(v0 > 0) r.min = v0; }
+      if(us){ r.lista = us.slice().sort((a, b) => pr(a) - pr(b)); r.nU = us.length; const v0 = r.lista.length ? prU(r.lista[0], f) : 0; r.min = v0 > 0 ? v0 : null; }
       else{ r.lista = null; r.nU = null; }
     }
     res.sort(ORDENS[iaOrdem(m.ordem)]);
@@ -8922,6 +9328,8 @@
   async function iaPerguntar(txt){
     txt = String(txt || '').trim().slice(0, 200); if(!txt) return;
     if(IA_RESET.test(iaPrep(txt).trim())){ IA.msgs = []; iaPintar(); return; }
+    const pedido = iaPedido(txt);
+    if(pedido){ await iaAtender(txt, pedido); return; }
     iaGuardaRecente(txt);
     const prev = [...IA.msgs].reverse().find(x => x.f);
     const m = {txt, notas: [], ign: [], mostra: 5, mostraM: 3, abertos: new Set(), f: null, ordem: 'preco', lendo: true};
@@ -8961,8 +9369,9 @@
   function iaIntroHtml(){
     const rec = iaRecentes();
     const bt = t => '<button type="button" class="pilula peq" data-acao="ia-ex" data-t="' + esc(t) + '">' + esc(t) + '</button>';
-    return '<div class="ia-intro"><p class="ia-oi">Escreva do jeito que o cliente pediu: bairro ou projeto, valor, à vista, dormitórios, metragem, entrega, entrada e parcela. ' +
-      'Eu procuro nas unidades livres dos espelhos e mostro da mais em conta para a mais cara.</p>' +
+    return '<div class="ia-intro"><p class="ia-oi">Busque por bairro, projeto, preço, forma de pagamento, área ou entrega. ' +
+      'A busca comum e o simulador não consomem consultas de IA. Para análise ou pesquisa na web, toque em Consultar IA.</p>' +
+      (iaProjeto() ? '<p class="ia-nota">Projeto aberto <b>' + esc(iaProjeto().nome) + '</b>. Para consultar a ficha, digite “planta da unidade” ou “fluxo da unidade” e o número.</p>' : '') +
       (rec.length ? '<h3 class="ia-sub">Suas últimas buscas</h3><div class="ia-ex">' + rec.map(bt).join('') + '</div>' : '') +
       '<h3 class="ia-sub">Por exemplo</h3><div class="ia-ex">' + IA_EXEMPLOS.map(bt).join('') + '</div></div>';
   }
@@ -8980,13 +9389,15 @@
       '<span class="ia-pf">' + (r.min > 0 ? '<small>a partir de</small><b>' + esc(iaBRL(r.min)) + '</b>' : '') + (r.nU != null ? '<small>' + esc(plural(r.nU, 'unidade', 'unidades')) + '</small>' : '') + '</span></a>';
     if(us.length){
       h += '<ul class="ia-us">' + us.slice(0, lim).map(u => iaUnidHtml(p, u, f)).join('') + '</ul>';
-      if(us.length > lim) h += aberto ? '<a class="ia-mais-u" href="#/p/' + esc(p.id) + '" data-acao="ia-proj">Ver as ' + us.length + ' no espelho do projeto</a>'
+      if(us.length > lim) h += aberto ? '<a class="ia-mais-u" href="#/tabelas/' + esc(p.id) + '" data-acao="ia-proj">Abrir tabela completa do projeto</a>'
         : '<button type="button" class="ia-mais-u" data-acao="ia-mais-u" data-i="' + i + '" data-p="' + esc(p.id) + '">' + (us.length - lim > 17 ? 'Ver mais 17 de ' + (us.length - lim) : us.length - lim === 1 ? 'Ver a outra unidade' : 'Ver as outras ' + (us.length - lim)) + '</button>';
     }
     return h + '</li>';
   }
   function iaMsgHtml(m, i, ultima){
     let h = '<div class="ia-eu" data-im="' + i + '"><p>' + esc(m.txt) + '</p></div><div class="ia-ela">';
+    if(m.aviso) return h + '<p class="ia-res">' + esc(m.aviso) + '</p>' +
+      (m.un ? '<button type="button" class="btn" data-acao="ia-u" data-p="' + esc(m.un.id) + '" data-n="' + esc(m.un.n) + '" data-foco="' + esc(m.un.foco) + '">Abrir unidade ' + esc(m.un.n) + '</button>' : '') + '</div>';
     if(m.lendo) return h + '<p class="ia-nota" aria-busy="true">Procurando…</p></div>';
     const ignL = m.ign.map(w => '“' + w + '”').join(', ');
     const onde = iaMk() && iaMk().temIdx() ? ' nos espelhos nem no mercado' : ' nos espelhos';
@@ -9000,8 +9411,11 @@
     const notas = [m.notas.join(' '), ign].filter(Boolean).join(' ');
     if(notas) h += '<p class="ia-nota">' + esc(notas) + '</p>';
     const mkH = iaMkHtml(m, i);
-    h += '<h3 class="ia-sec">Nos espelhos, ao vivo</h3>';
+    h += '<h3 class="ia-sec">Nos espelhos</h3>';
+    if(!S.U && S.Uerro) return h + '<p class="ia-nota">Unidades indisponíveis para consulta. Tente novamente com conexão.</p>' + mkH + '</div>';
+    if(bolsoLigado(f) && !S.B) return h + '<p class="ia-nota">Ainda não foi possível conferir os fluxos. Aguarde ou repita a busca.</p>' + mkH + '</div>';
     if(!S.U && !S.Uerro) return h + '<p class="ia-nota" aria-busy="true">Carregando as unidades livres…</p>' + mkH + '</div>';
+    if(S.offline || S.Uerro) h += '<p class="ia-nota">Exibindo a última tabela carregada. Confira o estoque e o preço ao reconectar.</p>';
     const res = iaRes(m);
     if(!res.length){
       h += '<p class="ia-res">Nada livre com isso agora.</p>';
@@ -9042,7 +9456,8 @@
     return '<div class="ia-log" role="log" aria-live="polite">' + IA.msgs.map((m, i) => iaMsgHtml(m, i, i === IA.msgs.length - 1)).join('') + '</div>' +
       '<button type="button" class="link-mais ia-limpar" data-acao="ia-limpar">Começar outra busca</button>';
   }
-  const iaPeHtml = () => '<form id="ia-form" class="ia-form" autocomplete="off" role="search"><label class="sr" for="ia-q">O que o cliente procura</label>' +
+  const iaPeHtml = () => '<div class="ia-tools"><button type="button" class="pilula peq ia-web-link" data-acao="ia-web">Consultar IA</button><button type="button" class="pilula peq" data-acao="ia-sim">Rentabilidade</button>' +
+    (iaProjeto() ? '<button type="button" class="pilula peq" data-acao="ia-un-q">Planta e fluxo</button>' : '') + '</div><form id="ia-form" class="ia-form" autocomplete="off" role="search"><label class="sr" for="ia-q">O que o cliente procura</label>' +
     '<input id="ia-q" type="search" enterkeyhint="search" data-input="ia-q" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="200" placeholder="Ex.: studio em Pinheiros até 400 mil">' +
     '<button type="submit" class="ia-env" aria-label="Buscar">' + ICO.enviar + '</button></form><p class="ia-previa" id="ia-previa" aria-live="polite"></p>';
   // repinta a conversa; foco = índice da pergunta que deve ficar no topo, manter = não mexe na rolagem
@@ -9055,10 +9470,10 @@
     if(el) c.scrollTop += el.getBoundingClientRect().top - c.getBoundingClientRect().top - 8; else c.scrollTop = foco == null ? 0 : c.scrollHeight;
   }
   function iaAbrir(voltar){
-    abrirFolha('ia', 'Assistente', iaCorpoHtml(), iaPeHtml(), 'folha-alta folha-ia');
+    abrirFolha('ia', 'Busca e simulação', iaCorpoHtml(), iaPeHtml(), 'folha-alta folha-ia');
     const d = $('#folha-ia'); if(!d) return;
     const c = d.querySelector('.folha-corpo');
-    c.scrollTop = voltar ? (IA.rolo || 0) : c.scrollHeight;
+    c.scrollTop = voltar ? (IA.rolo || 0) : IA.msgs.length ? c.scrollHeight : 0;
     if(!voltar){ const i = $('#ia-q'); if(i){ try{ i.focus({preventScroll: true}); }catch(e){ i.focus(); } } }
     if(!S.U) Promise.resolve(carregarUnidades()).then(() => { if(IA.msgs.length) iaPintar(null, true); }).catch(() => {});
     if(iaMk() && !iaMk().temIdx()) iaMk().carregar().then(() => { if(IA.msgs.length) iaPintar(null, true); }).catch(() => {});
@@ -9068,23 +9483,345 @@
     txt = String(txt || '').trim();
     if(txt.length < 3 || IA_RESET.test(iaPrep(txt).trim())){ el.textContent = ''; return; }
     const R = iaLer(txt, iaVoc());
+    if(R.aviso){ el.textContent = R.aviso; return; }
     if(!Object.keys(R.f).length && !R.ordem && !Object.keys(R.limpa).length){ el.textContent = ''; return; }
     const prev = [...IA.msgs].reverse().find(m => m.f);
     const {f, juntou} = iaMontar(R, prev, txt, F0);
     const rot = iaChips(f).map(x => x[1]).join(', ') || 'todos os espelhos';
     let n = '';
-    if(S.U){ const tot = iaContar(f); n = tot ? ' ' + plural(tot, 'unidade', 'unidades') + ' nos espelhos' : ' Nada livre nos espelhos'; }
+    if(S.U && (!bolsoLigado(f) || S.B)){ const tot = iaContar(f); n = tot ? ' ' + plural(tot, 'unidade', 'unidades') + ' nos espelhos' : ' Nada livre nos espelhos'; }
     const mk = iaMk();
     if(mk && mk.temIdx() && !mk.falta(f).length){ const k = mk.buscar(f).length; n += (n ? ' e ' : ' ') + plural(k, 'empreendimento', 'empreendimentos') + ' no mercado'; }
     if(n) n += '.';
     el.innerHTML = '<b>Entendi</b> ' + esc((juntou ? 'junto com a anterior: ' : '') + rot) + '.' + esc(n);
   }
 
+  // Consultas sem envio de texto a provedores externos.
+  function iaProjeto(){
+    const m = /^#\/(?:p|tabelas)\/([^/?#]+)/.exec(location.hash);
+    return m && S.byId.get(m[1]);
+  }
+  function iaUnica(us, n){
+    const rot = a => norm(String(a[0]).trim());
+    const alvo = norm(String(n).trim());
+    let candidatos = us.filter(a => rot(a) === alvo);
+    if(!candidatos.length && /^\d+$/.test(alvo))
+      candidatos = us.filter(a => /^\d+$/.test(rot(a)) && +rot(a) === +alvo);
+    return candidatos.length === 1 ? candidatos[0] : null;
+  }
+  async function iaAtender(txt, pedido, origem){
+    const d = origem || $('#folha-ia');
+    const p = pedido.id ? S.byId.get(pedido.id) : iaProjeto();
+    const responder = (aviso, un) => {
+      if(origem){ toast(aviso); return; }
+      IA.msgs.push({txt, aviso, un});
+      if(IA.msgs.length > 30) IA.msgs.shift();
+      iaPintar(IA.msgs.length - 1);
+    };
+    if(!pedido.acao) return responder(pedido.aviso);
+    if(!p){
+      if(pedido.acao === 'sim' && !pedido.n) return iaSimular(null, null, null, pedido);
+      return responder('Abra a tabela do projeto desejado e repita a pergunta com o número da unidade.');
+    }
+    const sel = S.ui.tabSel.get(p.id);
+    const n = pedido.n || (sel?.size === 1 ? [...sel][0] : '');
+    if(!n && pedido.acao === 'un') return responder('Informe o número, como “planta da unidade 101”, ou marque apenas uma unidade em ' + p.nome + '.');
+    if(n && feAberto(p.id, n)) return responder('Salve ou cancele o fluxo em edição antes de simular.');
+    let det;
+    try{ det = await detalhe(p.id); }catch(e){ return responder('Não consegui abrir o espelho. Confira a conexão e tente novamente.'); }
+    if(!d?.isConnected || (!pedido.id && iaProjeto()?.id !== p.id)) return;
+    const us = det?.dados?.unidades;
+    if(!Array.isArray(us)) return responder('Não há tabela de unidades disponível para consulta.');
+    const a = n ? iaUnica(us, n) : null;
+    if(n && !a) return responder('Não identifiquei uma única unidade ' + n + ' em ' + p.nome + '. Confira o número completo na tabela.');
+    if(a && pedido.andar != null && (a[4] == null || String(a[4]).trim() === '' || Number(a[4]) !== pedido.andar))
+      return responder('O andar informado não confere com a ficha em ' + p.nome + '. Verifique o número e o andar.');
+    if(pedido.acao === 'sim'){
+      if(a && a[6] !== 'disponivel') return responder('A unidade ' + a[0] + ' não está livre em ' + p.nome + '. Selecione outra.');
+      return iaSimular(p, det, a, pedido);
+    }
+    const contexto = p.nome + ' · Unidade ' + a[0] + ' · ' + stLabel(det,a[6]);
+    responder(contexto + '. Abra a ficha para conferir a planta, a modalidade e o fluxo disponíveis.', {id:p.id, n:String(a[0]), foco:pedido.foco});
+  }
+  function iaNumero(s){
+    const t = String(s).trim().replace(/^r\$\s*/i, '');
+    if(!/^(?:\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)$/.test(t)) return NaN;
+    return iaNum(t);
+  }
+  function iaRendimento(v){
+    const {preco, extras, aluguel, ocup, taxa, fixos, divida, mensal} = v;
+    if(![preco, extras, aluguel, ocup, taxa, fixos, divida].every(n => Number.isFinite(n) && n >= 0 && n <= 1e10) || preco <= 0 || aluguel <= 0 || ocup > 100 || taxa > 100) return null;
+    const investido = preco + extras;
+    const cheio = mensal ? aluguel : aluguel * 365 / 12;
+    const liquido = o => cheio * o / 100 * (1 - taxa / 100) - fixos;
+    const bruto = cheio * ocup / 100;
+    const operacional = liquido(ocup);
+    const saldo = operacional - divida;
+    const anual = 1200 * operacional / investido;
+    const equilibrio = taxa === 100 ? null : 100 * (fixos + divida) / (cheio * (1 - taxa / 100));
+    const cenarios = [...new Set([Math.max(0,ocup-10), ocup, Math.min(100,ocup+10)])].map(o => ({ocup:o, saldo:liquido(o)-divida}));
+    return {investido, bruto, operacional, saldo, anual, equilibrio, cenarios};
+  }
+  function iaSimular(p, det, escolhida, pedido){
+    const us = (det?.dados?.unidades || []).filter(a => a[6] === 'disponivel');
+    const campo = (id, nome, valor = '', dica = '') => '<label class="campo"><span>' + esc(nome) +
+      '</span><input inputmode="decimal" maxlength="18" autocomplete="off" id="rend-' + id + '" placeholder="' + esc(dica) + '" value="' + esc(String(valor).replace('.',',')) + '"></label>';
+    const numero = v => v.toLocaleString('pt-BR',{maximumFractionDigits:2});
+    const moeda = v => esc(fmtV(Math.round(v*100)/100));
+    let h = '<div class="ia-rend"><p class="ia-rend-t">' + esc(p ? p.nome : 'Cenário manual') + '</p>';
+    if(p) h += '<label class="campo">Unidade livre<select id="rend-un"><option value="">Informar preço manualmente</option>' +
+      us.map((a,i) => '<option value="' + i + '"' + (a === escolhida ? ' selected' : '') + '>' + esc('Unidade ' + a[0] + (a[4] != null ? ' · ' + andarTxt(a[4]) : '')) + '</option>').join('') +
+      '</select></label><p id="rend-origem" class="ia-nota"></p>';
+    else h += '<p class="ia-nota">Para importar o preço, abra a unidade e toque em Simular rentabilidade.</p>';
+    h += '<div class="ia-rend-grid">' + campo('preco','Preço de compra (R$)') + campo('extras','Mobília, obra e aquisição (R$)',0) +
+      '<label class="campo">Tipo de aluguel<select id="rend-tipo"><option value="dia">Por diária</option><option value="mes">Mensal</option></select></label>' +
+      campo('aluguel','Diária (R$)',pedido.diaria ?? '') + campo('ocup','Ocupação média (%)',pedido.ocupacao ?? '') +
+      campo('taxa','Taxas sobre a receita (%)',0) + campo('fixos','Custos por mês (R$)',0) + campo('divida','Prestação mensal (R$)',0) +
+      '</div><p class="ia-nota">Nos custos, inclua condomínio, IPTU, manutenção e demais despesas do proprietário. Zeros significam custos excluídos.</p>' +
+      '<div id="rend-saida" aria-live="polite" aria-atomic="true"></div>' +
+      '<details class="ia-conta"><summary>Como calculamos</summary><p>Receita média mensal = diária × 365 ÷ 12 ou aluguel mensal, multiplicado pela ocupação. Descontamos as taxas e os custos mensais para obter o resultado operacional. O saldo desconta também a prestação.</p>' +
+      '<p>Retorno operacional anual = resultado operacional × 12 ÷ (preço + custos iniciais). Não inclui valorização, custo de capital, impostos ou despesas que você não informou.</p></details>' +
+      '<p class="ia-nota">Estimativa com suas premissas. Confira a modalidade de locação permitida, a disponibilidade e os preços antes de apresentar. Nenhuma previsão de mercado ou garantia de renda. Os campos são descartados ao sair.</p></div>';
+    abrirFolha('ia-sim','Rentabilidade do aluguel',h,'<button class="btn" type="button" data-acao="ia-abrir">Voltar à busca</button>' +
+      (p ? '<button type="button" class="btn btn-pri" data-acao="ia-sim-voltar" id="rend-ficha">Ver unidade</button>' : ''),'folha-alta folha-ia-sim');
+    const d = $('#folha-ia-sim'), el = k => d.querySelector('#rend-' + k);
+    const unidade = () => el('un') && el('un').value !== '' ? us[Number(el('un').value)] : null;
+    const carregar = () => {
+      if(!p) return;
+      const a = unidade();
+      const modo = modoTabela(p,det), rot = precosCampos(det).find(x => x.k === modo)?.label || modo;
+      const promo = a && a[7]?._promo;
+      const oferta = modo === 'pv' && promo?.ov > 0 && /^à vista/i.test(promo.ob || '');
+      const v = a && (oferta ? Number(promo.ov) : precoU(a,modo));
+      el('preco').value = v ? numero(v) : '';
+      el('ficha').hidden = !a;
+      el('ficha').dataset.p = p.id;
+      el('ficha').dataset.n = a ? String(a[0]) : '';
+      el('origem').textContent = !a ? 'Sem unidade vinculada.' : (v ? (oferta ? 'Oferta à vista · ' : 'Referência da tabela · ') + rot + ' · ' + fmtV(v) + '. Preço editável.' : 'Sem preço nesta modalidade. Informe o valor confirmado.');
+    };
+    const calcular = () => {
+      const v = {mensal:el('tipo').value === 'mes'};
+      for(const k of ['preco','extras','aluguel','ocup','taxa','fixos','divida']) v[k] = iaNumero(el(k).value);
+      const r = iaRendimento(v);
+      const out = el('saida');
+      if(!r){
+        out.innerHTML = '<p class="ia-nota">Preencha todos os campos. Use preço e aluguel maiores que zero, taxas e ocupação de 0 a 100 e custos não negativos.</p>';
+        return;
+      }
+      const linha = (label, value) => '<div><dt>' + label + '</dt><dd>' + value + '</dd></div>';
+      const pct = x => numero(x) + '%';
+      out.innerHTML = '<dl class="ia-result">' + linha('Saldo por mês', moeda(r.saldo)) +
+        linha('Receita bruta mensal', moeda(r.bruto)) + linha('Resultado operacional mensal', moeda(r.operacional)) +
+        linha('Custo total de aquisição', moeda(r.investido)) + linha('Retorno operacional anual', pct(r.anual)) +
+        linha('Ocupação para cobrir custos e prestação', r.equilibrio == null || r.equilibrio > 100 ? 'Inviável' : pct(Math.ceil(r.equilibrio * 100) / 100)) +
+        '</dl><h3 class="ia-sub">Saldo mensal por ocupação</h3><dl class="ia-sens">' +
+        r.cenarios.map(c => linha(pct(c.ocup), moeda(c.saldo))).join('') + '</dl>';
+    };
+    d.addEventListener('input', e => { if(e.target.tagName === 'INPUT') calcular(); });
+    d.addEventListener('change', e => {
+      if(e.target === el('un')) carregar();
+      if(e.target === el('tipo')){
+        el('aluguel').parentElement.querySelector('span').textContent = el('tipo').value === 'mes' ? 'Aluguel por mês (R$)' : 'Diária (R$)';
+        el('aluguel').value = '';
+      }
+      calcular();
+    });
+    carregar(); calcular();
+  }
+  ACOES_X['ia-sim'] = el => iaAtender('', {acao:'sim', id:el.dataset.p, n:el.dataset.n}, el.closest('#folha-un'));
+  ACOES_X['ia-sim-voltar'] = el => abrirUnidadeEsp(el.dataset.p, el.dataset.n);
+  ACOES_X['ia-un-q'] = () => {
+    const i = $('#ia-q'); if(!i) return;
+    i.value = 'Unidade '; i.focus(); i.setSelectionRange(i.value.length,i.value.length);
+    $('#ia-previa').textContent = 'Digite o número da unidade em ' + iaProjeto().nome + ' e envie.';
+  };
+
+  // IA-WEB-INICIO. Um único envio explícito, separado dos filtros e das buscas recentes.
+  const iaWebLim = 800;
+  function iaWebSensivel(t){
+    return /[^\s@]+@[^\s@]+|\b\d{3}\.?\d{3}\.?\d{3}[- ]?\d{2}\b|(?:\+?55\s*)?\(?\b\d{2}\)?[ .-]?\d{4,5}[ -]?\d{4}\b|\b(?:cpf|rg|telefone|whatsapp|celular|senha|token|c[oó]digo de acesso)\s*[:=#]?\s*\d/i.test(t);
+  }
+  function iaWebTexto(v, limite=100){
+    if(typeof v !== 'string' && typeof v !== 'number') return undefined;
+    const t = String(v).replace(/[\u0000-\u001f\u007f]/g,' ').trim();
+    return !t || iaWebSensivel(t) || /https?:\/\/|@/i.test(t) ? undefined : t.slice(0,limite);
+  }
+  const iaWebValor = v => Number.isFinite(v) && v > 0 ? v : undefined;
+  const iaWebQtd = v => Number.isSafeInteger(v) && v >= 0 ? v : undefined;
+  const iaWebData = v => typeof v === 'string' && /^\d{4}-\d{2}(?:-\d{2})?(?:T[\d:.Z+-]+)?$/.test(v) ? v.slice(0,10) : undefined;
+  function iaWebContexto(p, n){
+    // Lista permitida. Nunca incluir o estado da sessão, perfil, filtros, histórico ou propostas.
+    const ps = Array.isArray(S.P) ? S.P : [];
+    const livres = ps.filter(x => iaWebQtd(x.livres) > 0);
+    const estoque = {projetos:ps.length, projetos_com_disponibilidade:livres.length,
+      unidades_livres:livres.reduce((v,x)=>v+x.livres,0),
+      resumo_gerado_em:iaWebData(S.resumo?.gerado_em),
+      leitura_salva:!!S.offline};
+    const ctx = {estoque};
+    if(p){
+      ctx.projeto = {
+        nome:iaWebTexto(p.nome), bairro:iaWebTexto(p.bairro), cidade:iaWebTexto(p.cidade),
+        construtora:iaWebTexto(p.construtora), fase:iaWebTexto(p.faseTxt || p.fase,40),
+        entrega:iaWebData(p.entrega), data_da_tabela:iaWebData(p.tabelaEm),
+        unidades_livres:iaWebQtd(p.livres), area_minima_m2:iaWebValor(p.amin), area_maxima_m2:iaWebValor(p.amax)
+      };
+      if(n != null && n !== ''){
+        const det = S.det.get(p.id)?.v;
+        const a = iaUnica(det?.dados?.unidades || [],n);
+        if(!a || a[6] !== 'disponivel') return null;
+        const modo = modoTabela(p,det);
+        const pc = precosCampos(det).find(x => x.k === modo);
+        const promo = exDe(a)._promo;
+        const oferta = modo === 'pv' && promo?.ov > 0 && /^à vista/i.test(promo.ob || '');
+        const unidade = {
+          numero:iaWebTexto(a[0],24), situacao:'Disponível na tabela consultada', andar:iaWebTexto(a[4],12),
+          area_m2:iaWebValor(areaU(a)), tipologia:iaWebTexto(tipologiaU(det,a),56),
+          enquadramento:iaWebTexto(catNomeDe(det,a[3]),40), vagas:iaWebQtd(vagaDe(det,a)),
+          modalidade:oferta ? iaWebTexto(promo.ob,60) : iaWebTexto(pc?.label || modo,60),
+          preco_brl:iaWebValor(oferta ? Number(promo.ov) : precoU(a,modo))
+        };
+        if(!unidade.numero) return null;
+        // Somente séries de tabela validadas para a mesma modalidade. Ignorar rascunhos e ajustes pessoais.
+        if(unidade.preco_brl && !oferta && ['pp','pa'].includes(modo)){
+          const fx = fluxoDe(det,a,modo);
+          if(fx && fx.bloqueado === false && !fx.aprox && fx.src === 'T' && fx.k === modo &&
+            fx.preco === unidade.preco_brl && fx.total > 0 && fx.linhas?.length && fx.linhas.length <= 8){
+            const series = fx.linhas.map(l => ({etapa:iaWebTexto(ROT_FLUXO[l.t] || l.t,28),
+              quantidade:iaWebQtd(l.n), valor_unitario_brl:iaWebValor(l.v), inicio:iaWebData(l.d)}));
+            if(series.every(l => l.etapa && l.quantidade && l.valor_unitario_brl))
+              unidade.fluxo_da_tabela = {total_brl:fx.total, com_juros:!!fx.juros, series};
+          }
+        }
+        ctx.unidade = unidade;
+      }
+    }
+    if(JSON.stringify(ctx).length > 4500 && ctx.unidade) delete ctx.unidade.fluxo_da_tabela;
+    return JSON.stringify(ctx).length <= 4500 ? ctx : null;
+  }
+  function iaWebFontes(a){
+    const fontes = [], vistos = new Set();
+    if(!Array.isArray(a)) return fontes;
+    for(const f of a.slice(0,30)){
+      if(!f || typeof f.url !== 'string' || f.url.length > 2048 || !/^https:\/\//i.test(f.url) || /[\s\\\u0000-\u001f\u007f]/.test(f.url)) continue;
+      try{
+        const url = new URL(f.url);
+        if(url.protocol !== 'https:' || url.username || url.password || url.port || vistos.has(url.href)) continue;
+        const dom = url.hostname.toLowerCase();
+        if(!/^(?:[a-z0-9-]+\.)+[a-z]{2,63}$/.test(dom) || /(?:^|\.)(?:local|localhost|internal)$/.test(dom)) continue;
+        vistos.add(url.href);
+        fontes.push({url:url.href, dominio:dom, titulo:typeof f.titulo === 'string' ? f.titulo.trim().slice(0,160) : ''});
+        if(fontes.length === 8) break;
+      }catch(e){}
+    }
+    return fontes;
+  }
+  async function iaWebPedir(pergunta, contexto, sinal){
+    if(!S.cod) return {erro:'Entre novamente para consultar a IA.'};
+    if(!pergunta || pergunta.length > iaWebLim) return {erro:'Escreva de 1 a ' + iaWebLim + ' caracteres.'};
+    if(iaWebSensivel(pergunta) || (String(S.cod).length >= 4 && pergunta.toLowerCase().includes(String(S.cod).toLowerCase())))
+      return {erro:'Retire dados pessoais, contatos e códigos de acesso antes de enviar.'};
+    if(!contexto || JSON.stringify(contexto).length > 4500) return {erro:'Reabra o projeto para atualizar os dados da consulta.'};
+    const r = await fetch(CFG.url + '/functions/v1/espelhos-assistente', {
+      method:'POST', headers:{apikey:CFG.key, Authorization:'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRwdGNoZmpib3RtZGRhbml1enZyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTA0NTgzNDAsImV4cCI6MjEwNjAzNDM0MH0.Dc6cT4hlVJtytHWOj-w6Bw9DwJgIorWwdGJth5CD3MU', 'Content-Type':'application/json'},
+      body:JSON.stringify({p_codigo:S.cod, pergunta, contexto}),
+      cache:'no-store', credentials:'omit', referrerPolicy:'no-referrer', redirect:'error', signal:sinal
+    });
+    const t = await r.text();
+    let data;
+    try{ data = t.length <= 100000 ? JSON.parse(t) : null; }catch(e){ data = null; }
+    if(typeof data?.erro === 'string' && data.erro.trim()) return {erro:data.erro.trim().slice(0,240)};
+    if(!r.ok || typeof data?.resposta !== 'string' || !data.resposta.trim()){
+      return {erro:r.status === 429 ? 'Limite de consultas atingido. A busca comum e o simulador continuam disponíveis.' :
+        'A IA está indisponível agora. Tente novamente depois ou use a busca comum.'};
+    }
+    return {resposta:data.resposta.trim().slice(0,24000), fontes:iaWebFontes(data.fontes), restantes:iaWebQtd(data.restantes)};
+  }
+  function iaWebResposta(txt,r){
+    const ls = r.fontes.map(f => '<li><a target="_blank" rel="noopener noreferrer nofollow" referrerpolicy="no-referrer" href="' +
+      esc(f.url) + '">' + esc(f.titulo || f.dominio) + (f.titulo ? '<small>' + esc(f.dominio) + '</small>' : '') + '</a></li>').join('');
+    return '<article class="ia-web-turn"><div class="ia-eu"><p>' + esc(txt) + '</p></div>' +
+      '<h3 class="ia-sub">Resposta da IA</h3><div class="ia-web-texto" dir="auto">' + esc(r.resposta) + '</div>' +
+      (ls ? '<h4 class="ia-sub">Fontes</h4><ul class="ia-web-fontes">' + ls + '</ul>' :
+        '<p class="ia-nota">Nenhuma fonte web foi anexada a esta resposta.</p>') +
+      '<p class="ia-nota">Confira os valores no espelho e as referências antes de apresentar ao cliente.</p></article>';
+  }
+  // IA-WEB-FIM
+  function iaWebExibirContexto(obj){
+    const nome = k => k.replace(/_/g,' ').replace(/brl\b/gi,'(R$)').replace(/m2\b/gi,'(m²)');
+    return '<ul>' + Object.entries(obj).filter(([,v]) => v != null).map(([k,v]) => {
+      const label = /^\d+$/.test(k) ? 'Série ' + (+k+1) : nome(k);
+      const valor = typeof v === 'object' ? iaWebExibirContexto(v) : ' ' + esc(typeof v === 'boolean' ? (v ? 'sim' : 'não') :
+        typeof v === 'number' ? v.toLocaleString('pt-BR') : v);
+      return '<li><strong>' + esc(label) + '</strong>' + valor + '</li>';
+    }).join('') + '</ul>';
+  }
+  ACOES_X['ia-web'] = el => {
+    const origem = el.closest('#folha-un');
+    const p = origem ? S.byId.get(origem.dataset.pid) : iaProjeto();
+    if(origem && (!p || feAberto(p.id,origem.dataset.n))) return toast('Salve ou cancele a edição antes de consultar a IA.');
+    const marcadas = p && S.ui.tabSel.get(p.id);
+    const n = origem ? origem.dataset.n : marcadas?.size === 1 ? [...marcadas][0] : null;
+    const contexto = iaWebContexto(p,n);
+    if(!contexto) return toast('Confira se a unidade está disponível e reabra a ficha.');
+    const txt = $('#ia-q')?.value || '';
+    const nome = [contexto.projeto?.nome, contexto.unidade ? 'Unidade ' + contexto.unidade.numero : ''].filter(Boolean).join(' · ');
+    const sugestao = p ? 'Pesquise aluguéis anunciados na região com fontes e datas. Separe os comparáveis por área e indique o que falta conferir.' :
+      'Que informações devo conferir antes de apresentar uma simulação de aluguel a um investidor?';
+    const corpo = '<div class="ia-web-info"><p><b>' + esc(nome || 'Resumo do estoque') + '</b></p>' +
+      '<p class="ia-nota">A IA pode pesquisar na web. Cada envio é uma consulta independente e inclui a pergunta e os dados abaixo.</p>' +
+      '<details><summary>Ver dados da consulta</summary>' + iaWebExibirContexto(contexto) + '</details>' +
+      '<button class="pilula peq" type="button" id="ia-web-ex">' + esc(sugestao) + '</button></div>' +
+      '<div id="ia-web-log" role="log" aria-live="polite"></div>';
+    const pe = '<form id="ia-web-form" autocomplete="off"><label class="campo" for="ia-web-q">Pergunta para a IA</label>' +
+      '<textarea class="ia-web-q" id="ia-web-q" rows="2" maxlength="' + iaWebLim + '" required autocapitalize="sentences" spellcheck="false" aria-describedby="ia-web-aviso" placeholder="O que você quer analisar?"></textarea>' +
+      '<p id="ia-web-aviso" class="ia-nota">Não envie nomes, contatos, dados pessoais ou códigos.</p>' +
+      '<p id="ia-web-estado" class="ia-nota" role="status"></p><div class="ia-web-btns">' +
+      (origem ? '<button type="button" class="btn" data-acao="ia-sim-voltar" data-p="' + esc(p.id) + '" data-n="' + esc(n) + '">Voltar à unidade</button>' :
+        '<button type="button" class="btn" data-acao="ia-abrir">Busca comum</button>') +
+      '<button class="btn btn-pri" type="submit">Enviar à IA</button></div></form>';
+    abrirFolha('ia-web','Consultar IA',corpo,pe,'folha-alta folha-ia-web');
+    const d = $('#folha-ia-web'), q = $('#ia-web-q'), form = $('#ia-web-form'), botao = form.querySelector('button[type="submit"]');
+    const estado = $('#ia-web-estado'), log = $('#ia-web-log');
+    q.value = txt;
+    let pendente = null;
+    $('#ia-web-ex').addEventListener('click', () => {
+      if(pendente) return;
+      q.value = sugestao; q.focus();
+    });
+    d.addEventListener('close', () => { if(pendente) pendente.abort(); },{once:true});
+    form.addEventListener('submit', async ev => {
+      ev.preventDefault();
+      if(pendente) return;
+      const pergunta = q.value.trim();
+      if(!pergunta){ q.focus(); return; }
+      if(navigator.onLine === false){ estado.textContent = 'Sem conexão. Use a busca comum ou o simulador.'; return; }
+      const ctl = new AbortController(), cod = S.cod;
+      pendente = ctl;
+      const timer = setTimeout(() => ctl.abort(), 60000);
+      botao.disabled = true; q.readOnly = true;
+      estado.textContent = 'Consultando a IA…';
+      try{
+        const r = await iaWebPedir(pergunta, contexto, ctl.signal);
+        if(!d.isConnected || S.cod !== cod) return;
+        if(r.erro){ estado.textContent = r.erro; return; }
+        q.value = '';
+        log.insertAdjacentHTML('beforeend',iaWebResposta(pergunta,r));
+        if(log.children.length > 5) log.firstElementChild.remove();
+        log.lastElementChild.scrollIntoView({block:'start'});
+        estado.textContent = r.restantes == null ? '' : 'Consultas restantes · ' + r.restantes;
+      }catch(e){
+        if(d.isConnected) estado.textContent = ctl.signal.aborted ? 'A consulta demorou mais de um minuto. Tente novamente depois.' :
+          'Não consegui consultar a IA. Confira sua conexão ou use a busca comum.';
+      }finally{
+        clearTimeout(timer); pendente = null; botao.disabled = false; q.readOnly = false;
+      }
+    });
+  };
   // ---------- balão no canto ----------
   (() => {
     const b = document.createElement('button');
-    b.type = 'button'; b.className = 'ia-bolha'; b.dataset.acao = 'ia-abrir'; b.title = 'Assistente de busca';
-    b.setAttribute('aria-label', 'Assistente: escreva o que o cliente procura');
+    b.type = 'button'; b.className = 'ia-bolha'; b.dataset.acao = 'ia-abrir'; b.title = 'Busca, rentabilidade e IA';
+    b.setAttribute('aria-label', 'Busca de imóveis, simulação de rentabilidade e consulta com IA');
     b.innerHTML = IA_ICO;
     document.body.appendChild(b);
   })();
@@ -9119,8 +9856,17 @@
     try{ await detalhe(id); }catch(e){ el.removeAttribute('aria-busy'); toast('Sem conexão para abrir a unidade agora.'); return; }
     el.removeAttribute('aria-busy');
     const hash = location.hash;
-    abrirUnidadeEsp(id, n);
-    const d = $('#folha-un'); if(!d) return;
+    if(!el.isConnected) return;
+    const pronta = abrirUnidadeEsp(id, n);
+    const d = $('#folha-un'); if(!d){ toast('Unidade não encontrada no espelho atualizado.'); return; }
+    if(el.dataset.foco) Promise.resolve(pronta).then(() => {
+      if(!d.isConnected) return;
+      const planta = el.dataset.foco === 'planta';
+      const alvo = d.querySelector(planta ? '.un-midia figure.un-planta' : '.un-fluxo');
+      if(planta && d.querySelector('.pl-falta')) return toast('Sem planta vinculada à unidade.');
+      if(alvo) alvo.scrollIntoView({block:'nearest'});
+      else toast(planta ? 'Confira a disponibilidade da planta na ficha.' : 'Sem fluxo exibido nesta modalidade.');
+    });
     d.addEventListener('close', () => setTimeout(() => { if(location.hash === hash && !$('#folhas dialog[open]')) iaAbrir(true); }, 80), {once: true});
   };
   INPUTS_X['ia-q'] = el => depois('ia', 140, () => iaPrevia(el.value));
@@ -9336,6 +10082,222 @@
     MAIS_X.unshift({aba: 'radar', href: '#/radar', rotulo: 'Radar', desc: 'Lançamentos e oportunidades antes do mercado', ico: rdIco, lateral: true});
   }
 
+
+  // ---------------- Auditoria da carteira ----------------
+  // Só os dois índices compactos são lidos em lote. Cada abertura consulta um projeto.
+  (() => {
+    const rota='#/auditoria', ativa=()=>location.hash===rota && !!S.cod;
+    const numero=n=>n==null?'—':n.toLocaleString('pt-BR');
+    const quando=ms=>new Date(ms).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+    const filtros={todos:'Todos os projetos',preco:'Sem preço',bolso:'Sem orçamento',dif:'Estoque divergente',livres:'Com unidades livres'};
+    const grupos={todos:'Todas as livres',revisao:'Com pendência',preco:'Sem preço',sembo:'Sem orçamento',sempl:'Sem planta',ref:'Só referência',alertapl:'Rever planta',semfx:'Sem fluxo',alertafx:'Rever fluxo',grade:'Grade divergente',indice:'Fora do índice'};
+    const temValor=x=>Number.isFinite(+x) && +x>0;
+    const orcamento=b=>!!b && [b.e,b.m,b.r,b.fi].some(temValor);
+    const limite=40;
+    const inicio=()=>({linhas:null,detalhe:null,em:0,q:'',f:'todos',vis:limite,uf:'todos',uq:'',uv:limite,erro:'',aguarda:'',pode:false});
+    let st=inicio(), versao=0;
+    const atual=t=>ativa() && t===versao;
+    const liberado=()=>ativa() && st.pode && S.admin===true;
+    const col=(t,v)=>'<div><span>'+esc(t)+'</span><strong>'+numero(v)+'</strong></div>';
+    const botoes=(grupo,acao,valor)=>'<div class="au-opcoes">'+Object.entries(grupo).map(([k,l])=>'<button type="button" data-acao="'+acao+'" data-v="'+k+'" aria-pressed="'+(valor===k)+'">'+esc(l)+'</button>').join('')+'</div>';
+    function resumo(){
+      return S.P.map(p=>{
+        const us=S.U.get(p.id)||[], b=S.Berro?null:S.B?.get(p.id);
+        const id=p.id, nome=p.nome||p.id, c=quemDe(p)||p.construtora||'', bairro=p.bairro||'';
+        const preco=us.filter(u=>!temValor(u.p)&&!temValor(u.pv)).length;
+        const bolso=S.Berro||!S.B?null:us.filter(u=>!orcamento(b?.get(String(u.n)))).length;
+        const dif=us.length!==p.livres || new Set(us.map(u=>String(u.n))).size!==us.length;
+        return {id,nome,c,bairro,livres:us.length,esperado:p.livres,preco,bolso,dif,q:norm([nome,c,bairro,id].join(' '))};
+      }).sort((a,b)=>Number(b.dif)-Number(a.dif)||b.preco-a.preco||(b.bolso||0)-(a.bolso||0)||a.nome.localeCompare(b.nome,'pt-BR'));
+    }
+    function conferir(p,det,c,centralFalhou){
+      const pc=precosCampos(det), todas=det.dados.unidades, livres=todas.filter(a=>a[6]==='disponivel');
+      const mapa=new Map((S.U.get(p.id)||[]).map(u=>[String(u.n),u])), faltantes=new Set(mapa.keys());
+      const nomes=new Map();
+      for(const a of todas){const n=String(a[0]);nomes.set(n,(nomes.get(n)||0)+1);}
+      const linhas=livres.map(a=>{
+        const n=String(a[0]), noIndice=mapa.get(n), grade=gradeDivergente(det,a)||nomes.get(n)>1;
+        faltantes.delete(n);
+        const pl=plantaDaUnidade(det,c,a), flags=[], avisos=[];
+        if(grade){flags.push('grade');avisos.push('Confira a posição e a identificação da unidade.');}
+        if(!noIndice){flags.push('indice');avisos.push('Livre no detalhe e ausente da lista geral.');}
+        if(noIndice && !st.semBolso && !orcamento(S.B?.get(p.id)?.get(n))){
+          flags.push('sembo');avisos.push('Sem condição para busca por orçamento.');
+        }
+        const planta=centralFalhou?'Central indisponível':plDescricao(pl);
+        if(centralFalhou||pl?.duvida){flags.push('alertapl');if(pl?.motivo)avisos.push(pl.motivo);}
+        else if(!pl)flags.push('sempl');
+        else if(!pl.exata)flags.push('ref');
+        const modos=pc.map(campo=>{
+          const k=campo.k, v=precoU(a,k), fx=fluxoDe(det,a,k);
+          const status=fx?.bloqueado?'Revisar':!v?'Sem preço':k==='pv'?'À vista':fx?.aprox?'Aproximado':!fx?.linhas?.length?'Sem fluxo':fx.src==='I'?'Simulação':'Tabela';
+          if(fx?.bloqueado||fx?.aprox||fx?.juros||Math.abs(fx?.diferenca||0)>=.01||fx?.linhas?.some(l=>/^\d{4}-\d{2}/.test(l.d||'') && String(l.d).slice(0,7)<diaKey(Date.now()).slice(0,7))){
+            flags.push('alertafx');if(fx.aviso)avisos.push((campo.label||k)+' · '+fx.aviso);
+          }
+          if(v && k!=='pv' && !fx?.linhas?.length && !fx?.bloqueado)flags.push('semfx');
+          return {k,rot:campo.label||k,v,status,soma:fx?.total,delta:fx?.diferenca,nota:fx?.aviso||''};
+        });
+        if(!modos.some(m=>m.v))flags.push('preco');
+        if(flags.length)flags.push('revisao');
+        return {n,grade,planta,modos,flags,nota:avisos.join(' '),area:areaU(a),andar:andarTxt(a[4])};
+      }).sort((a,b)=>Number(b.flags.includes('revisao'))-Number(a.flags.includes('revisao'))||a.n.localeCompare(b.n,'pt-BR',{numeric:true}));
+      return {id:p.id,nome:p.nome,linhas,em:Date.now(),faltantes:[...faltantes],centralFalhou,esperado:p.livres};
+    }
+    const filtrar=()=>st.linhas.filter(p=>(st.f==='todos'||!!p[st.f]) && p.q.includes(norm(st.q).trim()));
+    const unidades=()=>st.detalhe.linhas.filter(u=>(st.uf==='todos'||u.flags.includes(st.uf)) && norm(u.n).includes(norm(st.uq).trim()));
+    function topo(){
+      const ls=st.linhas,soma=k=>ls.reduce((n,x)=>n+(x[k]||0),0);
+      return '<div class="au-numeros">'+col('Projetos visíveis',ls.length)+col('Livres no índice',soma('livres'))+col('Sem preço',soma('preco'))+col('Sem orçamento',st.semBolso?null:soma('bolso'))+col('Projetos divergentes',ls.filter(x=>x.dif).length)+'</div>'+
+        '<p class="nota">Consulta de '+esc(quando(st.em))+'. O índice considera tabela e à vista. “Sem orçamento” indica que a busca por orçamento não tem uma condição de pagamento utilizável. Confira as outras modalidades no projeto.</p>'+
+        (st.semBolso?'<p class="aviso fino">O índice de orçamento não respondeu. Atualize para conferir esta coluna.</p>':'');
+    }
+    function lista(){
+      const box=$('#au-lista');if(!box||!liberado())return;
+      const linhas=filtrar();
+      box.innerHTML=botoes(filtros,'au-fil',st.f)+'<div class="au-top"><b aria-live="polite">'+plural(linhas.length,'projeto','projetos')+'</b><button class="btn btn-peq" data-acao="au-csv" data-v="carteira" '+(!linhas.length?'disabled':'')+'>Exportar CSV</button></div>'+
+        (linhas.length?'<div class="au-linhas"><div class="au-row au-cab"><span>Empreendimento</span><span>Livres</span><span>Sem preço</span><span>Sem orçamento</span><span></span></div>'+
+         linhas.slice(0,st.vis).map(p=>'<button type="button" class="au-row" data-acao="au-proj" data-id="'+esc(p.id)+'"><span><b>'+esc(p.nome)+'</b><small>'+esc([p.c,p.bairro].filter(Boolean).join(' · '))+'</small>'+
+         (p.dif?'<em>Resumo com '+numero(p.esperado)+' livres. Verifique a contagem ou duplicidade.</em>':'')+'</span>'+
+         [['Livres',p.livres],['Sem preço',p.preco],['Sem orçamento',p.bolso]].map(([r,n],i)=>'<span class="'+(i&&n?'au-alerta':'')+'"><small>'+r+'</small>'+numero(n)+'</span>').join('')+
+         '<span class="au-acao">Conferir '+ICO.seta+'</span></button>').join('')+'</div>':'<p class="nota">Nenhum projeto neste filtro.</p>')+
+         (linhas.length>st.vis?'<button class="btn" data-acao="au-mais">Mostrar mais projetos</button>':'');
+    }
+    function conferirTela(){
+      const d=st.detalhe, contar=k=>d.linhas.filter(u=>u.flags.includes(k)).length;
+      return '<div class="au-top"><button class="btn btn-peq" data-acao="au-voltar">Voltar à carteira</button><a class="btn btn-peq" href="#/tabelas/'+esc(d.id)+'">Abrir tabela</a></div>'+
+        '<h2 class="t-2">'+esc(d.nome)+'</h2><p class="nota">Detalhe de '+esc(quando(d.em))+'. Uma unidade pode ter várias pendências. O vínculo de planta é uma conferência do cadastro.</p>'+
+        '<div class="au-numeros">'+col('Livres',d.linhas.length)+col('Sem preço',contar('preco'))+col('Sem planta',d.centralFalhou?null:contar('sempl'))+col('Sem fluxo',contar('semfx'))+col('Com pendência',contar('revisao'))+'</div>'+
+        (st.semBolso?'<p class="aviso fino">Não foi possível consultar o índice de orçamento.</p>':'')+
+        (d.centralFalhou?'<p class="aviso fino">Não foi possível validar a ficha da Central. Atualize antes de classificar as plantas.</p>':'')+
+        (d.linhas.length!==d.esperado?'<p class="aviso fino">O resumo aponta '+numero(d.esperado)+' livres. O detalhe retornou '+numero(d.linhas.length)+'.</p>':'')+
+        (d.faltantes.length?'<details><summary>'+numero(d.faltantes.length)+' no índice que não aparecem livres no detalhe</summary><p class="nota">'+esc(d.faltantes.join(', '))+'</p></details>':'')+
+        '<p class="nota">“Sem fluxo” considera modalidades com preço parcelado e sem composição utilizável. “Rever fluxo” sinaliza bloqueios, diferenças, aproximações, juros e datas anteriores ao mês atual.</p>'+
+        '<input class="au-q" aria-label="Buscar unidade" type="search" data-input="au-uq" placeholder="Número da unidade" value="'+esc(st.uq)+'"><div id="au-itens"></div>';
+    }
+    function listaUnidades(){
+      const el=$('#au-itens');if(!el||!liberado())return;
+      const us=unidades(), contagem={todos:st.detalhe.linhas.length};
+      for(const u of st.detalhe.linhas)for(const f of new Set(u.flags))contagem[f]=(contagem[f]||0)+1;
+      const contagens=Object.fromEntries(Object.entries(grupos).filter(([k])=>k!=='sembo'||!st.semBolso).map(([k,v])=>[k,v+' · '+numero(contagem[k]||0)]));
+      el.innerHTML=botoes(contagens,'au-uf',st.uf)+'<div class="au-top"><b aria-live="polite">'+plural(us.length,'unidade','unidades')+'</b><button class="btn btn-peq" data-acao="au-csv" data-v="unidades" '+(!us.length?'disabled':'')+'>CSV por modalidade</button></div>'+
+        '<div class="au-linhas">'+us.slice(0,st.uv).map(u=>'<div class="au-unit"><div><b>Unidade '+esc(u.n)+'</b><small>'+esc([u.andar,u.area?fmtM2(u.area):''].filter(Boolean).join(' · '))+'</small><small>'+esc(u.planta)+'</small></div><div>'+
+          u.modos.map(m=>'<div><b>'+esc(m.rot)+'</b> · '+esc(m.v?fmtV(m.v)+' · '+m.status:m.status)+(m.soma?' · Soma '+esc(fmtV(m.soma)):'')+'</div>').join('')+
+          (u.nota?'<small class="au-alerta">'+esc(u.nota)+'</small>':'')+'</div>'+
+          (u.grade?'<a class="btn btn-peq" href="#/tabelas/'+esc(st.detalhe.id)+'">Ver tabela</a>':'<button type="button" class="btn btn-peq" data-acao="au-un" data-n="'+esc(u.n)+'">Ver unidade</button>')+'</div>').join('')+'</div>'+
+          (!us.length?'<p class="nota">Nenhuma unidade neste filtro.</p>':'')+
+          (us.length>st.uv?'<button class="btn" data-acao="au-mais">Mostrar mais unidades</button>':'');
+    }
+
+    function pintar(){
+      const el=$('#au-body'); if(!el || !ativa())return;
+      const av=st.erro?'<p class="aviso fino" role="alert">'+esc(st.erro)+'</p>':'';
+      if(st.aguarda){el.innerHTML='<p class="nota" role="status" aria-busy="true">'+esc(st.aguarda)+'</p>';return;}
+      if(!liberado()||!st.linhas){el.innerHTML=av||'<p class="nota">Acesso reservado à administração.</p>';return;}
+      if(st.detalhe){el.innerHTML=av+conferirTela();listaUnidades();return;}
+      el.innerHTML=av+topo()+'<input class="au-q" type="search" data-input="au-q" aria-label="Buscar projeto" placeholder="Projeto, construtora ou bairro" value="'+esc(st.q)+'"><div id="au-lista"></div>';
+      lista();
+    }
+    function negar(){
+      st=inicio();
+      st.erro='Não foi possível confirmar o acesso de administrador. Confira sua conexão e o código do time.';
+      pintar();
+    }
+    async function abrir(pid=null,recarregar=false){
+      if(!ativa()||st.aguarda)return;
+      const t=++versao, cod=S.cod;
+      st.pode=false;st.aguarda='Confirmando acesso…';st.erro='';pintar();
+      const ok=await ehAdmin(true);
+      if(!atual(t)||cod!==S.cod)return;
+      if(!ok){negar();return;}
+      try{
+        if(!st.linhas||recarregar){
+          st.linhas=null;st.detalhe=null;st.aguarda='Conferindo preços e condições das unidades livres…';pintar();
+          await carregar('auto');
+          if(!atual(t)||cod!==S.cod)return;
+          await Promise.all([carregarUnidades(true),carregarBolso(true)]);
+          if(!atual(t)||cod!==S.cod)return;
+          if(!S.U||S.Uerro||S.offline)throw Error();
+          st.semBolso=!S.B||S.Berro;st.linhas=resumo();st.em=Date.now();
+        }
+        if(pid){
+          st.aguarda='Conferindo grade, plantas e modalidades do projeto…';pintar();
+          const p=st.linhas.find(l=>l.id===pid);
+          if(!p)throw Error();
+          const inicioConsulta=Date.now();
+          S.central.delete(pid);S.centralV.delete(pid);
+          const [det,c]=await Promise.all([detalhe(pid,true),fichaCentral(pid)]);
+          if(!atual(t)||cod!==S.cod)return;
+          if(!Array.isArray(det?.dados?.unidades)||!(S.det.get(pid)?.em>=inicioConsulta))throw Error();
+          const indice=c?null:await mtIndiceCentral();
+          if(!atual(t)||cod!==S.cod)return;
+          st.detalhe=conferir(p,det,c,!c&&(!indice||indice.has(pid)));
+          if(!recarregar){st.uf='todos';st.uq='';st.uv=limite;}
+          window.scrollTo(0,0);
+        }
+      }catch(e){
+        if(!atual(t)||cod!==S.cod)return;
+        st.detalhe=null;
+        st.erro=st.linhas?'Não foi possível conferir o projeto com dados atuais. Selecione-o novamente.':'Não foi possível obter a carteira atual. Confira a conexão e atualize.';
+      }
+      if(!S.admin){negar();return;}
+      st.aguarda='';st.pode=true;pintar();
+    }
+    function csv(){
+      const d=st.detalhe,br=n=>Number.isFinite(n)?String(n).replace('.',','):'';
+      const dados=d ? [
+        ['Consulta','Projeto','ID','Unidade','Andar','Área (m²)','Planta','Modalidade','Preço (R$)','Fluxo','Soma (R$)','Diferença (R$)','Pendências','Observações'],
+        ...unidades().flatMap(u=>u.modos.map(m=>[quando(d.em),d.nome,d.id,u.n,u.andar,br(u.area),u.planta,m.rot,br(m.v),m.status,br(m.soma),br(m.delta),[...new Set(u.flags)].filter(f=>f!=='revisao').map(f=>grupos[f]).join(' / '),[u.nota,!u.nota.includes(m.nota)?m.nota:''].filter(Boolean).join(' ')]))
+      ] : [
+        ['Consulta','Projeto','ID','Construtora','Bairro','Livres no resumo','Livres no índice','Sem preço','Sem orçamento','Divergência ou duplicidade'],
+        ...filtrar().map(p=>[quando(st.em),p.nome,p.id,p.c,p.bairro,p.esperado,p.livres,p.preco,p.bolso??'Indisponível',p.dif?'Sim':'Não'])
+      ];
+      if(dados.length<2)return;
+      const campo=v=>{
+        let x=String(v??'');
+        if(typeof v==='string'&&/^\s*[=+@-]/.test(x)&&!/^-\d+([,.]\d+)?$/.test(x))x="'"+x;
+        return '"'+x.replace(/"/g,'""')+'"';
+      };
+      salvarBlob(new Blob(['\ufeff'+dados.map(r=>r.map(campo).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}),'auditoria-'+(d?'unidades':'carteira')+'-'+diaKey(Date.now())+'.csv');
+    }
+    ACOES_X['au-atualizar']=()=>abrir(st.detalhe?.id,true);
+    ACOES_X['au-fil']=el=>{if(!liberado())return;st.f=el.dataset.v;st.vis=limite;lista();};
+    ACOES_X['au-uf']=el=>{if(!liberado())return;st.uf=el.dataset.v;st.uv=limite;listaUnidades();};
+    INPUTS_X['au-q']=el=>{if(!liberado())return;st.q=el.value;st.vis=limite;lista();};
+    INPUTS_X['au-uq']=el=>{if(!liberado())return;st.uq=el.value;st.uv=limite;listaUnidades();};
+    ACOES_X['au-mais']=()=>{
+      if(!liberado())return;
+      if(st.detalhe){st.uv+=limite;listaUnidades();}else{st.vis+=limite;lista();}
+    };
+    ACOES_X['au-voltar']=()=>{if(!liberado())return;st.detalhe=null;pintar();window.scrollTo(0,0);};
+    ACOES_X['au-proj']=el=>{if(liberado())abrir(el.dataset.id);};
+    ACOES_X['au-un']=el=>{
+      const n=el.dataset.n;
+      if(!liberado()||!st.detalhe?.linhas.some(u=>u.n===n&&!u.grade))return;
+      S.abrirUnidade={pid:st.detalhe.id,n};location.hash='#/tabelas/'+st.detalhe.id;
+    };
+    ACOES_X['au-csv']=async el=>{
+      if(!liberado())return;
+      const t=++versao,cod=S.cod;
+      st.pode=false;st.aguarda='Confirmando acesso à exportação…';pintar();
+      const ok=await ehAdmin(true);
+      if(!atual(t)||cod!==S.cod)return;
+      if(!ok){negar();return;}
+      st.pode=true;st.aguarda='';pintar();csv();
+    };
+    const limpar=()=>{versao++;st=inicio();};
+    window.addEventListener('hashchange',()=>{if(!ativa())limpar();});
+    const sairAnterior=sair;
+    sair=function(...args){limpar();return sairAnterior.apply(this,args);};
+    const revisar=()=>{if(ativa()&&!document.hidden&&!st.aguarda&&st.linhas&&Date.now()-st.em>300000)abrir(st.detalhe?.id,true);};
+    document.addEventListener('visibilitychange',revisar);
+    setInterval(revisar,60000);
+    MAIS_X.push({aba:'auditoria',href:rota,rotulo:'Auditoria',desc:'Confira estoque, preços, plantas e fluxos',ico:IX.resumo,lateral:true,quando:()=>!!S.cod&&S.admin===true});
+    ROTAS.push([/^#\/auditoria$/,'auditoria',()=>{
+      pos.push(()=>{if(!st.aguarda&&!st.linhas&&!st.erro)abrir();else pintar();});
+      return '<header class="pg-cab"><div><h1 class="t-1">Auditoria</h1><p class="sub">Qualidade dos dados da carteira</p></div><button class="btn" data-acao="au-atualizar">Atualizar</button></header><section id="au-body"></section>';
+    }]);
+  })();
+
   try{ matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { if((LS.get(K.tema) || 'escuro') === 'sistema') aplicarTema('sistema'); }); }catch(e){}
   if(S.cod){
     const c = cacheLido();
@@ -9353,7 +10315,7 @@
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if(!tinha || recarregou) return;
       const ae = document.activeElement;
-      if(document.querySelector('dialog[open]') || S.baixa || /^#\/posts\//.test(location.hash) || (ae && /^(INPUT|TEXTAREA)$/.test(ae.tagName))) return;
+      if(document.querySelector('dialog[open]') || S.baixa || S.sel.size || [...S.ui.tabSel.values()].some(v=>v.size) || /^#\/posts\//.test(location.hash) || (ae && /^(INPUT|TEXTAREA)$/.test(ae.tagName))) return;
       recarregou = true; location.reload();
     });
   }

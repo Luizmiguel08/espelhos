@@ -688,7 +688,7 @@ window.NEX = (function(){
     if(p.capa) out.push({src: p.capa, t: 'Fachada'});
     // projeto com uma planta por final e andar (dezenas): as plantas ficam no cartão de cada unidade, fora da galeria
     const muitas = (p.fotos || []).filter(f => f && f.k === 'planta').length > 12;
-    for(const f of (p.fotos || [])) if(f && f.u && f.u !== p.capa && !(muitas && f.k === 'planta')) out.push({src: f.u, t: f.t || ''});
+    for(const f of (p.fotos || [])) if(f && f.u && f.u !== p.capa && !PLX.ehPlanta(f)) out.push({src: f.u, t: f.t || ''});
     return out.slice(0, 40);
   }
   function capaDe(p){ const P = CEN[p.id]; if(P && P.hero) return cImg(P, P.hero); return p.capa || (p.fotos && p.fotos[0] && p.fotos[0].u) || null; }
@@ -713,7 +713,16 @@ window.NEX = (function(){
   const brlMil = v => v >= 1e6 ? 'R$ ' + (Math.round(v / 1e4) / 100).toLocaleString('pt-BR', {maximumFractionDigits: 2}) + ' mi' : v >= 1000 ? 'R$ ' + Math.round(v / 1000).toLocaleString('pt-BR') + ' mil' : BRL(v);
   function mesesAte(ym){ const m = /^(\d{4})-(\d{2})/.exec(ym || ''); if(!m) return null; const h = new Date(); return Math.max(0, (+m[1] - h.getFullYear()) * 12 + (+m[2] - 1 - h.getMonth())); }
   const emDe = p => p.fase === 'pronto' ? 0 : mesesAte(p.entrega);
-  function precoCmp(u, k){ const l = (u.precos || []).filter(x => x && x.v != null); return (k && l.find(x => x.k === k)) || l[0] || null; }
+  function precosSelecao(u){
+    const nomes={pp:'Parcelado',pa:'Associativo',pv:'À vista'};
+    return (Array.isArray(u.precos)?u.precos:[]).filter(x=>x && Number.isFinite(+x.v) && +x.v>0)
+      .map(x=>({...x,v:+x.v,l:x.k==='pv'?'À vista':(x.l&&!/vista/i.test(x.l)?x.l:nomes[x.k]||'Valor a confirmar')}));
+  }
+  function precoCmp(u,k){
+    const l=precosSelecao(u), pedido=k || S?.busca?.modo || S?.modo;
+    if(pedido && /^p[a-z0-9_]+$/i.test(pedido)) return l.find(x=>x.k===pedido)||null;
+    return l.find(x=>x.k==='pp') || l[0] || null;
+  }
   function cmpLinha(dl, rot, val, d){
     const x = document.createElement('div'), dt = document.createElement('dt'), dd = document.createElement('dd');
     dt.textContent = rot; dd.textContent = val; x.append(dt, dd);
@@ -733,7 +742,7 @@ window.NEX = (function(){
     const lc = document.createElement('p'); lc.className = 'cc-loc'; lc.textContent = [p.bairro, d != null ? kmTxt(d) + ' do que você viu' : null].filter(Boolean).join(' · '); b.appendChild(lc);
     const em = emDe(p);
     const dl = document.createElement('dl'); dl.className = 'cc-fatos';
-    const R = ref && !orig ? ref.u : null, ps = precoCmp(u), pr = R && ps ? precoCmp(R, ps.k) : null, par = pr && pr.k === ps.k ? pr : null;
+    const R = ref && !orig ? ref.u : null, ps = precoCmp(u), pr = R && ps && ps.k ? precoCmp(R, ps.k) : null, par = pr && pr.k === ps.k ? pr : null;
     const dv = par && ps ? (ps.v - par.v) / par.v * 100 : null;
     cmpLinha(dl, 'Unidade', u.n + (u.andar ? ' · ' + u.andar : ''));
     const da = R && u.a != null && R.a != null ? u.a - R.a : null;
@@ -744,8 +753,8 @@ window.NEX = (function(){
         const m2 = ps.v / u.a, dm = par && R.a > 0 ? (m2 - par.v / R.a) / (par.v / R.a) * 100 : null;
         cmpLinha(dl, 'Por m²', BRL(m2), dm != null ? (Math.abs(dm) < 1 ? {c: '', t: 'igual'} : {c: dm < 0 ? 'bom' : 'ruim', t: Math.round(Math.abs(dm)) + '% ' + (dm < 0 ? 'menos' : 'mais') + ' por m²'}) : null);
       }
-      const outro = (u.precos || []).find(x => x && x.v != null && x.k !== ps.k);
-      if(outro){ const bx = Math.min(outro.v, ps.v), ax = Math.max(outro.v, ps.v), dsc = ax > 0 ? Math.round((1 - bx / ax) * 100) : 0, pvBaixo = outro.k === 'pv' ? outro.v <= ps.v : ps.v <= outro.v; cmpLinha(dl, outro.l || 'Outro valor', BRL(outro.v), dsc >= 1 && pvBaixo ? {c: '', t: 'à vista fica ' + dsc + '% abaixo'} : null); }
+      const outro = precosSelecao(u).find(x=>x.k && x.k!==ps.k && (ps.k==='pv'?x.k==='pp':x.k==='pv'));
+      if(outro){ const bx = Math.min(outro.v, ps.v), ax = Math.max(outro.v, ps.v), dsc = ax > 0 ? Math.round((1 - bx / ax) * 100) : 0, pvBaixo = outro.k === 'pv' ? outro.v <= ps.v : ps.v <= outro.v; cmpLinha(dl, outro.l || 'Outro valor', BRL(outro.v), dsc >= 1 && pvBaixo && [ps.k,outro.k].includes('pp') && [ps.k,outro.k].includes('pv') ? {c: '', t: 'à vista fica ' + dsc + '% abaixo'} : null); }
     } else cmpLinha(dl, 'Valor', 'Fale com o corretor');
     const er = ref && !orig ? emDe(ref.p) : null;
     cmpLinha(dl, 'Entrega', p.fase === 'pronto' ? 'Pronto para morar' : p.entrega ? mesAno(p.entrega) + (em === 0 ? ' (este mês)' : em === 1 ? ' (em 1 mês)' : em != null ? ' (em ' + em + ' meses)' : '') : (FASE[p.fase] ? FASE[p.fase] + ' · ' : '') + 'a confirmar',
@@ -926,7 +935,8 @@ window.NEX = (function(){
   }
   // final da unidade: o fim do número ("1507" no 15º andar é o final 07); sem isso, a coluna do espelho
   function finalUn(u){
-    const n = String(u.n || '').replace(/^[A-Z]-(?=\d)/, ''), an = String(u.an == null ? '' : u.an);   // A-1701: torre na frente do número
+    const n = String(u.n || '').replace(/^[A-Z]-(?=\d)/i,'').replace(/^0+(?=\d{3})/,''), an=String(u.an==null?'':u.an);
+    if(u.fin!=null && /^\d{1,3}$/.test(String(u.fin)))return +u.fin;   // A-1701: torre na frente do número
     if(/^\d{3,5}$/.test(n) && /^\d{1,2}$/.test(an) && n.startsWith(an) && n.length - an.length >= 1 && n.length - an.length <= 2) return +n.slice(an.length);
     return u.col != null && u.col !== '' && !isNaN(+u.col) ? (+u.col) + 1 : null;
   }
@@ -982,7 +992,10 @@ window.NEX = (function(){
       if(cands.length){
         cands.sort((x, y) => (y.fOk === true) - (x.fOk === true) || x.opc - y.opc || x.tec - y.tec || x.d - y.d);
         const m = cands[0];
-        return saida(m.f, m.tt, (m.fOk === true && m.nA > 0) || (m.fOk !== false && m.d <= 0.05));
+        const conflito=cands.some(x=>x!==m && x.f.u!==m.f.u && !x.opc && x.tec===m.tec && x.fOk===m.fOk && Math.abs(x.d-m.d)<.05);
+        if(conflito || (m.nA>0 && m.d>1))return {revisar:true};
+        return saida(m.f,m.tt,false); // a seleção não contém a validação da torre e do final no espelho
+
       }
       if(marcadas.some(f => !doAndar(f.t))) return null;   // quem tem plantas marcadas por final e metragem fica só com elas
       const os = (outras || []).filter(f => f && ehUrlX(f.u) && !doAndar(f.t)).map(f => {
@@ -1016,24 +1029,38 @@ window.NEX = (function(){
     const sb = document.createElement('span'); sb.className = 'st ' + st[0]; sb.textContent = st[1];
     h.append(t, sb); a.appendChild(h);
     if(meta){ const m = document.createElement('p'); m.className = 'u-m'; m.textContent = meta; a.appendChild(m); }
-    const pl = P ? planta(P, {an: andarN(u.an), fin: (+u.col) + 1, col: +u.col, tipo: u.tipo || null}) : null;
-    if(pl){
+    const fin=finalUn(u), an=andarN(u.an);
+    const pl = P ? planta(P,{an,fin,col:+u.col,tipo:u.tipo||null}) : null;
+    const alertaPlanta=()=>{
+      const aviso=document.createElement('p');aviso.className='u-sem';
+      aviso.textContent='Planta desta unidade em conferência. Peça a versão validada ao corretor.';a.appendChild(aviso);
+    };
+    const candidatas=(P?.plantas||[]).filter(x=>(x.de==null || an>=+x.de) && (x.ate==null || an<=+x.ate) &&
+      ((u.tipo && x.tipos?.some(t=>normT(t)===normT(u.tipo))) || (fin!=null && x.finais?.includes(fin))));
+    const alerta=P?.nota_planta_andar?.[String(an)], divergente=pl && tipoUn(u.tl) && tipoPl(pl.p.t) && tipoUn(u.tl)!==tipoPl(pl.p.t);
+    if(pl && (candidatas.length>1 || divergente || alerta || difArea(pl,u.a) ||
+        (p.id==='nex-estacao-eucaliptos' && ['p21','p24'].includes(pl.p.id)))){
+      alertaPlanta();
+    }else if(pl){
+      pl.exata=!!(pl.exata && u.a>0 && plArea(pl.p.t)!=null && Math.abs(plArea(pl.p.t)-u.a)<=.051 &&
+        !/a partir|\d\s*(?:a|até)\s*\d/i.test(pl.p.t) && u.an!=null &&
+        (pl.p.tipos?.some(t=>normT(t)===normT(u.tipo)) || (fin!=null && u.col!=null && (+u.col)+1===fin)));
       const b = document.createElement('button'); b.type = 'button'; b.className = 'u-pl';
       const im = document.createElement('img'); im.loading = 'lazy'; im.alt = pl.p.t; im.src = cThumb(P, pl.p.id);
       im.addEventListener('error', () => { if(!im.dataset.f){ im.dataset.f = '1'; im.src = cImg(P, pl.p.id); } else b.remove(); });
-      const l = document.createElement('span'); l.textContent = (pl.exata && !difArea(pl, u.a) ? 'Planta' : 'Planta da tipologia') + ' · toque para ampliar';
+      const l = document.createElement('span'); l.textContent = (pl.exata && !difArea(pl, u.a) ? 'Planta' : 'Planta de referência') + ' · toque para ampliar';
       b.append(im, l);
-      b.addEventListener('click', () => { evento('fotos', p.id); visualizador([{src: cImg(P, pl.p.id), t: pl.p.t + ' · unidade ' + u.n + (pl.exata ? '' : ' (mesma tipologia; pode ser espelhada)')}].concat(pl.p.decorado ? [{src: cImg(P, pl.p.decorado), t: 'Decorado · ' + pl.p.t}] : []), 0); });
+      b.addEventListener('click', () => { evento('fotos', p.id); visualizador([{src: cImg(P, pl.p.id), t: pl.p.t + ' · unidade ' + u.n + (pl.exata ? '' : ' (referência ilustrativa, sujeita a confirmação)')}].concat(pl.p.decorado ? [{src: cImg(P, pl.p.decorado), t: 'Decorado · ' + pl.p.t}] : []), 0); });
       a.appendChild(b);
     } else {
       const pf = plantaDasFotos(p, u);
-      if(pf){
+      if(pf?.revisar){ alertaPlanta(); }else if(pf){
         const b = document.createElement('button'); b.type = 'button'; b.className = 'u-pl';
         const im = document.createElement('img'); im.loading = 'lazy'; im.alt = pf.t; im.src = miniFoto(pf.src, 800);
         im.addEventListener('error', () => { if(!im.dataset.f && im.src !== pf.src){ im.dataset.f = '1'; im.src = pf.src; } else b.remove(); });
-        const l = document.createElement('span'); l.textContent = (pf.exata ? 'Planta' : 'Planta da tipologia') + ' · toque para ampliar';
+        const l = document.createElement('span'); l.textContent = (pf.exata ? 'Planta' : 'Planta de referência') + ' · toque para ampliar';
         b.append(im, l);
-        b.addEventListener('click', () => { evento('fotos', p.id); visualizador([{src: pf.src, t: pf.t + ' · unidade ' + u.n + (pf.exata ? '' : ' (mesma tipologia; pode ser espelhada)')}], 0); });
+        b.addEventListener('click', () => { evento('fotos', p.id); visualizador([{src: pf.src, t: pf.t + ' · unidade ' + u.n + (pf.exata ? '' : ' (referência ilustrativa, sujeita a confirmação)')}], 0); });
         a.appendChild(b);
       }
     }
@@ -1054,7 +1081,10 @@ window.NEX = (function(){
       });
       a.append(tt, tr);
     }
-    const pr = (u.precos || []).filter(x => x && x.v != null);
+    const pr = precosSelecao(u);
+    if(pr.length && !precoCmp(u)){
+      const alerta=document.createElement('p');alerta.className='u-sem';alerta.textContent='Valor da modalidade solicitada a confirmar. Outras opções disponíveis abaixo.';a.appendChild(alerta);
+    }
     if(pr.length){
       const dl = document.createElement('dl'); dl.className = 'u-pr';
       pr.forEach(x => { const d = document.createElement('div'); const dt = document.createElement('dt'); dt.textContent = x.l || 'Valor'; const dd = document.createElement('dd'); dd.textContent = BRL(x.v); d.append(dt, dd); dl.appendChild(d); });
