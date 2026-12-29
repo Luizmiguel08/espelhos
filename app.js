@@ -11,7 +11,7 @@
   const ESP = (NO_AR || LOCAL) ? '/espelhos/' : 'https://luizmiguel08.github.io/espelhos/';
   const FN_FOTO = CFG.url + '/functions/v1/corretor-foto';
   let qcPdfCarregar=null;
-  const VERSAO = '3.3.0, de 29/12/2026';
+  const VERSAO = '3.3.1, de 29/12/2026';
   const K = {cod: 'espelhos-codigo', cor: 'espelhos-corretor', dono: 'espelhos-dono', cache: 'corretor-resumo-v2', tema: 'corretor-tema', filtro: 'corretor-filtro-v2'};
   const TZ = 'America/Sao_Paulo';
   const MQ_LARGO = matchMedia('(min-width: 1024px)');
@@ -620,7 +620,7 @@
         for(const k of ['pp', 'pv', 'pt']) ex['_' + k + '0'] = ex[k] == null ? null : ex[k];
         ex.pt = de; ex.pp = por;
         const pv = Number(ex.pv);   // o à vista da tabela continua valendo, mas nunca acima do preço da promoção (Luiz, 05/11)
-        if(pv > 0) ex.pv = Math.min(pv, por); else delete ex.pv;
+        if(pv > 0) ex.pv = +ov===+por && /financiamento associativo/i.test(ob||'') ? pv : Math.min(pv, por); else delete ex.pv;
       }
     }
   }
@@ -636,7 +636,7 @@
         u._p0 = u.p; u._pv0 = u.pv; u._f0 = u.f;
         const avista = !(it[2] > 0) && /^à vista/i.test(it[3] || '');
         if(avista && it[1] > 0 && /^à vista$/i.test(it[3].trim())) u.pv = +it[1];
-        else if(!avista && it[1] > 0 && it[0] > 0 && it[1] < it[0]){ u.p = it[1]; u.pv = u._pv0 > 0 ? Math.min(u._pv0, it[1]) : null; }
+        else if(!avista && it[1] > 0 && it[0] > 0 && it[1] < it[0]){ u.p = it[1]; u.pv = u._pv0 > 0 ? (+it[2]===+it[1] && /financiamento associativo/i.test(it[3]||'') ? u._pv0 : Math.min(u._pv0, it[1])) : null; }
         u.f = (u.f || 0) | 16;
       }
     }
@@ -11081,6 +11081,15 @@
   function busca33Atalho(){
     return '<button class="btn-filtro b33-atalho" type="button" aria-label="Buscar por orçamento" data-acao="b33-abrir"><span>R$</span><span>Orçamento</span></button>';
   }
+  function f3Oferta(a,k,valor){
+    const ex=a?.[7],op=ex?._promo;
+    if(!op||!(valor>0))return '';
+    const mesma=+op.ov>0 && Math.abs(+op.ov-valor)<0.005;
+    const vista=/^à vista/i.test(op.ob||'');
+    if(k==='pp' ? !(ex.pt>valor || (mesma&&!vista)) : k==='pv' ? !(mesma&&vista || ex._pv0>valor) : true)return '';
+    const validade=S.promo?.campanhas?.[op.c]?.ate;
+    return ['Oferta'+(op.c?' '+op.c:''),mesma&&((k==='pv')===vista)?String(op.ob||'').replace(/[. ]+$/,''):'',validade?'até '+validade:'vigência a confirmar'].filter(Boolean).join(' · ')+'.';
+  }
   (() => {
     const sessoes=new WeakMap();
     const estado=el=>sessoes.get(el.closest('dialog'));
@@ -11163,7 +11172,7 @@
       const total=b && fx.juros ? Math.max(preco,fx.total) : preco;
       if(!preco || (f.p && total>f.p))return null;
       const fonte=b ? fx.src==='I' ? 'Simulação' : 'Tabela' : fx?.bloqueado ? 'Fluxo em revisão' : k==='pv' ? 'À vista' : 'Só preço';
-      return {n:String(a[0]),k,preco,total,b,fonte,rot:campo.label||k,nota:fx?.aviso||'',
+      return {n:String(a[0]),k,preco,total,b,fonte,rot:campo.label||k,nota:[f3Oferta(a,k,preco),fx?.aviso].filter(Boolean).join(' '),
         info:[tipologiaU(det,a),areaU(a)>0 ? fmtM2(areaU(a)) : '',andarTxt(a[4]),a[3]||''].filter(Boolean).join(' · ')};
     }
     function opcoes(det,f){
@@ -11378,18 +11387,24 @@
       const fx=condicoes(o,k), renda=aluguel(v.renda?{...v.renda,preco}:null);
       if(fx.erro||renda.erro)return {erro:fx.erro||renda.erro};
       const info=det.info||{},d=det.dados, ar=areaU(a);
-      const local=ponto([p.id==='raj-mendes'?'':texto(info.endereco)||texto(d.endereco),p.bairro||info.bairro,p.cidade])||'Localização a confirmar';
+      const end=p.id==='raj-mendes'?'':texto(info.endereco)||texto(d.endereco)||texto(p.endereco);
+      const local=ponto([end,p.bairro||info.bairro,p.cidade].reduce((a,x)=>{
+        const v=texto(x),chave=norm(v);
+        if(v&&!a.some(k=>norm(k).split(/\s*[·,|–—-]\s*/).includes(chave)))a.push(v);
+        return a;
+      },[]))||'Localização a confirmar';
       const dataTabela=dataHora(d.tabela?.atualizado_em),dataEspelho=dataHora(d.atualizado_em);
       const tabela=ponto([d.tabela?.nome ? nomeTabela(d.tabela.nome) : '',dataTabela?'Tabela de '+dataTabela:'Data da tabela a confirmar',dataEspelho?'Espelho de '+dataEspelho:'']);
       const ficha=ponto([andarTxt(a[4]),tipologiaU(det,a),ar>0?fmtM2(ar):'',a[3]?catNomeDe(det,a[3]):'']);
       const autor=ponto([v.cor,v.tel,v.creci?'CRECI '+v.creci:'']);
-      const promo=exDe(a)._promo && ((k==='pp' && exDe(a).pt>preco) || (k==='pv' && exDe(a)._pv0>preco));
+      const promo=f3Oferta(a,k,preco);
       const pl=v.planta && planta, pics=v.fotos?fotos:[];
       const imagem=(u,w,alt)=>'<img src="'+esc(tamImg(qcLink(u),w))+'" alt="'+esc(alt)+'" decoding="sync" referrerpolicy="no-referrer">';
       let h='<article class="p3-papel"><header><b>F O R T A L</b><span>Proposta comercial · '+esc(diaKey(Date.now()).split('-').reverse().join('/'))+'</span></header>'+
         (v.cli?'<p class="p3-para">Para '+esc(v.cli)+'</p>':'')+'<h2>'+esc(p.nome)+'</h2><p>'+esc(local)+'</p>'+
         '<div class="p3-resumo"><div><b>Unidade '+esc(a[0])+'</b><small>'+esc(ficha)+'</small></div>'+
         '<div><small>'+esc(campo.label||campo.k)+(promo?' · Oferta sujeita a confirmação':'')+'</small><b>'+dinheiro(preco)+'</b></div></div>';
+      if(promo)h+='<p class="p3-aviso">'+esc(promo)+'</p>';
       if(pl||pics.length){
         h+='<div class="p3-midia">'+(pl?'<figure>'+imagem(pl.src,1400,plDescricao(pl))+'<figcaption>'+esc(plDescricao(pl))+(pl.exata?'':' · Ilustrativa, posição e medidas podem variar.')+'</figcaption></figure>':'')+
         (pics.length?'<div class="p3-fotos">'+pics.map(f=>imagem(f.src,1000,'Imagem ilustrativa do empreendimento')).join('')+'</div>':'')+'</div>';
@@ -11616,6 +11631,7 @@
       const planta=pl?.duvida||pl?.outroFinal?'Revisar o vínculo antes de mostrar':pl?.exata?'Exata segundo a ficha':pl?'Referência de tipologia. Posição e medidas podem variar':'Sem vínculo confirmado';
       const status=modo==='pv'?'À vista':fx?.bloqueado||fx?.aprox?'Em revisão. Não usar parcelas':u.fluxo_da_tabela?'Séries da tabela na modalidade escolhida':fx?.src==='I'&&fx?.linhas?.length?'Somente simulação. Não corresponde a um fluxo oficial':'Sem série de parcelas confirmada nesta consulta';
       partes.push(['Planta',planta],['Pagamento',status]);
+      const cond=f3Oferta(a,modo,u.preco_brl);if(cond)partes.push(['Condição da oferta',cond]);
       if(u.preco_brl&&u.area_m2){
         const m2=Math.round(u.preco_brl/u.area_m2*100)/100;
         if(Number.isFinite(m2)&&m2>0)partes.unshift(['Preço por m²',fmtV(m2)]);
