@@ -11,7 +11,7 @@
   const ESP = (NO_AR || LOCAL) ? '/espelhos/' : 'https://luizmiguel08.github.io/espelhos/';
   const FN_FOTO = CFG.url + '/functions/v1/corretor-foto';
   let qcPdfCarregar=null;
-  const VERSAO = '3.2.0, de 29/12/2026';
+  const VERSAO = '3.2.1, de 29/12/2026';
   const K = {cod: 'espelhos-codigo', cor: 'espelhos-corretor', dono: 'espelhos-dono', cache: 'corretor-resumo-v2', tema: 'corretor-tema', filtro: 'corretor-filtro-v2'};
   const TZ = 'America/Sao_Paulo';
   const MQ_LARGO = matchMedia('(min-width: 1024px)');
@@ -4460,7 +4460,7 @@
   const dcGeralChave = c => 'geral-' + slug(c.id);
 
 
-  const qcAlertas=new Map([{"id":"vtc-on-vila-olimpia","alerta":"O memorial vinculado identifica ON Alvorada 183, de outro endereço. O arquivo foi retirado da consulta até a validação da incorporadora.","classe":"memorial","ocultar":true},{"id":"raj-mendes","alerta":"A ficha indica Rua Almería, 491. O memorial traz 485, também citado como sede da SPE. Confirme o número do empreendimento antes de divulgar.","classe":"memorial","ocultar":false},{"id":"consolacao","alerta":"O arquivo do memorial indica R02 no nome e R01 no texto. Confirme a versão vigente com a incorporadora antes do envio.","classe":"memorial","ocultar":false},{"id":"vtc-vn-alvaro-rodrigues","alerta":"O arquivo cadastrado como memorial é uma minuta de convenção de condomínio. Confirme o memorial correto e a versão aprovada da convenção.","classe":"memorial","ocultar":false},{"id":"lv-alive-a","alerta":"Arquivo identificado como prévia do memorial. Confirmar a versão definitiva e a torre antes da proposta.","ocultar":false},{"id":"lv-alive-b","alerta":"Arquivo identificado como prévia do memorial. Confirmar a versão definitiva e a torre antes da proposta.","ocultar":false},{"id":"lv-alive-c","alerta":"Arquivo identificado como prévia do memorial. Confirmar a versão definitiva e a torre antes da proposta.","ocultar":false},{"id":"vtc-on-pixel-vila-mariana","alerta":"Há mais de uma versão do memorial no cadastro. A consulta mostra apenas pontos em comum entre os arquivos. Confirmar a versão vigente.","ocultar":false}].map(x=>[x.id,x]));
+  const qcAlertas=new Map([{"id":"vtc-on-vila-olimpia","alerta":"O memorial vinculado identifica ON Alvorada 183, de outro endereço. O arquivo foi retirado da consulta até a validação da incorporadora.","classe":"memorial","ocultar":true},{"id":"raj-mendes","alerta":"A ficha indica Rua Almería, 491. O memorial traz 485, também citado como sede da SPE. Confirme o número do empreendimento antes de divulgar.","classe":"memorial","ocultar":false},{"id":"consolacao","alerta":"O arquivo do memorial indica R02 no nome e R01 no texto. Confirme a versão vigente com a incorporadora antes do envio.","classe":"memorial","ocultar":false},{"id":"vtc-vn-alvaro-rodrigues","alerta":"O arquivo cadastrado como memorial é uma minuta de convenção de condomínio. Confirme o memorial correto e a versão aprovada da convenção.","classe":"memorial","ocultar":false},{"id":"lv-alive-a","alerta":"Arquivo identificado como prévia do memorial. Confirmar a versão definitiva e a torre antes da proposta.","ocultar":false},{"id":"lv-alive-b","alerta":"Arquivo identificado como prévia do memorial. Confirmar a versão definitiva e a torre antes da proposta.","ocultar":false},{"id":"lv-alive-c","alerta":"Arquivo identificado como prévia do memorial. Confirmar a versão definitiva e a torre antes da proposta.","ocultar":false},{"id":"vtc-on-pixel-vila-mariana","alerta":"Há mais de uma versão do memorial no cadastro. A consulta mostra apenas pontos em comum entre os arquivos. Confirmar a versão vigente.","ocultar":false},{"id":"ez-town-by-lindenberg","alerta":"O book consultado pela IA é preliminar. Confirme com a incorporadora a versão e os dados da unidade.","ocultar":false}].map(x=>[x.id,x]));
   const qcAviso=id=>qcAlertas.has(id)?'<div class="qc-doc-aviso"><b>Conferir com a incorporadora</b><br>'+esc(qcAlertas.get(id).alerta)+'</div>':'';
   function qcFiltrarDocs(p){
     if(qcAlertas.get(p?.id)?.ocultar&&Array.isArray(p.docs))p.docs=p.docs.filter(x=>!(x?.c==='memorial'&&x.d==='13/04/2024'&&x.x==='pdf'&&!x.u));
@@ -10707,6 +10707,18 @@
         const st=fxEstado(det,a,modo,fx).r;
         return {a,st,v,consulta:!v||!pad&&(fx?.bloqueado||fx?.aprox||!fx?.linhas?.length||fx.src==='I')};
       });
+      function pedir(){
+        const faltas=[];
+        const pend=livres.filter(a=>{const pl=plantaDaUnidade(det,c,a);return !pl||pl.duvida||!pl.exata;});
+        const modelos=[...new Set(pend.map(a=>[tipologiaU(det,a),areaU(a)>0?fmtM2(areaU(a)):''].filter(Boolean).join(' · ')).filter(Boolean))];
+        if(!pl.length||pend.length)faltas.push('plantas atualizadas com a identificação de torre, final, andar e metragem'+(modelos.length?' ('+modelos.slice(0,8).join(', ')+(modelos.length>8?' e demais tipologias':'')+')':''));
+        if(itensFx.some(x=>x.consulta))faltas.push('tabela vigente por unidade, com disponibilidade, ato, parcelas, reforços, saldo e datas de vencimento');
+        if(!bk?.arq)faltas.push('book atualizado em PDF');
+        if(!fotos.length)faltas.push('fotos e perspectivas autorizadas');
+        if(qcAlertas.has(id)||!docs.some(x=>/memorial/.test(norm(x.t))))faltas.push('memorial descritivo vigente e confirmação da versão e do endereço');
+        const t='Olá! Estamos atualizando o material de atendimento do '+p.nome+'. Podem nos encaminhar '+(faltas.length?'os seguintes itens?\n\n• '+faltas.join('\n• '):'a última versão do material de vendas?')+'\n\nPodem confirmar também a data de referência e a validade das condições comerciais? Obrigado!';
+        copiar(t,'Pedido copiado. Confira antes de enviar.');
+      }
       const fontes=docs.filter(x=>x.k==='pl'),arquivos=docs.filter(x=>x.k!=='pl');
       const avisos=!c&&(!idx||idx.has(id))?'<p class="aviso fino">A Central não respondeu. A lista pode estar incompleta.</p>':'';
       const abas={pl:'Plantas',foto:'Fotos',doc:'Materiais',fx:'Fluxos'};
@@ -10742,7 +10754,7 @@
       function renderMat(){
         box.innerHTML='<div class="qc-cols qc-tabs">'+Object.entries(abas).map(([k,t],i)=>bt(k,t+' · '+[pl.length+fontes.length,fotos.length,arquivos.length,livres.length][i],tab)).join('')+'</div>'+qcAviso(p.id)+avisos+
           '<input type="search" class="au-q" aria-label="Pesquisar nesta seção" placeholder="'+(tab==='fx'?'Unidade ou tipologia':tab==='pl'?'Metragem, final ou título':'Pesquisar por nome')+'"><div class="qc-miolo"></div>'+
-          '<div class="qc-cols qc-bottom"><button type="button" class="btn btn-peq" data-acao="ia-web" data-doc="1" data-p="'+esc(p.id)+'">Perguntar à IA sobre o projeto</button><button class="btn btn-peq" type="button" data-q="baixar">Baixar e enviar</button>'+(origem?'<button class="btn btn-peq" type="button" data-un="'+esc(origem)+'">Voltar à unidade</button>':'')+'</div>';
+          '<div class="qc-cols qc-bottom"><button type="button" class="btn btn-peq" data-acao="ia-web" data-doc="1" data-p="'+esc(p.id)+'">Perguntar à IA sobre o projeto</button><button class="btn btn-peq" type="button" data-q="baixar">Baixar e enviar</button><button type="button" class="btn btn-peq" data-q="pedir">Copiar pedido de materiais</button>'+(origem?'<button class="btn btn-peq" type="button" data-un="'+esc(origem)+'">Voltar à unidade</button>':'')+'</div>';
         $('input',box).addEventListener('input',ev=>{busca=ev.target.value;lim=40;lista();});lista();box.scrollTop=0;
       }
       box.addEventListener('click',e=>{
@@ -10751,7 +10763,7 @@
         if(Object.hasOwn(abas,v)){tab=v;lim=40;busca='';renderMat();}
         else if(v==='mais'){lim+=40;lista();}
         else if(['todas','ver','pend'].includes(v)){cond=v;lim=40;lista();}
-        else if(v==='baixar')abrirBaixar(id);
+        else if(v==='baixar')abrirBaixar(id);else if(v==='pedir')pedir();
         else if(b.dataset.i!=null)abrirLuz(gal,+b.dataset.i,p.nome);
         else if(b.dataset.un!=null){
           const unidade=b.dataset.un;
@@ -10810,10 +10822,28 @@
   }
   function qcDocumentos(p,d,q,iniciar){
     const alvo=$('#qc-fontes',d),codigo=S.cod;
-    if(!p||!alvo)return {ler:()=>[]};
+    if(!alvo)return {ler:()=>[]};
+    if(!p){
+      const lista=(S.P||[]).slice().sort((a,b)=>String(a.nome).localeCompare(String(b.nome),'pt-BR'));
+      alvo.innerHTML='<details class="qc-fonte"><summary>Consultar os documentos de um projeto</summary><input class="au-q" type="search" autocomplete="off" placeholder="Nome do projeto ou bairro" aria-label="Pesquisar projeto para a IA"><div class="qc-seletor"></div><p class="nota">Selecione o projeto para iniciar uma consulta com a ficha e os documentos disponíveis.</p></details>';
+      const campo=$('input',alvo),opts=$('.qc-seletor',alvo);
+      function procurar(){
+        const termo=norm(campo.value).trim().split(/\s+/);
+        const resultados=lista.filter(x=>termo.every(t=>norm([x.nome,x.bairro,x.construtora].join(' ')).includes(t))).slice(0,8);
+        opts.innerHTML=resultados.map(x=>'<button type="button" class="qc-file" data-escolha="'+esc(x.id)+'"><span><b>'+esc(x.nome)+'</b><small>'+esc([x.bairro,x.construtora].filter(Boolean).join(' · '))+'</small></span>'+ICO.seta+'</button>').join('')||'<p class="nota">Nenhum projeto encontrado.</p>';
+      }
+      campo.addEventListener('input',procurar);
+      opts.addEventListener('click',ev=>{
+        const btn=ev.target.closest('button[data-escolha]');if(!btn||q.readOnly||!S.byId.has(btn.dataset.escolha))return;
+        btn.dataset.p=btn.dataset.escolha;btn.dataset.doc='1';
+        const pergunta=q.value;ACOES_X['ia-web'](btn);
+        const novo=$('#ia-web-q');if(novo){novo.value=pergunta;novo.dispatchEvent(new Event('input',{bubbles:true}));}
+      });
+      procurar();return {ler:()=>[]};
+    }
     const estado={lista:[],local:[],pendente:true,falha:false,doc:false};
     const ativo=()=>d.isConnected&&S.cod===codigo;
-    alvo.innerHTML='<label class="qc-check"><input type="checkbox" id="qc-usar" '+(iniciar?'checked':'')+'> Consultar a ficha e os documentos</label><div id="qc-leitura"><p class="ia-nota">Na consulta documental a pesquisa na web fica desligada. A IA recebe somente os trechos selecionados abaixo e os dados da consulta.</p><div class="qc-cols"><button class="btn btn-peq" type="button" id="qc-exemplo">O que consta no memorial?</button></div><div id="qc-estado" class="nota" role="status"></div><div id="qc-preview"></div><details class="qc-fonte"><summary>Consultar outro PDF comercial</summary><p class="nota">Use apenas material deste projeto autorizado para consulta. O PDF é lido neste aparelho. Confira cada trecho antes de marcar o envio. Não use contratos assinados nem documentos pessoais. Até 25 MB e 160 páginas com texto.</p><div id="qc-pdfs"></div><input class="au-q" id="qc-arq" type="file" accept=".pdf,application/pdf" aria-label="Escolher PDF comercial"><p id="qc-local" class="nota" role="status"></p></details></div>';
+    alvo.innerHTML='<label class="qc-check"><input type="checkbox" id="qc-usar" '+(iniciar?'checked':'')+'> Consultar a ficha e os documentos</label><div id="qc-leitura"><p class="ia-nota">Na consulta documental a pesquisa na web fica desligada. A IA recebe somente os trechos selecionados abaixo e os dados da consulta.</p><div class="qc-cols"><button class="btn btn-peq" type="button" id="qc-exemplo">O que consta nos documentos?</button></div><div id="qc-estado" class="nota" role="status"></div><div id="qc-preview"></div><details class="qc-fonte"><summary>Consultar outro PDF comercial</summary><p class="nota">Use apenas material deste projeto autorizado para consulta. O PDF é lido neste aparelho. Confira cada trecho antes de marcar o envio. Não use contratos assinados nem documentos pessoais. Até 25 MB e 160 páginas com texto.</p><div id="qc-pdfs"></div><input class="au-q" id="qc-arq" type="file" accept=".pdf,application/pdf" aria-label="Escolher PDF comercial"><p id="qc-local" class="nota" role="status"></p></details></div>';
     const on=$('#qc-usar',d),corpo=$('#qc-leitura',d),preview=$('#qc-preview',d),msg=$('#qc-estado',d),arquivo=$('#qc-arq',d),local=$('#qc-local',d);
     function selecionados(){
       if(!on.checked)return [];
@@ -10823,12 +10853,12 @@
       corpo.hidden=!on.checked;
       if(!on.checked)return;
       const ls=selecionados(),n=estado.lista.filter(x=>x.mem&&!x.aviso).length;
-      msg.textContent=estado.pendente?'Consultando o material deste projeto…':estado.local.length?'PDF selecionado · '+ls.length+' trechos para conferir.':(estado.falha?'Catálogo de memoriais indisponível. ':n?n+' trechos de memorial disponíveis. ':'Sem memorial indexado para o projeto. ')+(ls.length?ls.length+' trechos selecionados conforme a pergunta.':'Nenhum trecho com texto disponível.');
+      msg.textContent=estado.pendente?'Consultando o material deste projeto…':estado.local.length?'PDF selecionado · '+ls.length+' trechos para conferir.':(estado.falha?'Catálogo de memoriais indisponível. ':n?n+' trechos do acervo disponíveis. ':'Sem trechos de documento no catálogo deste projeto. ')+(ls.length?ls.length+' trechos selecionados conforme a pergunta.':'Nenhum trecho com texto disponível.');
       preview.innerHTML=qcFonteHtml(ls)+(estado.local.length?'<label class="qc-check"><input type="checkbox" id="qc-confirmar"> Conferi os trechos e autorizo o envio à IA</label><button type="button" class="btn btn-peq" id="qc-retirar">Retirar PDF</button>':'');
       const ret=$('#qc-retirar',d);if(ret)ret.onclick=()=>{estado.local=[];arquivo.value='';local.textContent='';mostrar();};
     }
     on.onchange=mostrar;q.addEventListener('input',mostrar);
-    $('#qc-exemplo',d).onclick=()=>{q.value='O que o memorial informa sobre os acabamentos e a infraestrutura da unidade? Cite as seções e o que preciso confirmar.';mostrar();q.focus();};
+    $('#qc-exemplo',d).onclick=()=>{q.value='Quais características o material confirma? Cite as seções e explique o que preciso conferir antes de apresentar o projeto.';mostrar();q.focus();};
     async function lerPdf(obter,nome){
       if(estado.pendente||estado.doc)return;
       estado.doc=true;estado.local=[];mostrar();local.textContent='Lendo o PDF no aparelho…';arquivo.disabled=true;
