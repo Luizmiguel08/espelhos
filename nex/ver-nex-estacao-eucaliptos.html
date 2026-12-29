@@ -44,6 +44,7 @@ a{color:var(--accent)}
 .hero img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 35%}
 .hero::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(14,15,18,.05) 30%,rgba(14,15,18,.55) 62%,rgba(14,15,18,.97) 100%)}
 .hero-txt{position:relative;z-index:1;padding:24px 20px 34px;max-width:760px;width:100%}
+.hero.sem-foto{min-height:52vh;min-height:52svh;background:linear-gradient(160deg,#243049,#0e0f12)}
 .ola{margin:0 0 6px;color:var(--accent);font-weight:600;letter-spacing:.02em}
 .hero h1{font-size:46px;line-height:.98;text-transform:uppercase;letter-spacing:.04em}
 .hero .end{margin:10px 0 0;color:var(--ink-2)}
@@ -119,6 +120,15 @@ a{color:var(--accent)}
 .lazer .cartao ul{margin:0;padding-left:18px;color:var(--ink-2);font-size:14.5px}
 .lazer .cartao button{border:0;padding:0;background:transparent;margin-top:10px;cursor:zoom-in;width:100%}
 .lazer .cartao button img{border-radius:10px;width:100%;aspect-ratio:16/9;object-fit:cover;background:#fff}
+.img-pl-auto{display:block;width:100%;height:auto;max-height:72vh;background:#fff;border-radius:12px;cursor:zoom-in;object-fit:contain}
+.h4-vid{margin-top:18px}
+.vid-dec{display:block;width:100%;max-height:72vh;border-radius:12px;background:#000;margin-top:6px}
+.lz-tit{margin:26px 0 0;font-size:20px}
+.lazer-fotos{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin-top:12px}
+.lazer-fotos button{position:relative;border:0;padding:0;background:transparent;cursor:zoom-in;text-align:left}
+.lazer-fotos img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:10px;background:#eee}
+.lazer-fotos span{display:block;font-size:13px;color:var(--ink-2);margin-top:5px;line-height:1.3}
+.lazer-fotos .mais{position:absolute;left:0;right:0;top:0;aspect-ratio:4/3;display:grid;place-items:center;background:rgba(0,0,0,.55);color:#fff;font-size:20px;border-radius:10px}
 .lista-check{list-style:none;margin:0;padding:0;display:grid;gap:10px}
 @media (min-width:720px){.lista-check{grid-template-columns:1fr 1fr;column-gap:28px}}
 .lista-check li{display:flex;gap:10px;align-items:flex-start;color:var(--ink-2)}
@@ -182,7 +192,19 @@ footer p{margin:0 0 10px}
 
 .svg-andar.faixa .num-c{font:600 12px "IBM Plex Sans",sans-serif;fill:#1d2533;opacity:.75}.svg-andar.faixa .num-c.alvo{fill:#fff;opacity:1}
 .andar-img.faixa-w{background:transparent;padding-bottom:2px}
+/* fotos do apartamento (revenda One, pasta do Drive da unidade) */
+.u-fotos{margin-top:12px}
+.u-fotos-g{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+@media (min-width:720px){.u-fotos-g{grid-template-columns:repeat(4,1fr)}}
+.u-fotos-g button{position:relative;padding:0;border:1px solid var(--line);border-radius:10px;overflow:hidden;aspect-ratio:4/3;background:var(--surface-2,#eaedf2);cursor:zoom-in}
+.u-fotos-g img{width:100%;height:100%;object-fit:cover;display:block}
+.u-fotos-g span{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(10,14,22,.55);color:#fff;font-weight:600;font-size:18px}
 
+.fl-meta{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 18px}.fl-meta span{border:1px solid var(--line);border-radius:8px;padding:5px 10px;font-size:14px}
+.fl-ref{font-size:14px;line-height:1.45;margin:10px 0;color:var(--muted)}.unid .img-pl-auto{width:100%;max-height:500px;object-fit:contain;cursor:zoom-in}
+.fluxo .ln>b{font-variant-numeric:tabular-nums}.fluxo .ln span{overflow-wrap:anywhere}.fluxo .ln{flex-wrap:wrap}
+#fl-print{display:block;margin:12px auto 22px;cursor:pointer;font:inherit;background:transparent;color:inherit;border:1px solid var(--line);border-radius:24px;padding:11px 20px}
+@media print{#fl-print,#wa,#previa,.dica,.indice,.acoes,.wa-in,.tour,.vid-dec{display:none!important}body{background:#fff;color:#111;padding:0}.cartao,.fatos div,.unid .u-top,.fluxo{break-inside:avoid}header.hero{height:200px;min-height:0}.carrossel{display:grid;grid-template-columns:repeat(3,1fr);overflow:visible}.carrossel button:nth-child(n+7){display:none}.carrossel button{width:100%;min-width:0}.carrossel button img{width:100%}.unid .img-pl-auto{max-height:310px}*{print-color-adjust:exact}}
 </style>
 </head>
 <body>
@@ -196,7 +218,7 @@ footer p{margin:0 0 10px}
 
 <main id="pg" hidden>
   <header class="hero">
-    <img id="hero" alt="" fetchpriority="high">
+    <img id="hero" alt="" fetchpriority="high" referrerpolicy="no-referrer">
     <div class="hero-txt">
       <p class="ola" id="ola"></p>
       <h1 id="nome"></h1>
@@ -211,7 +233,7 @@ footer p{margin:0 0 10px}
     <p class="rot">Separado para você</p>
     <h2 id="u-tit">Sua unidade</h2>
     <div class="indice" id="indice" hidden></div>
-    <div id="unids"></div>
+    <div id="unids"></div><button type="button" id="fl-print">Imprimir ou salvar em PDF</button>
   </section>
 
   <section class="sec" id="s-predio">
@@ -221,6 +243,7 @@ footer p{margin:0 0 10px}
     <div class="carrossel" id="renders"></div>
     <dl class="fatos" id="fatos"></dl>
     <div class="lazer" id="lazer"></div>
+    <div id="lazer-fotos-bloco" hidden><h3 class="lz-tit">Lazer e áreas comuns</h3><div class="lazer-fotos" id="lazer-fotos"></div></div>
   </section>
 
   <section class="sec" id="s-apto">
@@ -237,7 +260,7 @@ footer p{margin:0 0 10px}
     <p class="intro" id="local-end"></p>
     <div class="perto" id="perto"></div>
     <p class="dica" id="perto-fonte"></p>
-    <div class="acoes"><a class="btn" id="mapa" target="_blank" rel="noopener">Ver no mapa</a><a class="btn" id="book" target="_blank" rel="noopener">Book completo (PDF)</a></div>
+    <div class="acoes"><a class="btn" id="mapa" target="_blank" rel="noopener">Ver no mapa</a><a class="btn" id="book" target="_blank" rel="noopener">Book completo (PDF)</a><a class="btn" id="site" target="_blank" rel="noopener" hidden>Site oficial</a></div>
   </section>
 
   <footer>
@@ -248,8 +271,10 @@ footer p{margin:0 0 10px}
   <a class="wa-fixo" id="wa" target="_blank" rel="noopener" hidden><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.7 14.9L2 22l5.2-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.1l-.3-.2-3.1.8.8-3-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.7.8-.8 1-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.8 11.9 11.9 0 0 0 4.6 4c1.7.7 2.4.8 3.2.7.5-.1 1.5-.6 1.7-1.2s.2-1.1.1-1.2-.2-.2-.5-.3z"/></svg><span id="wa-t">Falar com o corretor</span></a>
 </main>
 
+<script src="../acervo-fortal.js?v=340a"></script>
+<script src="../plantas-fortal.js?v=340a"></script>
 <script>
-// versão 202610011442
+// versão 202612071900
 // Central de produto — utilidades comuns (corretor e cliente)
 window.NEX = (function(){
   'use strict';
@@ -308,7 +333,7 @@ window.NEX = (function(){
     const rf = (P.refs || []).find(q => ((q.finais && q.finais.indexOf(x.fin) >= 0) || (q.tipos && tipo && q.tipos.map(normTipo).indexOf(tipo) >= 0)) && ok(q));
     const r = (rf && rf.id) || (tipo && (P.planta_ref_tipo || {})[tipo]) || (P.planta_ref || {})[String(x.fin)];
     const p = r && (P.plantas || []).find(q => q.id === r);
-    return p ? {p, exata: false} : null;
+    return p ? {p, exata: false, nota: rf && rf.nota ? String(rf.nota) : ''} : null;   // nota: por que esta planta (ex.: o material não traz a do andar)
   }
   function vista(P, x){
     const f = face(P, x); if(!f) return null;
@@ -316,9 +341,16 @@ window.NEX = (function(){
     const alts = Object.keys(f.vistas).map(Number).filter(a => a <= x.an).sort((a, b) => b - a);
     return alts.length ? {face: f, img: f.vistas[alts[0]], andar: alts[0]} : {face: f, img: null, andar: null};
   }
-  const img = (P, id) => (P.pasta || '') + id + '.jpg';
+  // imagem da ficha: arquivo da pasta do projeto (id) ou foto com endereço completo (ficha automática)
+  const ehUrl = s => /^https?:\/\//i.test(String(s || ''));
+  const img = (P, id) => ehUrl(id) ? String(id) : (P.pasta || '') + id + '.jpg';
   const dim = (P, id) => { const d = P.dim && P.dim[id]; return d ? ' width="' + d[0] + '" height="' + d[1] + '"' : ''; };
-  const thumb = (P, id) => (P.pasta || '') + 't' + id + '.jpg';
+  // miniatura: foto do Drive (lh3) no tamanho pequeno; outras fotos com endereço completo vão como estão
+  const thumb = (P, id) => ehUrl(id) ? String(id).replace(/(googleusercontent\.com\/d\/[A-Za-z0-9_-]+)=w\d+$/, '$1=w480') : (P.pasta || '') + 't' + id + '.jpg';
+  // fotos e arquivos das pastas do Drive (revenda One): endereço público do Google, sem copiar arquivo
+  const fotoDrive = (id, w) => 'https://lh3.googleusercontent.com/d/' + encodeURIComponent(id) + '=w' + (w || 1600);
+  const arquivoDrive = id => 'https://drive.google.com/file/d/' + encodeURIComponent(id) + '/view';
+  const nomeImg = (id, k) => ehUrl(id) ? 'foto-' + ((k || 0) + 1) + '.jpg' : id + '.jpg';
   // material oficial da construtora (arquivos do Linktree no Google Drive): {c: categoria, n: nome, id: arquivo no Drive, mb, ext}
   // metragem nominal da planta (do título: "Studio 21 m²", "1 dormitório 26 a 27 m²"); a metragem final é a do espelho de vendas
   const areaPlanta = p => { const m = String((p && p.t) || '').match(/(\d+(?:[.,]\d+)?)\s*(?:a\s*(\d+(?:[.,]\d+)?)\s*)?m²/); if(!m) return null; const lo = parseFloat(m[1].replace(',', '.')); return [lo, m[2] ? parseFloat(m[2].replace(',', '.')) : lo]; };
@@ -486,7 +518,7 @@ window.NEX = (function(){
     if(!vis){
       vis = document.createElement('div'); vis.className = 'vis'; vis.hidden = true;
       vis.innerHTML = '<div class="vis-top"><span class="vis-t"></span><span class="vis-acoes"></span><button type="button" class="vis-x" aria-label="Fechar">×</button></div>' +
-        '<div class="vis-area"><img alt=""></div><button type="button" class="vis-ant" aria-label="Anterior">‹</button><button type="button" class="vis-prox" aria-label="Próxima">›</button>';
+        '<div class="vis-area"><img alt="" referrerpolicy="no-referrer"></div><button type="button" class="vis-ant" aria-label="Anterior">‹</button><button type="button" class="vis-prox" aria-label="Próxima">›</button>';
       document.body.appendChild(vis);
       const area = vis.querySelector('.vis-area');
       vis.querySelector('.vis-x').onclick = () => fechar();
@@ -512,12 +544,22 @@ window.NEX = (function(){
   }
 
   // ---------- compartilhar arquivos (WhatsApp etc.) com alternativa de baixar ----------
+  // foto de outro site que não deixa baixar (ficha automática): vai o link no lugar do arquivo
   async function arquivos(lista){
-    return Promise.all(lista.map(async it => { const r = await fetch(it.src); const b = await r.blob(); return new File([b], it.nome || it.src.split('/').pop(), {type: b.type || 'image/jpeg'}); }));
+    const fs = await Promise.all(lista.map(async it => {
+      try{ const r = await fetch(it.src); if(!r.ok) return null; const b = await r.blob(); return new File([b], it.nome || it.src.split('/').pop(), {type: b.type || 'image/jpeg'}); }
+      catch(e){ return null; }
+    }));
+    return fs.filter(Boolean);
   }
   async function compartilhar(lista, texto){
     try{
       const fs = await arquivos(lista);
+      if(!fs.length){
+        const t = (texto ? texto + '\n' : '') + lista.map(it => it.src).join('\n');
+        if(navigator.share){ await navigator.share({text: t}); return 'links'; }
+        await navigator.clipboard.writeText(t); return 'copiado';
+      }
       if(navigator.canShare && navigator.canShare({files: fs})){ await navigator.share({files: fs, text: texto || undefined}); return 'ok'; }
       for(const f of fs){ const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500); }
       return 'baixado';
@@ -538,16 +580,165 @@ window.NEX = (function(){
   const soDigitos = s => String(s || '').replace(/\D/g, '');
   const waNum = tel => { let d = soDigitos(tel); if(!d) return ''; if(d.length <= 11) d = '55' + d; return d; };
 
-  return {CFG, $, LS, esc, BRL, BRLc, m2, mesAno, rpc, andarN, andarTxt, andarCurto, areaU, finalU, pad2, un, unLink, tipoTxt, posTxt, face, planta, vista, img, dim, thumb, driveUrl, bookOficial, difArea, faixaDe, precosCampos, opcoesPreco, fluxo, linhasFluxo, svgAndar, centrarAndar, visualizador, compartilhar, toast, quando, waNum, cap};
+  // ---------- ficha automática: projeto sem ficha montada, feita com o que o app já tem ----------
+  // fotos (capa e fotos do projeto), unidades e valores do espelho, endereço, mapa e as distâncias do destaque.
+  // E: projeto do espelho ({id, nome, info, unidades, grade, faixas, endereco}); extra: {capa, fotos, tipologias, pagina}
+  const MESES_EXT = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+  const FAIXAS_AUTO = [[30, 'até 30 m²'], [45, '30 a 45 m²'], [70, '45 a 70 m²'], [100, '70 a 100 m²'], [9999, 'acima de 100 m²']];
+  // "A 500 m do Shopping Frei Caneca e a 450 m do Mackenzie" -> [{nome: 'Shopping Frei Caneca', m: 500}, {nome: 'Mackenzie', m: 450}]
+  function pertoDe(txt){
+    const out = [];
+    for(const fr of String(txt || '').split(/;\s*|,\s+|\s+e\s+(?=(?:a|à)\s+\d)/i)){
+      const m = /(?:^|\s)(?:a|à)\s+(\d+(?:[.,]\d+)?)\s*(km|metros?|minutos?|min|m)(?![\p{L}\d])\.?\s*(a pé|de carro|de bicicleta|de bike)?\s+(?:d[aeo]s?|até)\s+(.+)$/iu.exec(' ' + fr.trim());
+      if(!m) continue;
+      let nome = m[4].split(/\s+e\s+(?:ao lado|perto|a poucos|entre)\b|\s+com\s+|\s*\(/i)[0].trim().replace(/[.;:]+$/, '');
+      if(nome.length < 3 || nome.length > 70) continue;
+      const v = parseFloat(m[1].replace(',', '.')), u = m[2].toLowerCase(), modo = (m[3] || '').toLowerCase();
+      const it = {nome: cap(nome)};
+      if(u === 'km') it.m = Math.round(v * 1000);
+      else if(u === 'm' || /^metro/.test(u)) it.m = Math.round(v);
+      else if(/pé/.test(modo)) it.pe = v; else if(/carro/.test(modo)) it.carro = v; else if(/bic|bike/.test(modo)) it.bike = v; else it.min = v;
+      out.push(it);
+    }
+    return out.slice(0, 6);
+  }
+  function fichaAuto(E, extra){
+    E = E || {}; extra = extra || {};
+    const i = E.info || {}, nome = String(E.nome || i.nome || E.id || '');
+    const revenda = /^rev-/.test(E.id || '') || /\(revenda\)/i.test(nome);
+    const fotos = [];
+    const add = (u, t) => { if(ehUrl(u) && !fotos.some(f => f.id === String(u))) fotos.push({id: String(u), t: String(t || '').slice(0, 80)}); };
+    add(extra.capa || i.capa, i.capa_titulo || 'Vista do empreendimento');
+    const fontesF = Array.isArray(extra.fotos) ? extra.fotos : Array.isArray(i.fotos) ? i.fotos : [];
+    const ehPl = f => !!(f && (f.k === 'planta' || (/^\s*planta\b/i.test(String(f.t || '')) && !/implanta/i.test(String(f.t || '')))));
+    for(const f of fontesF) if(f && !ehPl(f)) add(f.u, f.t);   // as plantas vão para a unidade, fora da galeria
+    const mat = (Array.isArray(i.material) ? i.material : []).filter(x => x && ehUrl(x.u));
+    mat.filter(x => x.tipo === 'foto').forEach(x => add(x.u, x.t));
+    const plantas = mat.filter(x => x.tipo === 'planta').map((x, k) => ({id: String(x.u), t: String(x.t || 'Planta ' + (k + 1)).slice(0, 80)}));
+    // planta da unidade, vídeo do decorado, book e lazer (projeto sem ficha da central)
+    const plMarcadas = fontesF.filter(f => f && ehUrl(f.u) && ehPl(f));
+    const plOutras = (Array.isArray(i.plantas) ? i.plantas : []).filter(x => x && ehUrl(x.u)).concat(mat.filter(x => x.tipo === 'planta'));
+    const livro = (mat.find(x => x.tipo === 'pdf' && /book/i.test(String(x.t || ''))) || {}).u || '';
+    const itensLz = (Array.isArray(i.lazer) ? i.lazer : []).filter(x => typeof x === 'string' && x.trim()).map(x => x.trim());
+    const lazerFotos = fotos.slice(1).filter(f => !/fachada|implanta/i.test(f.t || ''));
+    // metragens e unidades do espelho
+    const areas = (Array.isArray(E.unidades) ? E.unidades : []).map(areaU).filter(a => a > 0);
+    const fmtA = v => (Math.round(v * 10) / 10).toLocaleString('pt-BR');
+    const aMin = areas.length ? Math.min.apply(null, areas) : null, aMax = areas.length ? Math.max.apply(null, areas) : null;
+    const me = /^(\d{4})-(\d{2})/.exec(i.entrega || '');
+    const entrega = i.fase === 'pronto' ? 'Pronto para morar' : me ? 'Entrega prevista em ' + MESES_EXT[+me[2] - 1] + ' de ' + me[1] : i.fase === 'breve' ? 'Lançamento em breve' : '';
+    const tip = String(extra.tipologias || i.tipologias || '').trim();
+    const cidade = i.cidade && !/^s[aã]o paulo$/i.test(i.cidade) ? i.cidade : '';
+    const end = String(i.endereco || E.endereco || [i.bairro, i.cidade].filter(Boolean).join(', ')).replace(/\s*·\s*/g, ', ').trim();
+    const fatos = [];
+    if(tip) fatos.push(['Tipologias', tip]);
+    if(aMin) fatos.push(['Metragens', aMin === aMax || fmtA(aMin) === fmtA(aMax) ? fmtA(aMin) + ' m²' : 'de ' + fmtA(aMin) + ' a ' + fmtA(aMax) + ' m²']);
+    if(entrega) fatos.push([i.fase === 'pronto' ? 'Fase' : 'Entrega', entrega.replace(/^Entrega prevista em /, '')]);
+    if(i.construtora) fatos.push(['Construtora', String(i.construtora)]);
+    if(i.bairro) fatos.push(['Bairro', i.bairro + (cidade ? ', ' + cidade : '')]);
+    const vg = i.vagas && typeof i.vagas === 'object' && i.vagas.t ? String(i.vagas.t).replace(/[.]$/, '') : '';
+    if(vg) fatos.push(['Vaga de garagem', vg]);
+    const perto = pertoDe(i.destaque);
+    const temGeo = i.lat != null && i.lng != null && isFinite(+i.lat) && isFinite(+i.lng);
+    const pagina = ehUrl(extra.pagina || i.pagina) ? String(extra.pagina || i.pagina) : null;
+    return {
+      id: E.id, nome, auto: true, revenda, pasta: '', pagina: 'ver.html', dim: {},
+      hero: fotos.length ? fotos[0].id : null, renders: fotos, plantas, faces: [],
+      colunas: revenda ? 0 : (+((E.grade || {}).colunas) || +E.colunas || 0),
+      faixas: Array.isArray(E.faixas) && E.faixas.length ? E.faixas : FAIXAS_AUTO,
+      endereco: end, entrega, chamada: String(i.destaque || ''),
+      intro: (tip ? tip + (i.bairro ? ', no bairro ' + i.bairro : '') + '. ' : i.bairro ? 'No bairro ' + i.bairro + '. ' : '') + (entrega ? entrega + '.' : ''),
+      fatos, perto, perto_fonte: perto.length ? 'Distâncias divulgadas pela construtora.' : '',
+      mapa: temGeo ? 'https://www.google.com/maps/search/?api=1&query=' + (+i.lat) + ',' + (+i.lng) : end ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(end) : null,
+      legal: 'Imagens e informações de divulgação da construtora, sujeitas a alteração. Valores e disponibilidade na data do envio.',
+      cat_info: {}, lazer: itensLz.length ? [{onde: 'Lazer', itens: itensLz}] : [], entregue: [], diferenciais: [], pagina_oficial: pagina,
+      plMarcadas, plOutras, material: mat, book: livro, lazerFotos
+    };
+  }
+
+  return {CFG, $, LS, esc, BRL, BRLc, m2, mesAno, rpc, andarN, andarTxt, andarCurto, areaU, finalU, pad2, un, unLink, tipoTxt, posTxt, face, planta, vista, ehUrl, img, dim, thumb, nomeImg, driveUrl, bookOficial, difArea, faixaDe, precosCampos, opcoesPreco, fluxo, linhasFluxo, svgAndar, centrarAndar, visualizador, compartilhar, toast, quando, waNum, cap, fichaAuto, pertoDe, fotoDrive, arquivoDrive};
 })();
 
 (function(){
   'use strict';
   const {$, esc, BRL, m2, rpc, andarTxt, face, planta, vista, img, thumb, svgAndar, visualizador, waNum, unLink, driveUrl, bookOficial, difArea} = NEX;
+  // ---------- planta e vídeo do decorado da unidade pelas plantas do projeto (as regras são as do app dos corretores) ----------
+  // marcadas: fotos com k "planta" (metragens em a, finais em fin, torre em bl) e fotos com título de planta;
+  // outras: plantas do projeto (info.plantas) e do material. Sem planta marcada, vale a de mesma tipologia e metragem próxima.
+  const PLX = (function(){
+    const normT = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+    const areas = t => { const m = /(\d{1,3}(?:[.,]\d{1,3})?)\s*(?:a\s*(\d{1,3}(?:[.,]\d{1,3})?)\s*)?m²/i.exec(String(t || '')); if(!m) return []; const lo = +m[1].replace(',', '.'), hi = m[2] ? +m[2].replace(',', '.') : null; return hi ? [lo, hi] : [lo]; };
+    const tipoUn = s => { const t = normT(s); return /^stud|^kitn/.test(t) ? 'S' : /^1/.test(t) ? '1' : /^2/.test(t) ? '2' : /^[3-9]/.test(t) ? '3' : /loja/.test(t) ? 'L' : null; };
+    const tipoPl = s => { const t = normT(s); if(/stud|kitn/.test(t)) return 'S'; const m = /(\d)\s*(?:dorm|quarto|suite)/.exec(t); if(m) return +m[1] >= 3 ? '3' : m[1]; return /\bloja/.test(t) ? 'L' : null; };
+    function finais(t){
+      const m = /\bfina(?:l|is)\s+(\d{1,3}(?![\dº°])(?:\s*(?:,|\be\b|\ba\b|\bao\b)\s*\d{1,3}(?![\dº°]))*)/i.exec(String(t || '')); if(!m) return [];
+      const out = [], ts = m[1].split(/\s*(,|\be\b|\ba\b|\bao\b)\s*/i).filter(Boolean);
+      for(let i = 0; i < ts.length; i++){
+        if(!/^\d+$/.test(ts[i])) continue;
+        if(/^(a|ao)$/i.test(ts[i + 1] || '') && /^\d+$/.test(ts[i + 2] || '')){ const x = +ts[i], y = +ts[i + 2]; if(y >= x && y - x <= 60) for(let k = x; k <= y; k++) out.push(k); i += 2; }
+        else out.push(+ts[i]);
+      }
+      return out;
+    }
+    function andares(t){
+      const s = String(t || ''), out = [], re = /(\d{1,2})[º°]\s*(?:ao|a)\s*(\d{1,2})[º°]/gi; let m;
+      while((m = re.exec(s))) out.push([+m[1], +m[2]]);
+      if(!out.length){ const x = /(\d{1,2})[º°]\s*(?:pavimento|andar)/i.exec(s); if(x) out.push([+x[1], +x[1]]); }
+      if(/(^|\s|·)t[ée]rreo\b/i.test(s)) out.push([0, 0]);
+      return out;
+    }
+    const ehUrlX = s => /^https?:\/\//i.test(String(s || ''));
+    const ehPlanta = f => !!(f && ehUrlX(f.u) && (f.k === 'planta' || (/^\s*planta\b/i.test(String(f.t || '')) && !/implanta/i.test(String(f.t || '')))));
+    const doAndar = t => /pavimento|andar tipo|planta do andar|implanta/i.test(String(t || ''));
+    const saida = (f, tt, exata) => { const p = String(tt || 'Planta').split(/\s+·\s+/); return {src: String(f.u), t: p[0] || 'Planta', sub: p.slice(1).join(', '), exata}; };
+    function escolher(marcadas, outras, un){
+      const ar = +un.a > 0 ? +un.a : 0, n = String(un.n || ''), tk = tipoUn(un.tl || ''), cands = [];
+      marcadas = (marcadas || []).filter(f => !f.bl || n.startsWith(String(f.bl)));   // torres lado a lado: planta com bl só vale para a torre dela
+      for(const f of marcadas){
+        const tt = String(f.t || 'Planta').trim(); if(doAndar(tt)) continue;
+        const as = Array.isArray(f.a) && f.a.length ? f.a.map(Number).filter(v => v > 0) : areas(tt);
+        let fins = Array.isArray(f.fin) ? f.fin.map(x => /^\d{1,3}$/.test(String(x).trim()) ? +x : NaN) : [];
+        if(!fins.length || fins.some(isNaN)) fins = finais(tt);
+        const ands = andares(tt);
+        const fOk = fins.length && un.fin != null ? fins.includes(un.fin) : null;
+        const inteira = as.length === 1 && Number.isInteger(as[0]);
+        const d = ar > 0 && as.length ? Math.min(...as.map(v => Math.abs(v - ar))) : 99;
+        const faixa = ar > 0 && as.length >= 2 && ar >= Math.min(...as) - 0.3 && ar <= Math.max(...as) + 0.3;
+        const andarOk = !ands.length || un.an == null || ands.some(([de, ate]) => un.an >= de && un.an <= ate);
+        const tOk = !tk || !tipoPl(tt) || tipoPl(tt) === tk;
+        const aOk = d <= (inteira ? 1 : 0.6) || faixa;
+        const oficial = !!f.oficial && fOk === true && !(ar > 0) && ands.length && un.an != null;
+        if(!(andarOk && tOk && (oficial || (fOk === false ? d <= 0.3 : (aOk || (fOk === true && (d <= 3 || !as.length))))))) continue;
+        cands.push({f, tt, fOk, d, nA: as.length, opc: /op[cç][aã]o|ampliad|outra vers/i.test(tt), tec: /t[eé]cnica/i.test(tt)});
+      }
+      if(cands.length){
+        cands.sort((x, y) => (y.fOk === true) - (x.fOk === true) || x.opc - y.opc || x.tec - y.tec || x.d - y.d);
+        const m = cands[0];
+        return saida(m.f, m.tt, (m.fOk === true && m.nA > 0) || (m.fOk !== false && m.d <= 0.05));
+      }
+      if(marcadas.some(f => !doAndar(f.t))) return null;   // quem tem plantas marcadas por final e metragem fica só com elas
+      const os = (outras || []).filter(f => f && ehUrlX(f.u) && !doAndar(f.t)).map(f => {
+        const as = Array.isArray(f.a) && f.a.length ? f.a.map(Number).filter(v => v > 0) : areas(f.t);
+        const lo = as.length ? Math.min(...as) : null, hi = as.length ? Math.max(...as) : null;
+        return {f, xk: tipoPl(f.t), fora: ar > 0 && lo != null ? (ar < lo ? lo - ar : ar > hi ? ar - hi : 0) : null};
+      });
+      const rot = os.filter(o => (!tk || !o.xk || o.xk === tk) && o.fora != null && o.fora <= 1.5).sort((p, q) => p.fora - q.fora);
+      const m = rot[0] || (os.length === 1 && ((tk && os[0].xk === tk) || (os[0].fora != null && os[0].fora <= 0.6)) ? os[0] : null);
+      return m ? saida(m.f, m.f.t, false) : null;
+    }
+    // vídeo do decorado da mesma metragem: item do material com tipo "video" e m2 [de, até] (mp4)
+    function decorado(material, a){
+      const ar = +a || 0; if(!(ar > 0)) return null;
+      return (material || []).find(m => m && m.tipo === 'video' && Array.isArray(m.m2) && m.m2.length === 2 && ar >= +m.m2[0] - 0.005 && ar <= +m.m2[1] + 0.005 && ehUrlX(m.u) && /\.mp4(?:[?#]|$)/i.test(String(m.u))) || null;
+    }
+    return {escolher, decorado, ehPlanta, doAndar};
+  })();
+  // final da unidade do link: o rótulo da coluna; sem ele, o fim do número ("B-1507" no 15º é o 07); por último a coluna
+  const finalLink = u => { const r = parseInt(u.rot, 10); if(!isNaN(r)) return r; const n = String(u.n || '').replace(/^[A-Z]{1,2}-(?=\d)/, ''), an = String(NEX.andarN(u.andar)); if(/^\d{3,5}$/.test(n) && an !== '0' && n.startsWith(an) && n.length - an.length >= 1 && n.length - an.length <= 2) return +n.slice(an.length); return u.col != null && !isNaN(+u.col) ? (+u.col) + 1 : null; };
   const q = new URLSearchParams(location.search);
   const id = (q.get('l') || '').trim();
   const previa = q.get('previa') === '1';
-  let L = null, P = null, waHref = '', waTxt = '';
+  let L = null, P = null, waHref = '', waTxt = '', FOTOS_U = {};   // FOTOS_U: fotos de cada unidade do link (pasta do Drive)
   const feitos = new Set();
   function evento(e){ if(previa || !L || feitos.has(e)) return; feitos.add(e); rpc('link_ver', {p_id: id, p_evento: e}).catch(() => {}); }
   const primeiro = s => String(s || '').trim().split(/\s+/)[0] || '';
@@ -569,14 +760,40 @@ window.NEX = (function(){
     if(!/^[A-Za-z0-9_-]{8,20}$/.test(id)) return erro('link_invalido');
     try{ L = await rpc('link_ver', {p_id: id, p_evento: previa ? 'previa' : 'abriu'}); }catch(e){ return erro('rede'); }
     if(!L || !L.ok) return erro(L && L.erro, L);
-    try{ P = await fetch('p/' + encodeURIComponent(L.projeto) + '.json').then(r => { if(!r.ok) throw new Error(); return r.json(); }); }catch(e){ return erro('rede'); }
+    if(L.proj){L.proj.info=FortalPlantas.complementar(L.projeto,L.proj.info||{});}
+    // projeto sem ficha montada: a página sai com a ficha automática (fotos, endereço e mapa que vêm junto do link)
+    try{
+      const r = await fetch('p/' + encodeURIComponent(L.projeto) + '.json');
+      if(r.ok){P = await r.json(); if(P.id!==L.projeto)throw Error('projeto');}
+      else if(r.status === 404 && L.proj){
+        // fotos das pastas do Drive (revenda One): do empreendimento e de cada unidade do link
+        const lf = await rpc('link_fotos', {p_id: id}).catch(() => null);
+        if(lf && lf.ok && lf.unidades && typeof lf.unidades === 'object') FOTOS_U = lf.unidades;
+        const info = L.proj.info || {}, doDrive = lf && lf.ok && Array.isArray(lf.projeto) ? lf.projeto.map(f => ({u: NEX.fotoDrive(f.id), t: f.t || ''})) : [];
+        P = NEX.fichaAuto({id: L.projeto, nome: L.proj.nome, info: Array.isArray(L.proj.material) ? Object.assign({}, info, {material: L.proj.material}) : info, colunas: L.proj.colunas, faixas: L.proj.faixas, endereco: L.proj.endereco},
+                          doDrive.length ? {fotos: (Array.isArray(info.fotos) ? info.fotos : []).concat(doDrive)} : {});
+      }
+      else throw new Error('http_' + r.status);
+    }catch(e){ return erro('rede'); }
+    const dados=L.proj?.info||{};
+    const ft=L.unidades?.[0]?.valores?.ficha||{};
+    const nomes={torres:'Torres',pavimentos:'Pavimentos',unidades:'Unidades',por_andar:'Unidades por andar',elevadores:'Elevadores',area_terreno:'Terreno',terreno_m2:'Terreno',construtora:'Construtora',incorporadora:'Incorporadora',arquitetura:'Arquitetura',paisagismo:'Paisagismo',interiores:'Interiores',decoracao:'Decoração',lancamento:'Lançamento'};
+    const fatos=P.fatos=Array.isArray(P.fatos)?P.fatos.slice():[];
+    for(const [k,v] of Object.entries({...ft,construtora:dados.construtora||ft.construtora})){
+      if(typeof v==='string'&&v&&Object.hasOwn(nomes,k)&&!fatos.some(x=>String(x[0]).toLowerCase()===nomes[k].toLowerCase()))fatos.push([nomes[k],v]);
+    }
+    if(!P.endereco)P.endereco=dados.endereco||L.proj?.endereco||dados.bairro||'';
+    if(!P.hero&&dados.capa)P.hero=FortalPlantas.url(dados.capa);
+    if(!P.renders?.length&&P.hero)P.renders=[{id:P.hero,t:P.nome}];
     render();
   }
 
   function render(){
+    $('fl-print').onclick=()=>window.print();
     const nomeCli = primeiro(L.cliente);
     document.title = P.nome + ' · apresentação para ' + nomeCli;
-    $('hero').src = img(P, P.hero); $('hero').alt = 'Perspectiva da fachada do ' + P.nome;
+    $('hero').addEventListener('error', () => { $('hero').hidden = true; document.querySelector('header.hero').classList.add('sem-foto'); }, {once: true});
+    if(P.hero){ $('hero').src = img(P, P.hero); $('hero').alt = 'Imagem do empreendimento ' + P.nome; } else { $('hero').hidden = true; document.querySelector('header.hero').classList.add('sem-foto'); }
     $('ola').textContent = 'Olá, ' + nomeCli;
     $('nome').textContent = P.nome;
     $('end').textContent = P.endereco;
@@ -602,7 +819,7 @@ window.NEX = (function(){
     const car = $('renders');
     const itensR = (P.renders || []).map(r => ({src: img(P, r.id), t: r.t}));
     (P.renders || []).forEach((r, i) => {
-      const b = document.createElement('button'); b.type = 'button'; b.innerHTML = '<img alt="" loading="lazy"><span></span>';
+      const b = document.createElement('button'); b.type = 'button'; b.innerHTML = '<img alt="" loading="lazy" referrerpolicy="no-referrer"><span></span>';
       b.querySelector('img').src = thumb(P, r.id); b.querySelector('img').alt = r.t; b.querySelector('span').textContent = r.t;
       b.onclick = () => { evento('galeria'); visualizador(itensR, i); };
       car.appendChild(b);
@@ -616,6 +833,19 @@ window.NEX = (function(){
       c.querySelector('h4').textContent = l.onde;
       if(l.planta){ c.querySelector('img').src = thumb(P, l.planta); c.querySelector('img').alt = 'Planta · ' + l.onde; c.querySelector('button').onclick = () => { evento('galeria'); visualizador([{src: img(P, l.planta), t: l.onde}], 0); }; }
       lz.appendChild(c);
+    }
+    const lzf = P.lazerFotos || [];
+    if(lzf.length){
+      const g = $('lazer-fotos'), itensL = lzf.map(f => ({src: img(P, f.id), t: f.t}));
+      lzf.slice(0, 12).forEach((f, k) => {
+        const b = document.createElement('button'); b.type = 'button';
+        b.innerHTML = '<img alt="" loading="lazy" referrerpolicy="no-referrer"><span></span>' + (k === 11 && lzf.length > 12 ? '<b class="mais"></b>' : '');
+        b.querySelector('img').src = thumb(P, f.id); b.querySelector('img').alt = f.t || 'Lazer'; b.querySelector('span').textContent = f.t || '';
+        const mais = b.querySelector('.mais'); if(mais) mais.textContent = '+' + (lzf.length - 12);
+        b.onclick = () => { evento('galeria'); visualizador(itensL, k); };
+        g.appendChild(b);
+      });
+      $('lazer-fotos-bloco').hidden = false;
     }
     $('entregue').innerHTML = (P.entregue || []).map(t => '<li>' + esc(t) + '</li>').join('');
     $('difs').innerHTML = (P.diferenciais || []).map(t => '<li>' + esc(t) + '</li>').join('');
@@ -646,6 +876,7 @@ window.NEX = (function(){
     if(P.mapa){ $('mapa').href = P.mapa; $('mapa').onclick = () => evento('local'); } else $('mapa').hidden = true;
     const bo = bookOficial(P);
     if(P.book){ $('book').href = (P.pasta || '') + P.book; } else if(bo){ $('book').href = driveUrl(bo.id); } else $('book').hidden = true;
+    if(P.auto && P.pagina_oficial){ $('site').hidden = false; $('site').href = P.pagina_oficial; }
 
     // ---- rodapé e WhatsApp ----
     $('legal').textContent = P.legal || '';
@@ -656,29 +887,45 @@ window.NEX = (function(){
       document.querySelectorAll('#wa, .wa-in').forEach(a => a.addEventListener('click', () => evento('whatsapp')));
     }
 
+    const livro=$('book');
+    if(['perdizes','rev-edge-itaim'].includes(L.projeto)){livro.hidden=true;livro.removeAttribute('href');}
+    if(!livro.hidden||!$('site').hidden)$('s-local').hidden=false;
+    const data=new Date(L.criado_em);
+    if(!Number.isNaN(+data))$('por').textContent+=' · '+data.toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'});
     $('load').hidden = true; $('pg').hidden = false;
     requestAnimationFrame(() => NEX.centrarAndar(document));
     observar(); if(waHref) recolherWa();
   }
 
   function blocoUnidade(u){
-    const x = unLink(u), pl = planta(P, x), vi = vista(P, x), f = face(P, x);
+    const x = unLink(u);
+    x.fin=finalLink(u);
+    const vi=vista(P,x), f=face(P,x);
+    const opcoes=FortalPlantas.opcoes(L.projeto,P,L.proj?.info,L.proj?.material,u);
+    const escolha=u.valores?.planta;
+    const ref=FortalPlantas.resolver(opcoes,escolha);
+    const pl=ref?.central?{p:ref.central,exata:ref.exata}:null;
+    const pa=ref?{...ref,sub:ref.origem}:null;
+    const vd = pa && P.auto ? PLX.decorado(P.material, u.a) : null;
     const a = document.createElement('article'); a.className = 'unid'; a.id = 'u-' + u.n;
     let h = '<div class="u-top"><h3>Unidade ' + esc(u.n) + '</h3><span>' + esc(andarTxt(u.andar)) + (x.a ? ' · ' + esc(m2(x.a)) : '') + (f ? ' · ' + esc(f.lado || ('vista para a ' + f.nome)) : '') + '</span></div>';
     if(!u.livre) h += '<div class="fora">Esta unidade não está mais disponível. Fale com ' + esc(primeiro(L.corretor) || 'o seu corretor') + ' para ver opções parecidas.</div>';
-    h += '<div class="u-grid"><div class="cartao"><h4>Planta</h4>';
-    if(pl) h += '<img class="img-planta" data-ev="planta" alt="' + esc(pl.p.t) + '" src="' + esc(img(P, pl.p.id)) + '"' + NEX.dim(P, pl.p.id) + '><div class="leg">' + esc(pl.p.t) + (pl.exata ? '' : ' · planta da mesma tipologia (a unidade pode ser espelhada)') + (difArea(pl, x.a) ? ' · planta ilustrativa; esta unidade tem ' + esc(m2(x.a)) : '') + '</div><div class="dica">Toque na planta para ampliar.</div>' +
-             (pl.exata && pl.p.tour ? '<a class="btn tour" href="' + esc(pl.p.tour) + '" target="_blank" rel="noopener">Tour virtual 360° desta planta</a>' :
-               (P.tours || []).filter(z => z && z.u && z.tl && new RegExp('(^|[^0-9a-z])' + String(z.tl).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![a-z])', 'i').test(String(pl.p.t || '')))
-                 .map(z => '<a class="btn tour" href="' + esc(z.u) + '" target="_blank" rel="noopener">' + esc(z.cli || z.t) + '</a>').join('')) +
-             (pl.p.decorado ? '<img class="img-dec" alt="Decorado" src="' + esc(img(P, pl.p.decorado)) + '"><div class="leg">Decorado desta planta (sugestão de decoração).</div>' : '');
-    else h += '<div class="sem">Planta disponível com o seu corretor.</div>';
+    const final=String(u.rot||'').trim(), ident=[u.tl,u.cat,final?'Final '+final:''].filter(Boolean);
+    if(ident.length)h+='<div class="fl-meta">'+ident.map(z=>'<span>'+esc(z)+'</span>').join('')+'</div>';
+    h += '<div class="u-grid"><div class="cartao"><h4>'+(pa?(pa.exata?'Planta da unidade':'Planta de referência'):'Planta')+'</h4>';
+    if(pa){
+      h+='<img class="img-pl-auto" data-ev="planta" tabindex="0" role="button" aria-label="Ampliar planta da unidade '+esc(u.n)+'" alt="'+esc(pa.t)+'" src="'+esc(pa.src)+'" referrerpolicy="no-referrer"><div class="leg">'+esc(pa.t)+(pa.sub?' · '+esc(pa.sub):'')+'</div>'+
+        (pa.exata?'':'<p class="fl-ref">Imagem ilustrativa. A posição e as medidas podem variar. Área da unidade: '+esc(m2(u.a))+'.</p>')+'<div class="dica">Toque na planta para ampliar.</div>';
+      if(pl?.p?.tour&&/^https:\/\//.test(pl.p.tour))h+='<a class="btn tour" href="'+esc(pl.p.tour)+'" target="_blank" rel="noopener">Tour da planta</a>';
+      if(pl?.p?.decorado)h+='<img class="img-dec" alt="Decorado" src="'+esc(img(P,pl.p.decorado))+'"><div class="leg">Sugestão de decoração.</div>';
+    }else h+='<div class="sem">'+(escolha==='sem'?'Ficha sem imagem de planta.':'Planta em conferência.')+' Peça ao corretor a versão confirmada para esta unidade.</div>';
+    if(vd) h += '<h4 class="h4-vid">Vídeo do decorado</h4><video class="vid-dec" controls playsinline preload="none"' + (/^https?:\/\//i.test(String(vd.capa || '')) ? ' poster="' + esc(vd.capa) + '"' : '') + '><source src="' + esc(vd.u) + '" type="video/mp4"></video><div class="leg">' + esc([vd.t, vd.sub].filter(Boolean).join(' · ')) + '</div>';
     h += '</div><div class="u-col">';
-    const v = u.valores;
+    const v = u.livre ? u.valores : null;
     if(v && v.linhas && v.linhas.length){
-      h += '<div class="cartao" data-ev="valores"><h4>' + (v.linhas.length > 1 ? 'Condições de pagamento' : 'Valor') + (v.rotulo ? '<small>' + esc(v.rotulo) + '</small>' : '') + '</h4><div class="fluxo">' +
+      h += '<div class="cartao" data-ev="valores"><h4>' + (v.base==='personalizado'?'Fluxo personalizado':v.linhas.length>1?'Condições de pagamento':'Valor') + (v.rotulo && v.base!=='personalizado' ? '<small>' + esc(v.rotulo) + '</small>' : '') + '</h4><div class="fluxo">' +
         v.linhas.map(l => '<div class="ln"><span>' + esc(l.t) + (l.s ? '<small>' + esc(l.s) + '</small>' : '') + '</span><b>' + esc(l.v) + '</b></div>').join('') +
-        (v.total && v.linhas.length > 1 ? '<div class="ln tot"><span>Valor total</span><b>' + esc(BRL(v.total)) + '</b></div>' : '') + '</div>' +
+        (v.total && (v.linhas.length > 1 || v.base==='personalizado') ? '<div class="ln tot"><span>Valor total</span><b>' + esc(NEX.BRLc(v.total)) + '</b></div>' : '') + '</div>' +
         (v.nota ? '<p class="nota">' + esc(v.nota) + '</p>' : '') +
         (waHref ? '<a class="btn wa-in" href="' + esc(waHref) + '" target="_blank" rel="noopener">' + ICO_WA + esc(waTxt) + '</a>' : '') + '</div>';
     }
@@ -690,8 +937,27 @@ window.NEX = (function(){
     const svg = svgAndar(P, x, {});
     if(svg) h += '<div class="cartao" data-ev="andar"><h4>Onde fica no andar</h4>' + svg + '<div class="leg">Sua unidade em destaque. ' + esc(P.andar_legenda_cliente || (P.andar_tipo ? 'O sol segue o estudo de insolação da incorporadora.' : P.andar_img ? 'Planta do pavimento divulgada pela incorporadora.' : 'Posição na linha do andar.')) + '</div></div>';
     h += '</div></div>';
+    // fotos do apartamento (revenda One): as da pasta do Drive da unidade
+    const fu = Array.isArray(FOTOS_U[u.n]) ? FOTOS_U[u.n].filter(f=>!/planta|final|contrat|interno|implantação/i.test(f?.t||'')) : [];
+    if(fu.length) h += '<div class="cartao u-fotos" data-ev="galeria"><h4>Fotos do apartamento<small>' + fu.length + (fu.length === 1 ? ' foto' : ' fotos') + '</small></h4><div class="u-fotos-g">' +
+      fu.slice(0, 12).map((f, i) => '<button type="button" data-i="' + i + '" aria-label="Ampliar a foto ' + (i + 1) + '"><img alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" src="' + esc(NEX.fotoDrive(f.id, 480)) + '">' + (i === 11 && fu.length > 12 ? '<span>+' + (fu.length - 12) + '</span>' : '') + '</button>').join('') + '</div></div>';
     a.innerHTML = h;
+    if(fu.length){
+      const itens = fu.map((f, i) => ({src: NEX.fotoDrive(f.id), t: f.t || 'Unidade ' + u.n + ' · foto ' + (i + 1)}));
+      a.querySelectorAll('.u-fotos-g button').forEach(b => {
+        b.querySelector('img').addEventListener('error', () => b.remove(), {once: true});
+        b.addEventListener('click', () => { evento('galeria'); visualizador(itens, +b.dataset.i); });
+      });
+    }
+    const imagem=a.querySelector('.img-pl-auto');
+    if(imagem){
+      imagem.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();imagem.click();}});
+      const falha=()=>{const msg=document.createElement('p');msg.className='sem';msg.textContent='A imagem não carregou. Peça ao corretor a planta desta unidade.';imagem.parentElement?.replaceChildren(msg);};
+      imagem.addEventListener('error',falha,{once:true});if(imagem.complete&&!imagem.naturalWidth)falha();
+    }
     const ip = a.querySelector('.img-planta'); if(ip) ip.addEventListener('click', () => { evento('planta'); visualizador([{src: img(P, pl.p.id), t: pl.p.t + ' · unidade ' + u.n}].concat(pl.p.decorado ? [{src: img(P, pl.p.decorado), t: 'Decorado · ' + pl.p.t}] : []), 0); });
+    const ipa = a.querySelector('.img-pl-auto'); if(ipa) ipa.addEventListener('click', () => { evento('planta'); visualizador([{src: pa.src, t: pa.t + ' · unidade ' + u.n + (pa.exata ? '' : ' (mesma tipologia; pode ser espelhada)')}], 0); });
+    const vv = a.querySelector('.vid-dec'); if(vv) vv.addEventListener('play', () => evento('planta'), {once: true});
     const idc = a.querySelector('.img-dec'); if(idc) idc.addEventListener('click', () => { evento('planta'); visualizador([{src: img(P, pl.p.decorado), t: 'Decorado · ' + pl.p.t}, {src: img(P, pl.p.id), t: pl.p.t}], 0); });
     a.querySelectorAll('.tour').forEach(t => t.addEventListener('click', () => evento(t.classList.contains('tour-roof') ? 'vista' : 'planta')));
     const iv = a.querySelector('.img-vista'); if(iv) iv.addEventListener('click', () => { evento('vista'); visualizador(vi && vi.img ? [{src: img(P, vi.img), t: 'Vista simulada · ' + vi.andar + 'º pavimento'}] : P.vistas_rooftop.map(r => ({src: img(P, r.id), t: r.t})), 0); });

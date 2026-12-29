@@ -240,6 +240,8 @@ footer p{margin:0 0 10px}
   </footer>
 </main>
 <a class="wa-fixo" id="wa" hidden target="_blank" rel="noopener"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.7 14.9L2 22l5.2-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.1l-.3-.2-3.1.8.8-3-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.7.8-.8 1-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.8 11.9 11.9 0 0 0 4.6 4c1.7.7 2.4.8 3.2.7.5-.1 1.5-.6 1.7-1.2s.2-1.1.1-1.2-.2-.2-.5-.3z"/></svg><span id="wa-t">Falar com o corretor</span></a>
+<script src="acervo-fortal.js?v=340a"></script>
+<script src="plantas-fortal.js?v=340a"></script>
 <script>
 // versão 202610081944
 // Central de produto — utilidades comuns (corretor e cliente)
@@ -666,7 +668,7 @@ window.NEX = (function(){
     let r;
     try{ r = await rpc('selecao_ver', {p_id: ID, p_evento: PREVIA ? 'previa' : 'abriu'}); }catch(e){ return erro('rede'); }
     if(!r || !r.ok) return erro(r && r.erro, r);
-    S = r; S.projetos = S.projetos || [];
+    S = r; S.projetos = S.projetos || []; S.projetos.forEach(x=>FortalPlantas.complementar(x.id,x));
     const cen = carregarCentral();
     await Promise.race([cen, new Promise(res => setTimeout(res, 2500))]);
     render();
@@ -691,7 +693,7 @@ window.NEX = (function(){
     for(const f of (p.fotos || [])) if(f && f.u && f.u !== p.capa && !PLX.ehPlanta(f)) out.push({src: f.u, t: f.t || ''});
     return out.slice(0, 40);
   }
-  function capaDe(p){ const P = CEN[p.id]; if(P && P.hero) return cImg(P, P.hero); return p.capa || (p.fotos && p.fotos[0] && p.fotos[0].u) || null; }
+  function capaDe(p){ const P = CEN[p.id]; if(P && P.hero) return cImg(P, P.hero); return p.capa || (p.fotos||[]).find(f=>!PLX.ehPlanta(f)&&!/planta|implanta/i.test(f.t||''))?.u || null; }
 
 
   // ---------- comparativo: "o cliente não gostou de um projeto" → opções parecidas lado a lado (S.cmp vem do corretor) ----------
@@ -900,12 +902,13 @@ window.NEX = (function(){
         r.append(t, b); d.appendChild(r); });
       c.appendChild(d);
     }
-    const bo = P.book ? null : bookOficial(P);
+    const permitido = !['perdizes','rev-edge-itaim'].includes(p.id);
+    const bo = P.book || !permitido ? null : bookOficial(P);
     const tours = (P.tours || []).filter(z => z && z.u);
-    if(P.book || bo || tours.length){
+    if((permitido && P.book) || bo || tours.length){
       const l = document.createElement('div'); l.className = 'pj-links';
       const lk = (href, txt) => { const a = document.createElement('a'); a.className = 'btn'; a.href = href; a.target = '_blank'; a.rel = 'noopener'; a.textContent = txt; a.addEventListener('click', () => evento('fotos', p.id)); l.appendChild(a); };
-      if(P.book || bo) lk(P.book ? 'nex/' + P.pasta + P.book : driveUrl(bo.id), 'Book do empreendimento (PDF)');
+      if(permitido && (P.book || bo)) lk(P.book ? 'nex/' + P.pasta + P.book : driveUrl(bo.id), 'Book do empreendimento (PDF)');
       for(const z of tours) lk(z.u, z.cli || z.t);     // tours 360° (decorados e tour do prédio)
       c.appendChild(l);
     }
@@ -1034,40 +1037,16 @@ window.NEX = (function(){
     const sb = document.createElement('span'); sb.className = 'st ' + st[0]; sb.textContent = st[1];
     h.append(t, sb); a.appendChild(h);
     if(meta){ const m = document.createElement('p'); m.className = 'u-m'; m.textContent = meta; a.appendChild(m); }
-    const fin=finalUn(u), an=andarN(u.an);
-    const pl = P ? planta(P,{an,fin,col:+u.col,tipo:u.tipo||null}) : null;
-    const alertaPlanta=()=>{
-      const aviso=document.createElement('p');aviso.className='u-sem';
-      aviso.textContent='Planta desta unidade em conferência. Peça a versão validada ao corretor.';a.appendChild(aviso);
-    };
-    const candidatas=(P?.plantas||[]).filter(x=>(x.de==null || an>=+x.de) && (x.ate==null || an<=+x.ate) &&
-      ((u.tipo && x.tipos?.some(t=>normT(t)===normT(u.tipo))) || (fin!=null && x.finais?.includes(fin))));
-    const alerta=P?.nota_planta_andar?.[String(an)], divergente=pl && tipoUn(u.tl) && tipoPl(pl.p.t) && tipoUn(u.tl)!==tipoPl(pl.p.t);
-    if(pl && (!confereFinal(pl.p,fin) || candidatas.length>1 || divergente || alerta || difArea(pl,u.a) ||
-        (p.id==='nex-estacao-eucaliptos' && ['p21','p24'].includes(pl.p.id)))){
-      alertaPlanta();
-    }else if(pl){
-      pl.exata=!!(pl.exata && u.a>0 && plArea(pl.p.t)!=null && Math.abs(plArea(pl.p.t)-u.a)<=.051 &&
-        !/a partir|\d\s*(?:a|até)\s*\d/i.test(pl.p.t) && u.an!=null &&
-        (pl.p.tipos?.some(t=>normT(t)===normT(u.tipo)) || (fin!=null && u.col!=null && (+u.col)+1===fin)));
-      const b = document.createElement('button'); b.type = 'button'; b.className = 'u-pl';
-      const im = document.createElement('img'); im.loading = 'lazy'; im.alt = pl.p.t; im.src = cThumb(P, pl.p.id);
-      im.addEventListener('error', () => { if(!im.dataset.f){ im.dataset.f = '1'; im.src = cImg(P, pl.p.id); } else b.remove(); });
-      const l = document.createElement('span'); l.textContent = (pl.exata && !difArea(pl, u.a) ? 'Planta' : 'Planta de referência') + ' · toque para ampliar';
-      b.append(im, l);
-      b.addEventListener('click', () => { evento('fotos', p.id); visualizador([{src: cImg(P, pl.p.id), t: pl.p.t + ' · unidade ' + u.n + (pl.exata ? '' : ' (referência ilustrativa, sujeita a confirmação)')}].concat(pl.p.decorado ? [{src: cImg(P, pl.p.decorado), t: 'Decorado · ' + pl.p.t}] : []), 0); });
-      a.appendChild(b);
-    } else {
-      const pf = plantaDasFotos(p, u);
-      if(pf?.revisar){ alertaPlanta(); }else if(pf){
-        const b = document.createElement('button'); b.type = 'button'; b.className = 'u-pl';
-        const im = document.createElement('img'); im.loading = 'lazy'; im.alt = pf.t; im.src = miniFoto(pf.src, 800);
-        im.addEventListener('error', () => { if(!im.dataset.f && im.src !== pf.src){ im.dataset.f = '1'; im.src = pf.src; } else b.remove(); });
-        const l = document.createElement('span'); l.textContent = (pf.exata ? 'Planta' : 'Planta de referência') + ' · toque para ampliar';
-        b.append(im, l);
-        b.addEventListener('click', () => { evento('fotos', p.id); visualizador([{src: pf.src, t: pf.t + ' · unidade ' + u.n + (pf.exata ? '' : ' (referência ilustrativa, sujeita a confirmação)')}], 0); });
-        a.appendChild(b);
-      }
+    const fin=finalUn(u);
+    const op=FortalPlantas.opcoes(p.id,P,p,p.material,{...u,andar:u.an,rot:fin});
+    const pf=op.length===1?op[0]:null;
+    const aviso=()=>{const el=document.createElement('p');el.className='u-sem';el.textContent='Planta em conferência. Consulte o corretor para confirmar a posição e as medidas.';a.appendChild(el);};
+    if(!pf){aviso();}else{
+      const b=document.createElement('button');b.type='button';b.className='u-pl';
+      const im=document.createElement('img');im.loading='lazy';im.alt=pf.t;im.referrerPolicy='no-referrer';im.src=pf.src;
+      im.addEventListener('error',()=>{b.remove();aviso();},{once:true});
+      const l=document.createElement('span');l.textContent=(pf.exata?'Planta':'Referência ilustrativa')+' · toque para ampliar';
+      b.append(im,l);b.addEventListener('click',()=>{evento('fotos',p.id);visualizador([{src:pf.src,t:pf.t+' · unidade '+u.n+(pf.exata?'':' · referência ilustrativa')}],0);});a.appendChild(b);
     }
     const vdU = PLX.decorado(p.material, u.a);   // vídeo do decorado da mesma metragem
     if(vdU){ const av = document.createElement('a'); av.className = 'btn u-vid'; av.href = vdU.u; av.target = '_blank'; av.rel = 'noopener'; av.textContent = 'Vídeo do decorado'; av.addEventListener('click', () => evento('fotos', p.id)); a.appendChild(av); }

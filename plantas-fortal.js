@@ -1,0 +1,138 @@
+/* Espelhos · mesma fonte e mesmas regras no envio, no PDF e na leitura da ficha. */
+(() => {
+  'use strict';
+  const arr=v=>Array.isArray(v)?v:[];
+  const texto=x=>String(x??'').trim().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+  const num=x=>Number(String(x??'').replace(',','.'));
+  const tipo=s=>{
+    s=texto(s);
+    if(/\b(lojas?|salas?|comercial|conjunto)\b/.test(s)||/^office\b/.test(s))return 'comercial';
+    if(/\bstudios?\b|\bestudios?\b/.test(s))return 'studio';
+    return s.match(/\b0?([1-9])\s*(?:dorm(?:s|itorios?)?|quartos?|d)\b/)?.[1]||'';
+  };
+  function url(s){
+    if(typeof s!=='string')return '';
+    if(/^nex\/[a-z0-9._\/-]+$/i.test(s)&&!s.includes('..'))s='/espelhos/'+s;
+    if(!/^(?:https:\/\/|\/espelhos\/)/i.test(s))return '';
+    try{
+      const u=new URL(s,location.href);
+      if(u.username||u.password||/\.(?:pdf|mp4|zip|docx?)$/i.test(u.pathname))return '';
+      if(u.protocol==='https:'||(/^\/(?:espelhos)\//.test(s)&&u.origin===location.origin))return u.href;
+    }catch{}
+    return '';
+  }
+  function faixa(t,unidade){
+    const tabela=[],frase=texto(t).replace(/\s+/g,' ');
+    // A vírgula em “final 07, 2º ao 11º andar” separa dois critérios diferentes.
+    const s=(unidade==='final'?frase.replace(/\d+\s*[º°ª]/g,'#'):frase.replace(/,\s*(?=\d+\s*[º°ª])/g,' · ')).replace(/[º°ª]/g,'');
+    if(!s)return tabela;
+    const m=unidade==='final'?s.match(/\bfina(?:l|is)\s*[:.\-]?\s*((?:\d{1,3}\b(?:\s*(?:e|a|ao|ate|,|\/|-)\s*(?=\d))?)+)/):
+      s.match(/((?:\b\d{1,2}(?:\s*(?:e|a|ao|ate|,|\/|-)\s*(?=\d))?)+)\s*(?:andar(?:es)?|pav(?:imentos?)?\b)/);
+    if(!m)return tabela;
+    for(const r of m[1].matchAll(/(\d+)(?:\s*(?:ao?|ate|-)\s*(\d+))?/g)){
+      const i=+r[1], f=+(r[2]||i);if(f<i||f-i>150)return [];
+      for(let j=i;j<=f;j++)tabela.push(j);
+    }
+    return tabela;
+  }
+  // O identificador serve apenas para localizar o arquivo entre os que o link já pode mostrar.
+  // Nenhuma URL vinda do campo de escolha é aberta.
+  function chave(s){
+    let a=2166136261,b=5381;
+    for(let i=0;i<s.length;i++){const c=s.charCodeAt(i);a=Math.imul(a^c,16777619);b=Math.imul(b,33)^c;}
+    return [a,b].map(n=>(n>>>0).toString(16).padStart(8,'0')).join('');
+  }
+  function fontes(id,P,i,material){
+    const r=[];
+    for(const p of arr(P?.plantas)){
+      if(!p?.id||!P.pasta||!/^[\w.-]+$/.test(p.id))continue;
+      const u='nex/'+P.pasta+p.id+'.jpg';
+      r.push({...p,u,t:p.t||'Planta',fin:p.finais,central:true});
+    }
+    for(const f of arr(i?.fotos))if(f?.k==='planta'||/^\s*planta\b/i.test(f?.t))r.push(f);
+    for(const f of arr(i?.plantas))if(f?.u)r.push(f);
+    for(const f of arr(material||i?.material))if(f?.tipo==='planta'&&f.u)r.push(f);
+    return r.filter(x=>!(id==='nex-estacao-eucaliptos'&&(/(?:^|\/)t?p24\.jpg(?:\?|$)/i.test(x.u)||/studio\s*24\s*m/i.test(x.t))));
+  }
+  function opcoes(id,P,i,material,u){
+    const a=num(u.a), an=u.andar==='T'?0:/^\d+$/.test(String(u.andar))?+u.andar:null;
+    const n=String(u.n), nu=n.toUpperCase().replace(/^[A-Z]{1,2}-/,'').replace(/[A-Z]$/,'');
+    const fnum=an>0&&nu.startsWith(String(an))&&/^\d{1,2}$/.test(nu.slice(String(an).length))?+nu.slice(String(an).length):null;
+    const rot=String(u.rot??'').trim(), fim=/^\d{1,3}$/.test(rot)?+rot:fnum;
+    if(!(a>0)||P?.nota_planta_andar?.[String(an)]||(fnum!=null&&fim!==fnum))return [];
+    const torreProjeto=({'cy-lis-moema-t3':'3','cy-casa-senses-apartments':'2','cy-aero-t1':'1','cy-aero-t2':'2'})[id];
+    const tr=texto(n).match(/^([a-z])-|^\d+([a-z])$/), bloco=torreProjeto||tr?.[1]||tr?.[2]||(/^(smart|infinity)$/.test(texto(u.cat))?texto(u.cat):'');
+    const preferencia=tipo(u.tl), lista=new Map();
+    for(const x of fontes(id,P,i,material)){
+      if(x.galeria)continue;
+      const src=url(x.u), t=String(x.t||'Planta').trim(), titulo=texto(t);
+      if(!src||lista.has(src)||/\b(implantacao|pavimento tipo|planta do pavimento|andar tipo|planta do andar|lazer|estacionamento|garagem|terreo geral|fachada|decorado|implantacoes)\b/.test(titulo))continue;
+      const fin=arr(x.fin).map(v=>/^\d{1,3}$/.test(String(v))?+v:NaN);
+      const fins=faixa(t,'final'), andares=faixa(t,'andar'), plantaTipo=tipo(t);
+      if(fin.some(v=>!Number.isFinite(v))||(/\bfina(?:l|is)\b/.test(titulo)&&!fins.length))continue;
+      if((fin.length&&!fin.includes(fim))||(fins.length&&!fins.includes(fim)))continue;
+      if(x.bl&&!texto(n).startsWith(texto(x.bl)))continue;
+      const torres=titulo.match(/\b(?:torres?|blocos?)\s+((?:smart|infinity|[a-z]|\d+)\b(?:\s*(?:,|\/|\be\b)\s*(?:[a-z]|\d+)\b)*)/);
+      if(/\b(?:torres?|blocos?)\b/.test(titulo)&&(!torres||!bloco||!torres[1].split(/\s*(?:,|\/|\be\b)\s*/).includes(bloco)))continue;
+      const ad=texto(x.andares), fa=faixa(ad+' andares','andar');
+      if((x.de!=null&&(an==null||an<+x.de))||(x.ate!=null&&(an==null||an>+x.ate))||
+         (andares.length&&!andares.includes(an))||(fa.length&&!fa.includes(an)))continue;
+      if(x.de==null&&ad&&/\d/.test(ad)&&!fa.length)continue;
+      if(arr(x.tipos).length&&!x.tipos.some(v=>texto(v)===texto(u.tipo)))continue;
+      if(preferencia&&plantaTipo&&preferencia!==plantaTipo)continue;
+      if(/\b(?:loja|comercial|sala|office|conjunto|vaga)\b/.test(texto(u.tl))&&plantaTipo!=='comercial')continue;
+      if(plantaTipo==='comercial'&&preferencia!=='comercial')continue;
+      const uu=texto(u.tl), acess=/\b(pcd|pne|adaptad\w*|adaptavel|acessivel)\b/;
+      if((u.pcd||acess.test(uu))&&!acess.test(titulo))continue;
+      if(acess.test(titulo)&&!u.pcd&&!acess.test(uu))continue;
+      if((u.gd||/garden/.test(uu))&&!/garden/.test(titulo))continue;
+      if(['garden','duplex','triplex','cobertura'].some(k=>titulo.includes(k)&&!uu.includes(k)))continue;
+      if(titulo.includes('terreo')&&an!==0)continue;
+      if(/\bpavimento\b/.test(titulo)&&!andares.length)continue;
+      const suites=t=>t.match(/\b(\d)\s*suites?\b/)?.[1];
+      if(suites(uu)&&suites(titulo)&&suites(uu)!==suites(titulo))continue;
+      if(suites(uu)&&/^\d$/.test(plantaTipo)&&+plantaTipo<+suites(uu))continue;
+      const das=arr(x.a).map(num).filter(v=>v>0), nominais=[...titulo.matchAll(/(\d+(?:[.,]\d+)?)\s*m[²2]/g)].map(v=>num(v[1]));
+      const medidas=das.length?das:nominais;
+      const semMedida=!medidas.length;
+      if(semMedida&&!(torres && (fin.length||fins.length)&&plantaTipo&&preferencia===plantaTipo))continue;
+      if(/a partir|metragens diferentes|pavimento do|divergencia/.test(titulo))continue;
+      const faixaArea=titulo.match(/(\d+(?:[.,]\d+)?)\s*(?:m[²2]\s*)?(?:a|ate)\s*(\d+(?:[.,]\d+)?)\s*m[²2]/);
+      if(faixaArea&&(!preferencia||preferencia!==plantaTipo||a<num(faixaArea[1])||a>num(faixaArea[2])))continue;
+      const delta=Math.min(...medidas.map(b=>Math.abs(a-b)));
+      const vinculo=!!(fin.length||fins.length||arr(x.tipos).length);
+      if(!vinculo&&(!preferencia||plantaTipo!==preferencia))continue;
+      if(x.ilustrativa&&medidas.length&&medidas.every(m=>Math.abs(a-m)>.051)&&!vinculo)continue;
+      if(/^rev-/.test(id)&&!rot&&fin.length)continue;
+      if(!faixaArea&&!semMedida&&delta>.051&&!medidas.some(v=>Number.isInteger(v)&&Math.abs(a-v)<1))continue;
+      if(!faixaArea&&nominais.length&&nominais.every(v=>Math.abs(v-a)>(Number.isInteger(v) ? .999 : .051)))continue;
+      const exata=!faixaArea&&!id.startsWith('rev-')&&vinculo&&(!bloco||!!torres||!!x.bl)&&!!rot&&an!=null&&delta<=.051&&!x.ilustrativa&&!/opcao|ampliad|referencia|ilustrativ/.test(titulo)&&medidas.length===1;
+      const key='p1_'+chave(JSON.stringify([id,n,a,String(u.andar??''),fim,src,t,fin,x.bl,x.de,x.ate]));
+      lista.set(src,{key,src,t,exata,origem:semMedida?'Metragem não informada na planta':faixaArea?'Faixa de áreas da tipologia. Confira o desenho individual.':x.fonte||'',central:x.central?x:null,vinculo});
+    }
+    let itens=[...lista.values()].sort((a,b)=>Number(b.exata)-Number(a.exata)||Number(b.vinculo)-Number(a.vinculo));
+    if(itens.length>1)itens.forEach(o=>o.exata=false);
+    return itens;
+  }
+  const resolver=(lista,k)=>k?lista.find(x=>x.key===k)||null:lista.length===1&&lista[0].vinculo?lista[0]:null;
+  function complementar(id,i,interno=false){
+    if(!i)return i;
+    if(!interno&&['perdizes','rev-edge-itaim'].includes(id)){
+      if(Array.isArray(i.material))i.material=i.material.filter(x=>x?.tipo!=='pdf'&&!/\.pdf(?:$|[?#])|book/i.test([x?.u,x?.t].join(' ')));
+      delete i.book;delete i.material_oficial;
+    }
+    const m=window.FortalAcervo||{}, c=m.capas?.[id];
+    if(id==='cy-casa-senses-apartments'&&Array.isArray(i.fotos))i.fotos=i.fotos.filter(f=>f?.k==='planta'||/fl[oó]rida|torre 2/i.test(f?.t||''));
+    if(c && (interno||c.tipo!=='portal')){
+      i.capa=c.u;i.capa_fonte=c.fonte;i.capa_titulo=c.t;
+    }else if(m.corrigir?.includes(id))i.capa=null;
+    const novas=arr(m.plantas?.[id]);
+    if(novas.length){
+      const atuais=arr(i.plantas), chaves=new Set(atuais.map(x=>x?.u+'|'+x?.t));
+      i.plantas=atuais.concat(novas.filter(x=>!chaves.has(x.u+'|'+x.t)));
+    }
+    return i;
+  }
+  function capa(id,atual,interno=false){return complementar(id,{capa:atual},interno).capa;}
+  window.FortalPlantas={opcoes,resolver,url,tipo,complementar,capa};
+})();

@@ -423,6 +423,8 @@ footer p{margin:0 0 8px}
   <div class="fi-pe" id="fi-pe"></div>
 </div>
 <a class="wa-fixo" id="wa" hidden target="_blank" rel="noopener"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.7 14.9L2 22l5.2-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.1l-.3-.2-3.1.8.8-3-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.7.8-.8 1-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.8 11.9 11.9 0 0 0 4.6 4c1.7.7 2.4.8 3.2.7.5-.1 1.5-.6 1.7-1.2s.2-1.1.1-1.2-.2-.2-.5-.3z"/></svg><span id="wa-t">Falar com o corretor</span></a>
+<script src="acervo-fortal.js?v=340a"></script>
+<script src="plantas-fortal.js?v=340a"></script>
 <script>
 // versão 202610081944
 // Central de produto — utilidades comuns (corretor e cliente)
@@ -907,6 +909,8 @@ window.NEX = (function(){
     return ZN[p.zona] && p.zona !== 'outras' ? p.zona : 'outras';
   }
   function normProj(p){
+    FortalPlantas.complementar(p.id,p);
+    if(Array.isArray(p.fal))p.fal=p.fal.filter(x=>!(x==='capa'&&p.capa)&&!(x==='planta'&&p.plantas?.length));
     const tps = (p.tps || []).map(t => ({tl: rotulo(t[0]), d: dormsDe(t[0]), amin: t[1] != null ? +t[1] : null, amax: t[2] != null ? +t[2] : null,
       p: t[3] != null ? +t[3] : null, teto: t[4] != null ? +t[4] : null, piso: t[3] != null ? +t[3] : (t[5] != null ? +t[5] : null), cl: t[6] || null, pm2: t[7] != null ? +t[7] : null}));
     const ano = p.fase === 'pronto' ? 0 : (/^(\d{4})/.exec(p.entrega || '') || [])[1];
@@ -1367,7 +1371,7 @@ window.NEX = (function(){
     $('fi-t').textContent = p.nome; $('wa').hidden = true; barraFav();
     if(!semHist) history.pushState({f: p.id}, '', '#e-' + encodeURIComponent(p.id));
     desenharFicha(p, null, null);
-    const pd = DET.has(p.id) ? Promise.resolve(DET.get(p.id)) : rpc('vitrine_ver', {p_id: ID, p_evento: PREVIA ? 'ver' : 'projeto', p_detalhe: p.id}).then(r => { const d = r && r.ok ? r.p : null; if(d) DET.set(p.id, d); return d; }).catch(() => null);
+    const pd = DET.has(p.id) ? Promise.resolve(DET.get(p.id)) : rpc('vitrine_ver', {p_id: ID, p_evento: PREVIA ? 'ver' : 'projeto', p_detalhe: p.id}).then(r => { const d = r && r.ok ? r.p : null; if(d){FortalPlantas.complementar(p.id,d); DET.set(p.id,d);} return d; }).catch(() => null);
     Promise.all([pd, Promise.race([carregarCentral(p.id), new Promise(r => setTimeout(r, 1800))])]).then(([d, P]) => { if(FI === p) desenharFicha(p, d, P || CEN[p.id] || null); });
   }
   function fecharFicha(){
@@ -1417,12 +1421,12 @@ window.NEX = (function(){
   function plantasDe(d, P){
     const out = [], vistos = new Set();
     ((d && d.plantas) || []).forEach(x => { if(!x.u || vistos.has(x.u)) return; vistos.add(x.u); out.push({src: x.u, t: x.t || 'Planta', a: Array.isArray(x.a) && x.a.length ? x.a.map(Number) : (areaTit(x.t) != null ? [areaTit(x.t)] : null)}); });
-    if(P && Array.isArray(P.plantas)) P.plantas.forEach(x => { if(!x || !x.id) return; const src = 'nex/' + NEX.img(P, x.id); if(vistos.has(src)) return; vistos.add(src); const a = areaTit(x.t); out.push({src, t: x.t || 'Planta', a: a != null ? [a] : null}); });
+    if(P && Array.isArray(P.plantas)) P.plantas.forEach(x => { if(!x || !x.id || (P.id==='nex-estacao-eucaliptos'&&x.id==='p24')) return; const src = 'nex/' + NEX.img(P, x.id); if(vistos.has(src)) return; vistos.add(src); const a = areaTit(x.t); out.push({src, t: x.t || 'Planta', a: a != null ? [a] : null}); });
     return out;
   }
   function plantasDaTp(pls, t){
     const mesmoTipo = x => { const d = dormsDe(x.t); return d == null || t.d == null || d === t.d; };
-    let r = pls.filter(x => x.a && t.amin != null && x.a.some(a => a >= t.amin - 1 && a <= t.amax + 1) && mesmoTipo(x));
+    let r = pls.filter(x => x.a && t.amin != null && x.a.some(a => a >= t.amin - (Number.isInteger(a)?.999:.051) && a <= t.amax + (Number.isInteger(a)?.999:.051)) && mesmoTipo(x));
     if(!r.length) r = pls.filter(x => !x.a && dormsDe(x.t) != null && dormsDe(x.t) === t.d);
     const vistos = new Set();
     return r.filter(x => { const k = semAc(x.t).replace(/\s*·?\s*nr\s*$/, '').trim(); if(vistos.has(k)) return false; vistos.add(k); return true; }).slice(0, 8);
@@ -1523,8 +1527,8 @@ window.NEX = (function(){
     c.appendChild(cab);
     // plantas por tipologia
     const pls = plantasDe(d, P);
-    const s1 = el('section', 'sec'); s1.appendChild(el('h3', null, ts.length === 1 ? 'A planta à venda' : 'As plantas à venda'));
-    s1.appendChild(el('p', 'sub', 'Toque na planta para ampliar. ' + (S.precos === 'apartir' ? 'O valor é o da unidade de entrada de cada uma.' : 'Os valores eu passo pelo WhatsApp.')));
+    const s1 = el('section', 'sec'); s1.appendChild(el('h3', null, ts.length === 1 ? 'Tipologia disponível' : 'Tipologias disponíveis'));
+    s1.appendChild(el('p', 'sub', 'Imagens de referência por tipologia. Confirme o final e a metragem com o corretor. ' + (S.precos === 'apartir' ? 'O valor é o da unidade de entrada de cada uma.' : 'Os valores eu passo pelo WhatsApp.')));
     const grade = el('div', 'tps');
     ts.forEach(t => {
       const cardTp = el('div', 'tp'), mp = plantasDaTp(pls, t);
@@ -1619,9 +1623,11 @@ window.NEX = (function(){
     if(lz.length){ const s = el('section', 'sec'); s.appendChild(el('h3', null, 'Lazer')); const z = el('div', 'lazer'); lz.forEach(x => z.appendChild(el('span', null, String(x).replace(/\s*\(.*\)\s*$/, '')))); s.appendChild(z); c.appendChild(s); }
     // material da construtora
     const mats = [];
+    if(!['perdizes','rev-edge-itaim'].includes(p.id)){
     if(P && P.book) mats.push({t: 'Book do empreendimento', u: 'nex/' + P.pasta + P.book});
     else { const bo = P ? bookOficial(P) : null; if(bo) mats.push({t: 'Book do empreendimento', u: driveUrl(bo.id)}); }
     ((d && d.material) || []).forEach(x => { if(!mats.some(y => y.u === x.u)) mats.push({t: x.t, u: x.u}); });
+    }
     ((P && P.tours) || []).filter(z => z && z.u).forEach(z => mats.push({t: z.cli || z.t || 'Tour 360°', u: z.u}));
     if(mats.length){
       const s = el('section', 'sec'); s.appendChild(el('h3', null, 'Material da construtora'));
