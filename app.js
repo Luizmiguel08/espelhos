@@ -11,7 +11,7 @@
   const ESP = (NO_AR || LOCAL) ? '/espelhos/' : 'https://luizmiguel08.github.io/espelhos/';
   const FN_FOTO = CFG.url + '/functions/v1/corretor-foto';
   let qcPdfCarregar=null;
-  const VERSAO = '3.2.2, de 29/12/2026';
+  const VERSAO = '3.3.0, de 29/12/2026';
   const K = {cod: 'espelhos-codigo', cor: 'espelhos-corretor', dono: 'espelhos-dono', cache: 'corretor-resumo-v2', tema: 'corretor-tema', filtro: 'corretor-filtro-v2'};
   const TZ = 'America/Sao_Paulo';
   const MQ_LARGO = matchMedia('(min-width: 1024px)');
@@ -414,6 +414,7 @@
     atualizarLateral();
     pos.length = 0;
     const html = achou.fn(achou.arg);
+    if(!mesma && achou.arg && (h.startsWith('#/p/')||h.startsWith('#/tabelas/')))f3Evento('consulta',achou.arg);
     if(html == null) return;
     const ROLOS = '.bf-faixa,.faixa-cards,.pilulas.rola,.escolha-fotos,.miniaturas,.fotos-linha,#gal,.mosaico-movel';
     const lados = mesma ? $$(ROLOS, app).map(e => e.scrollLeft) : [];
@@ -431,7 +432,7 @@
     const h = location.hash || '#/';
     if(h === '#/imoveis') return atualizarImoveis();
     if(h === '#/tabelas' || h === '#/posts') return atualizarLista(h.slice(2));
-    if(/^#\/(p|tabelas|posts)\//.test(h) || h === '#/perfil' || /^#\/comparar/.test(h) || /^#\/(avisos|enviadas|docs|mercado|escritorio|resumo|mais)/.test(h)) return;
+    if(/^#\/(p|tabelas|posts)\//.test(h) || h === '#/perfil' || /^#\/comparar/.test(h) || /^#\/(avisos|enviadas|docs|mercado|escritorio|resumo|mais|gestao)/.test(h)) return;
     const ae = document.activeElement; if(ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return;
     render();
   }
@@ -545,7 +546,7 @@
   }
   function buscaAtalho(){
     return '<div class="busca-linha"><a class="busca" href="#/imoveis" data-acao="focar-busca">' + ICO.lupa + '<span>Projeto, bairro, rua ou metrô</span></a>' +
-      '<a class="btn-filtro" href="#/imoveis" data-acao="abrir-filtros" aria-label="Filtro completo: preço, dormitórios, metragem, entrega, região e mais">' + ICO.filtro + '<span class="so-largo">Filtros</span></a></div>';
+      '<a class="btn-filtro" href="#/imoveis" data-acao="abrir-filtros" aria-label="Filtro completo: preço, dormitórios, metragem, entrega, região e mais">' + ICO.filtro + '<span class="so-largo">Filtros</span></a>' + busca33Atalho() + '</div>';
   }
   // ================= promoção do mês =================
   // corretor_promocoes: um card por projeto, as unidades em promoção e as campanhas; fica guardado para abrir sem internet
@@ -1198,7 +1199,7 @@
       '<div class="busca-linha"><label class="busca"><span class="sr">Buscar projeto, bairro, rua ou metrô</span>' + ICO.lupa +
       '<input id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="Projeto, bairro, rua ou metrô" value="' + esc(f.q) + '" data-input="q">' +
       '<button type="button" class="limpar" data-acao="limpar-q" aria-label="Limpar a busca"' + (f.q ? '' : ' hidden') + '>' + ICO.fechar + '</button></label>' +
-      '<button type="button" class="btn-filtro so-estreito' + (n ? ' ligado' : '') + '" id="btn-filtros" data-acao="abrir-filtros" aria-label="' + (n ? 'Filtros, ' + n + (n === 1 ? ' ligado' : ' ligados') : 'Filtros') + '">' + ICO.filtro + (n ? '<span class="bolha" aria-hidden="true">' + n + '</span>' : '') + '</button></div>' +
+      '<button type="button" class="btn-filtro so-estreito' + (n ? ' ligado' : '') + '" id="btn-filtros" data-acao="abrir-filtros" aria-label="' + (n ? 'Filtros, ' + n + (n === 1 ? ' ligado' : ' ligados') : 'Filtros') + '">' + ICO.filtro + (n ? '<span class="bolha" aria-hidden="true">' + n + '</span>' : '') + '</button>' + busca33Atalho() + '</div>' +
       '<div class="imv-grade topo-f">' +
       '<div class="imv-col"><div id="imv-fbar">' + (largo() ? formFiltrosHtml() : fbarHtml()) + '</div><div id="imv-chips"></div><div id="imv-pag"></div>' +
       '<div class="contagem"><p id="imv-n" aria-live="polite"></p>' + (largo() ? '' : '<label class="sr" for="ordem">Ordenar por</label><select id="ordem" data-input="ordem" class="sel">' + ordemOpts(f) + '</select>') + '</div>' +
@@ -2687,6 +2688,7 @@
   async function abrirUnidadeEsp(id, n){
     const p = S.byId.get(id), ch = S.det.get(id), det = ch && ch.v; if(!p || !det) return;
     const a = (det.dados.unidades || []).find(x => String(x[0]) === String(n)); if(!a) return;
+    f3Evento('consulta',id);
     const c0 = S.centralV.has(id) ? S.centralV.get(id) : undefined;
     if(S.fe && !feAberto(id, n)) S.fe = null;   // rascunho de outra unidade não vale aqui
     abrirFolha('un', 'Unidade ' + n + (a[4] != null && a[4] !== '' ? ', ' + andarTxt(a[4]) : ''), '', unidadePeHtml(p, a), 'folha-un');
@@ -3226,6 +3228,7 @@
       em: new Date().toISOString(), auto: !!e.auto, alvo: e.auto ? (numBR(e.alvo) || null) : null};
     if(erroPers(pz)){ feErro(erroPers(pz)); return false; }
     if(!persGravar(e.pid, e.n, pz)){ feErro('Não consegui guardar neste aparelho. Confira se o navegador não está em modo privado.'); return false; }
+    f3Evento('simulacao',e.pid);
     S.fe = null;
     if(!silencioso){ feRedesenhar(); toast('Fluxo salvo. Toque em Mandar para enviar ao cliente com ele.', 4200); }
     return true;
@@ -4211,7 +4214,7 @@
     if(box.dataset.v !== html){ box.innerHTML = html; box.dataset.v = html; }
     $$('[data-aba]', box).forEach(a => { if(a.dataset.aba === abaAtual) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     const mais = $('#nav [data-aba="mais"]');
-    if(mais){ const naMais = ['mais', 'radar', 'comparar', 'posts', 'avisos', 'enviadas', 'docs', 'resumo', 'escritorio', 'auditoria', 'perfil'].includes(abaAtual); if(naMais) mais.setAttribute('aria-current', 'page'); else mais.removeAttribute('aria-current'); }
+    if(mais){ const naMais = ['mais', 'radar', 'comparar', 'posts', 'avisos', 'enviadas', 'docs', 'resumo', 'escritorio', 'auditoria', 'gestao', 'perfil'].includes(abaAtual); if(naMais) mais.setAttribute('aria-current', 'page'); else mais.removeAttribute('aria-current'); }
   }
   const _atualizarLateral = atualizarLateral;
   atualizarLateral = function(){ _atualizarLateral(); atualizarNavX(); };
@@ -4460,10 +4463,10 @@
   const dcGeralChave = c => 'geral-' + slug(c.id);
 
 
-  const qcAlertas=new Map([{"id":"vtc-on-vila-olimpia","alerta":"O memorial vinculado identifica ON Alvorada 183, de outro endereço. O arquivo foi retirado da consulta até a validação da incorporadora.","classe":"memorial","ocultar":true},{"id":"raj-mendes","alerta":"A ficha indica Rua Almería, 491. O memorial traz 485, também citado como sede da SPE. Confirme o número do empreendimento antes de divulgar.","classe":"memorial","ocultar":false},{"id":"consolacao","alerta":"O arquivo do memorial indica R02 no nome e R01 no texto. Confirme a versão vigente com a incorporadora antes do envio.","classe":"memorial","ocultar":false},{"id":"vtc-vn-alvaro-rodrigues","alerta":"O arquivo cadastrado como memorial é uma minuta de convenção de condomínio. Confirme o memorial correto e a versão aprovada da convenção.","classe":"memorial","ocultar":false},{"id":"lv-alive-a","alerta":"Arquivo identificado como prévia do memorial. Confirmar a versão definitiva e a torre antes da proposta.","ocultar":false},{"id":"lv-alive-b","alerta":"Arquivo identificado como prévia do memorial. Confirmar a versão definitiva e a torre antes da proposta.","ocultar":false},{"id":"lv-alive-c","alerta":"Arquivo identificado como prévia do memorial. Confirmar a versão definitiva e a torre antes da proposta.","ocultar":false},{"id":"vtc-on-pixel-vila-mariana","alerta":"Há mais de uma versão do memorial no cadastro. A consulta mostra apenas pontos em comum entre os arquivos. Confirmar a versão vigente.","ocultar":false},{"id":"ez-town-by-lindenberg","alerta":"O book consultado pela IA é preliminar. Confirme com a incorporadora a versão e os dados da unidade.","ocultar":false}].map(x=>[x.id,x]));
+  const qcAlertas=new Map([{"id":"vtc-evolution","alerta":"O arquivo de convenção identifica um Memorial de Vendas do ON Vila Olímpia. A consulta exclui esse arquivo até a conferência da incorporadora.","classe":"convencao","ocultar":true},{"id":"vtc-on-jardins","alerta":"O arquivo de convenção identifica Condomínio Housi Jardins. A consulta exclui esse arquivo até a confirmação de que corresponde ao empreendimento.","classe":"convencao","ocultar":true},{"id":"vtc-on-vila-olimpia","alerta":"O memorial vinculado identifica ON Alvorada 183, de outro endereço. O arquivo foi retirado da consulta até a validação da incorporadora.","classe":"memorial","ocultar":true},{"id":"raj-mendes","alerta":"A ficha indica Rua Almería, 491. O memorial traz 485, também citado como sede da SPE. Confirme o número do empreendimento antes de divulgar.","classe":"memorial","ocultar":false},{"id":"consolacao","alerta":"O arquivo do memorial indica R02 no nome e R01 no texto. Confirme a versão vigente com a incorporadora antes do envio.","classe":"memorial","ocultar":false},{"id":"vtc-vn-alvaro-rodrigues","alerta":"O arquivo cadastrado como memorial é uma minuta de convenção de condomínio. Confirme o memorial correto e a versão aprovada da convenção.","classe":"memorial","ocultar":false},{"id":"lv-alive-a","alerta":"Arquivo identificado como prévia do memorial. Confirmar a versão definitiva e a torre antes da proposta.","ocultar":false},{"id":"lv-alive-b","alerta":"Arquivo identificado como prévia do memorial. Confirmar a versão definitiva e a torre antes da proposta.","ocultar":false},{"id":"lv-alive-c","alerta":"Arquivo identificado como prévia do memorial. Confirmar a versão definitiva e a torre antes da proposta.","ocultar":false},{"id":"vtc-on-pixel-vila-mariana","alerta":"Há mais de uma versão do memorial no cadastro. A consulta mostra apenas pontos em comum entre os arquivos. Confirmar a versão vigente.","ocultar":false},{"id":"ez-town-by-lindenberg","alerta":"O book consultado pela IA é preliminar. Confirme com a incorporadora a versão e os dados da unidade.","ocultar":false}].map(x=>[x.id,x]));
   const qcAviso=id=>qcAlertas.has(id)?'<div class="qc-doc-aviso"><b>Conferir com a incorporadora</b><br>'+esc(qcAlertas.get(id).alerta)+'</div>':'';
   function qcFiltrarDocs(p){
-    if(qcAlertas.get(p?.id)?.ocultar&&Array.isArray(p.docs))p.docs=p.docs.filter(x=>!(x?.c==='memorial'&&x.d==='13/04/2024'&&x.x==='pdf'&&!x.u));
+    if(qcAlertas.get(p?.id)?.ocultar&&Array.isArray(p.docs))p.docs=p.docs.filter(x=>!f3iaVeto(p.id,x?.id)&&!(p.id==='vtc-on-vila-olimpia'&&x?.c==='memorial'&&x.d==='13/04/2024'&&x.x==='pdf'&&!x.u));
     return p;
   }
   function qcLimpar(det){if(det?.docs?.projeto)qcFiltrarDocs(det.docs.projeto);return det;}
@@ -8254,7 +8257,7 @@
     ACOES_X['pr-voltar'] = () => { const s = pr; if(!s) return; fecharFolhas(); abrirUnidadeEsp(s.pid, s.n); };
     ACOES_X['pr-conferir'] = () => { conferir(); };
     ACOES_X['pr-copiar'] = (el, ev) => { if(liberado(ev, false)) copiar(texto(), 'Texto copiado. É só colar no WhatsApp.'); };
-    ACOES_X['pr-baixar'] = (el, ev) => { if(liberado(ev, true)){ salvarBlob(pr.blob, nomeArq()); toast('Imagem salva.'); } };
+    ACOES_X['pr-baixar'] = (el, ev) => { if(liberado(ev, true)){ salvarBlob(pr.blob, nomeArq()); f3Evento('imagem',pr.pid); toast('Imagem salva.'); } };
     ACOES_X['pr-mandar'] = (el, ev) => mandar(el, ev);
     INPUTS_X['pr-fx'] = el => {
       if(!pr) return;
@@ -9683,6 +9686,7 @@
       }
       const linha = (label, value) => '<div><dt>' + label + '</dt><dd>' + value + '</dd></div>';
       const pct = x => numero(x) + '%';
+      if(p&&unidade()&&typeof f3Evento==='function')f3Evento('simulacao',p.id);
       out.innerHTML = '<dl class="ia-result">' + linha('Saldo por mês', moeda(r.saldo)) +
         linha('Receita bruta mensal', moeda(r.bruto)) + linha('Resultado operacional mensal', moeda(r.operacional)) +
         linha('Custo total de aquisição', moeda(r.investido)) + linha('Retorno operacional anual', pct(r.anual)) +
@@ -9791,7 +9795,7 @@
   async function iaWebPedir(pergunta, contexto, sinal, fontesDoc=[]){
     if(!S.cod) return {erro:'Entre novamente para consultar a IA.'};
     if(!pergunta || pergunta.length > iaWebLim) return {erro:'Escreva de 1 a ' + iaWebLim + ' caracteres.'};
-    if(iaWebSensivel(pergunta) || (String(S.cod).length >= 4 && pergunta.toLowerCase().includes(String(S.cod).toLowerCase())))
+    if(iaWebSensivel(pergunta) || (typeof f3iaBloquear==='function'&&f3iaBloquear(pergunta)) || (String(S.cod).length >= 4 && pergunta.toLowerCase().includes(String(S.cod).toLowerCase())))
       return {erro:'Retire dados pessoais, contatos e códigos de acesso antes de enviar.'};
     if(!contexto || JSON.stringify(contexto).length > 4500) return {erro:'Reabra o projeto para atualizar os dados da consulta.'};
     const r = await fetch(CFG.url + '/functions/v1/espelhos-assistente', {
@@ -9820,7 +9824,8 @@
     const ls = r.fontes.map(f => '<li><a target="_blank" rel="noopener noreferrer nofollow" referrerpolicy="no-referrer" href="' +
       esc(f.url) + '">' + esc(f.titulo || f.dominio) + (f.titulo ? '<small>' + esc(f.dominio) + '</small>' : '') + '</a></li>').join('');
     return '<article class="ia-web-turn"><div class="ia-eu"><p>' + esc(txt) + '</p></div>' +
-      '<h3 class="ia-sub">Resposta da IA</h3><div class="ia-web-texto" dir="auto">' + esc(resposta) + '</div>' +
+      '<h3 class="ia-sub">Resposta da IA</h3><div class="ia-web-texto" dir="auto">' + (trechos.length ? f3iaCitar(resposta,trechos) : esc(resposta)) + '</div>' +
+      (trechos.length&&f3iaLocacao(txt)?'<p class="esp-ia-fato">'+esc(f3iaLocAviso)+'</p>':'')+
       (trechos.length?'<h4 class="ia-sub">Trechos enviados à IA</h4>'+qcFonteHtml(trechos):ls ? '<h4 class="ia-sub">Fontes</h4><ol class="ia-web-fontes">' + ls + '</ol>' :
         '<p class="ia-nota">Nenhuma fonte web foi anexada a esta resposta.</p>') +
       '<p class="ia-nota">Confira os valores no espelho e as referências antes de apresentar ao cliente.</p></article>';
@@ -9837,33 +9842,34 @@
   }
   ACOES_X['ia-web'] = el => {
     const origem = el.closest('#folha-un');
-    const p = origem ? S.byId.get(origem.dataset.pid) : (el.dataset.p?S.byId.get(el.dataset.p):iaProjeto());
+    const p = origem ? S.byId.get(origem.dataset.pid) : (el.dataset?.p?S.byId.get(el.dataset.p):iaProjeto());
+    if(el.dataset?.p&&!p)return toast('O projeto não foi encontrado. Reabra a ficha.');
     if(origem && (!p || feAberto(p.id,origem.dataset.n))) return toast('Salve ou cancele a edição antes de consultar a IA.');
     const marcadas = p && S.ui.tabSel.get(p.id);
-    const n = origem ? origem.dataset.n : el.dataset.doc==='1'?null:marcadas?.size === 1 ? [...marcadas][0] : null;
+    const n = origem ? origem.dataset.n : marcadas?.size === 1 ? [...marcadas][0] : null;
     const contexto = iaWebContexto(p,n);
     if(!contexto) return toast('Confira se a unidade está disponível e reabra a ficha.');
     const txt = $('#ia-q')?.value || '';
     const nome = [contexto.projeto?.nome, contexto.unidade ? 'Unidade ' + contexto.unidade.numero : ''].filter(Boolean).join(' · ');
     const sugestao = p ? 'Pesquise aluguéis anunciados na região com fontes e datas. Separe os comparáveis por área e indique o que falta conferir.' :
       'Que informações devo conferir antes de apresentar uma simulação de aluguel a um investidor?';
-    const corpo = '<div class="ia-web-info"><p><b>' + esc(nome || 'Resumo do estoque') + '</b></p>' +
-      '<p class="ia-nota">A IA pode pesquisar na web. Cada envio é uma consulta independente e inclui a pergunta e os dados abaixo.</p>' +
-      '<details><summary>Ver dados da consulta</summary>' + iaWebExibirContexto(contexto) + '</details>' +
-      '<button class="pilula peq" type="button" id="ia-web-ex">' + esc(sugestao) + '</button></div>' +
-      (p?qcAviso(p.id)+'<div id="qc-fontes"></div>':'')+'<div id="ia-web-log" role="log" aria-live="polite"></div>';
+    const corpo = '<div class="ia-web-info"><p><b id="esp-ia-nome">' + esc(nome || 'Resumo do estoque') + '</b></p>' +
+      (p?'<div id="esp-ia"></div><div id="esp-ia-perguntas" role="group" aria-label="Preparar uma pergunta"></div>':'')+
+      '<details><summary>Ver dados da consulta</summary><div id="esp-ia-ctx">' + iaWebExibirContexto(contexto) + '</div></details>' +
+      '<button class="pilula peq" type="button" id="ia-web-ex">' + esc(p?'Pesquisar aluguéis na web':sugestao) + '</button></div>' +
+      (p?qcAviso(p.id):'')+'<div id="qc-fontes"></div>'+'<div id="ia-web-log" role="log" aria-live="polite"></div>';
     const pe = '<form id="ia-web-form" autocomplete="off"><label class="campo" for="ia-web-q">Pergunta para a IA</label>' +
       '<textarea class="ia-web-q" id="ia-web-q" rows="2" maxlength="' + iaWebLim + '" required autocapitalize="sentences" spellcheck="false" aria-describedby="ia-web-aviso" placeholder="O que você quer analisar?"></textarea>' +
-      '<p id="ia-web-aviso" class="ia-nota">Não envie nomes, contatos, dados pessoais ou códigos.</p>' +
+      '<p id="ia-web-aviso" class="ia-nota">Não envie nomes, contatos, dados pessoais ou códigos. Cada envio é uma consulta independente.</p>' +
       '<p id="ia-web-estado" class="ia-nota" role="status"></p><div class="ia-web-btns">' +
       (origem ? '<button type="button" class="btn" data-acao="ia-sim-voltar" data-p="' + esc(p.id) + '" data-n="' + esc(n) + '">Voltar à unidade</button>' :
         '<button type="button" class="btn" data-acao="ia-abrir">Busca comum</button>') +
       '<button class="btn btn-pri" type="submit">Enviar à IA</button></div></form>';
-    abrirFolha('ia-web','Consultar IA',corpo,pe,'folha-alta folha-ia-web');
+    abrirFolha('ia-web',p?'Especialista do projeto':'Consultar IA',corpo,pe,'folha-alta folha-ia-web');
     const d = $('#folha-ia-web'), q = $('#ia-web-q'), form = $('#ia-web-form'), botao = form.querySelector('button[type="submit"]');
     const estado = $('#ia-web-estado'), log = $('#ia-web-log');
     q.value = txt;
-    const leituras=qcDocumentos(p,d,q,el.dataset.doc==='1');
+    const leituras=qcDocumentos(p,d,q,!!p,contexto);
     let pendente = null;
     $('#ia-web-ex').addEventListener('click', () => {
       if(pendente) return;
@@ -9881,14 +9887,16 @@
       const ctl = new AbortController(), cod = S.cod;
       pendente = ctl;
       const timer = setTimeout(() => ctl.abort(), 60000);
-      botao.disabled = true; q.readOnly = true;
+      botao.disabled = true; q.readOnly = true; leituras.travar?.(true);
       estado.textContent = 'Consultando a IA…';
       try{
         const r = await iaWebPedir(pergunta, contexto, ctl.signal,trechos);
         if(!d.isConnected || S.cod !== cod) return;
         if(r.erro){ estado.textContent = r.erro; return; }
         q.value = '';
-        log.insertAdjacentHTML('beforeend',iaWebResposta(pergunta,r,trechos));leituras.mostrar?.();
+        const rotulo=p?[contexto.projeto?.nome,contexto.unidade?'Unidade '+contexto.unidade.numero:'Projeto',trechos.length?'Ficha e documentos':'Sem documentos'].filter(Boolean).join(' · '):'';
+        log.insertAdjacentHTML('beforeend',iaWebResposta(pergunta,r,trechos).replace('<h3 class="ia-sub">Resposta da IA</h3>',()=>'<h3 class="ia-sub">'+esc(rotulo||'Resposta da IA')+'</h3>'));leituras.mostrar?.();
+        if(p&&typeof f3Evento==='function'){try{Promise.resolve(f3Evento('ia',p.id)).catch(()=>{});}catch(e){}}
         if(log.children.length > 5) log.firstElementChild.remove();
         log.lastElementChild.scrollIntoView({block:'start'});
         estado.textContent = r.restantes == null ? '' : 'Consultas restantes · ' + r.restantes;
@@ -9896,7 +9904,7 @@
         if(d.isConnected) estado.textContent = ctl.signal.aborted ? 'A consulta demorou mais de um minuto. Tente novamente depois.' :
           'Não consegui consultar a IA. Confira sua conexão ou use a busca comum.';
       }finally{
-        clearTimeout(timer); pendente = null; botao.disabled = false; q.readOnly = false;
+        clearTimeout(timer); pendente = null; botao.disabled = false; q.readOnly = false; leituras.travar?.(false);
       }
     });
   };
@@ -10280,7 +10288,7 @@
       if(st.aguarda){el.innerHTML='<p class="nota" role="status" aria-busy="true">'+esc(st.aguarda)+'</p>';return;}
       if(!liberado()||!st.linhas){el.innerHTML=av||'<p class="nota">Acesso reservado à administração.</p>';return;}
       if(st.detalhe){el.innerHTML=av+conferirTela();listaUnidades();return;}
-      el.innerHTML=av+topo()+'<div id="qc-gestao">'+qcBloco()+'</div><input class="au-q" type="search" data-input="au-q" aria-label="Buscar projeto" placeholder="Projeto, construtora ou bairro" value="'+esc(st.q)+'"><div id="au-lista"></div>';
+      el.innerHTML=av+topo()+'<div class="g33-nav"><a href="#/gestao/pendencias">Monitor automático</a><a href="#/gestao">Desempenho comercial</a></div><div id="qc-gestao">'+qcBloco()+'</div><input class="au-q" type="search" data-input="au-q" aria-label="Buscar projeto" placeholder="Projeto, construtora ou bairro" value="'+esc(st.q)+'"><div id="au-lista"></div>';
       lista();
     }
     function negar(){
@@ -10660,7 +10668,7 @@
     function add(u,t,sub,k){
       u=qcLink(u);if(!u)return;
       const id=/\/(?:file\/d|folders|d)\/([\w-]{10,})|[?&]id=([\w-]{10,})/.exec(u);
-      const chave=id?(id[1]||id[2]):u;
+      const chave=id?(id[1]||id[2]):u; if(f3iaVeto(p.id,chave))return;
       if(vistos.has(chave))return;
       vistos.add(chave);docs.push({u,t:String(t||'Documento'),sub:String(sub||''),k});
     }
@@ -10706,6 +10714,7 @@
     try{
       const [det,c,idx]=await Promise.all([detalhe(id),fichaCentral(id),mtIndiceCentral()]);
       if(!ok())return;
+      f3Evento('material',p.id);
       const {pl,docs,bk}=qcMateriais(p,det,c),fotos=fotosDoProjeto(det,c),modo=modoTabela(p,det);
       const livres=det.dados.unidades.filter(a=>a[6]==='disponivel');
       const itensFx=livres.map(a=>{
@@ -10787,14 +10796,12 @@
   // Trechos visíveis antes do envio. O modelo recebe somente texto e título, sem endereços de arquivos.
   function qcTexto(v,max=1300){
     const s=String(v||'').replace(/[\u0000-\u001f\u007f]+/g,' ').replace(/\s+/g,' ').trim();
-    if(!s||iaWebSensivel(s)||/https?:\/\/|www\.|@|(?:cpf|cnpj|cnh|celular|contratante|comprador|testemunha|assinatura digital|representante legal|dados pessoais|inscrito no|inscrita no|telefone|whatsapp|rg\b|senha|token|e-?mail)\b/i.test(s)||S.cod&&String(S.cod).length>=4&&s.toLowerCase().includes(String(S.cod).toLowerCase()))return '';
+    if(!s||f3iaBloquear(s)||iaWebSensivel(s)||/https?:\/\/|www\.|@|(?:cpf|cnpj|cnh|celular|contratante|comprador|testemunha|assinatura digital|representante legal|dados pessoais|inscrito no|inscrita no|telefone|whatsapp|\brg\b|senha|token|e-?mail)\b/i.test(s)||S.cod&&String(S.cod).length>=4&&s.toLowerCase().includes(String(S.cod).toLowerCase()))return '';
     return s.slice(0,max);
   }
   function qcRelevantes(ls,pergunta){
-    const tokens=[...new Set(norm(pergunta).split(/[^a-z0-9]+/).filter(t=>t.length>=3&&!/^(que|das|dos|com|para|qual|quais|uma|tem|sobre|por|esse|esta|este|mostre|projeto|segundo|diz|como|meu|meus|minha|quando|pelo|pode|corretor|essa)$/.test(t)))];
-    const peso=x=>{const a=norm(x.fonte),b=norm(x.trecho);return (x.aviso?1000:0)+(x.mem?1:0)+tokens.reduce((s,t)=>s+(a.includes(t)?4:0)+(b.includes(t)?2:0),0);};
     let custo=2;const r=[];
-    for(const s of ls.slice().sort((a,b)=>peso(b)-peso(a))){
+    for(const s of f3iaOrdem(ls,pergunta)){
       if(r.length>=6)break;
       if(!s.fonte||!s.trecho)continue;
       const n=JSON.stringify({fonte:s.fonte,trecho:s.trecho}).length+1;
@@ -10826,12 +10833,12 @@
       return itens;
     }finally{await task.destroy().catch(()=>{});}
   }
-  function qcDocumentos(p,d,q,iniciar){
+  function qcDocumentos(p,d,q,iniciar,ctx){
     const alvo=$('#qc-fontes',d),codigo=S.cod;
     if(!alvo)return {ler:()=>[]};
     if(!p){
       const lista=(S.P||[]).slice().sort((a,b)=>String(a.nome).localeCompare(String(b.nome),'pt-BR'));
-      alvo.innerHTML='<details class="qc-fonte"><summary>Consultar os documentos de um projeto</summary><input class="au-q" type="search" autocomplete="off" placeholder="Nome do projeto ou bairro" aria-label="Pesquisar projeto para a IA"><div class="qc-seletor"></div><p class="nota">Selecione o projeto para iniciar uma consulta com a ficha e os documentos disponíveis.</p></details>';
+      alvo.innerHTML='<p class="ia-nota">A IA pode pesquisar na web. Escolha um projeto para examinar a ficha e os documentos.</p><details class="qc-fonte"><summary>Escolher um projeto e consultar documentos</summary><input class="au-q" type="search" autocomplete="off" placeholder="Nome do projeto ou bairro" aria-label="Pesquisar projeto para a IA"><div class="qc-seletor"></div><p class="nota">Selecione o projeto para iniciar uma consulta com a ficha e os documentos disponíveis.</p></details>';
       const campo=$('input',alvo),opts=$('.qc-seletor',alvo);
       function procurar(){
         const termo=norm(campo.value).trim().split(/\s+/);
@@ -10849,24 +10856,25 @@
     }
     const estado={lista:[],local:[],pendente:true,falha:false,doc:false};
     const ativo=()=>d.isConnected&&S.cod===codigo;
-    alvo.innerHTML='<label class="qc-check"><input type="checkbox" id="qc-usar" '+(iniciar?'checked':'')+'> Consultar a ficha e os documentos</label><div id="qc-leitura"><p class="ia-nota">Na consulta documental a pesquisa na web fica desligada. A IA recebe somente os trechos selecionados abaixo e os dados da consulta.</p><div class="qc-cols"><button class="btn btn-peq" type="button" id="qc-exemplo">O que consta nos documentos?</button></div><div id="qc-estado" class="nota" role="status"></div><div id="qc-preview"></div><details class="qc-fonte"><summary>Consultar outro PDF comercial</summary><p class="nota">Use apenas material deste projeto autorizado para consulta. O PDF é lido neste aparelho. Confira cada trecho antes de marcar o envio. Não use contratos assinados nem documentos pessoais. Até 25 MB e 160 páginas com texto.</p><div id="qc-pdfs"></div><input class="au-q" id="qc-arq" type="file" accept=".pdf,application/pdf" aria-label="Escolher PDF comercial"><p id="qc-local" class="nota" role="status"></p></details></div>';
+    alvo.innerHTML='<label class="qc-check"><input type="checkbox" id="qc-usar" '+(iniciar?'checked':'')+'> Consultar a ficha e os documentos</label><p id="esp-ia-modo" class="ia-nota"></p><div id="qc-leitura"><p id="esp-ia-locacao" class="esp-ia-fato" hidden></p><label class="esp-ia-label" hidden>Priorizar material<select id="esp-ia-filtro"></select></label><div id="qc-estado" class="nota" role="status"></div><div id="qc-preview"></div><details class="qc-fonte"><summary>Consultar outro PDF comercial</summary><p class="nota">Use apenas material deste projeto autorizado para consulta. O PDF é lido neste aparelho. Confira cada trecho antes de marcar o envio. Não use contratos assinados nem documentos pessoais. Até 25 MB e 160 páginas com texto.</p><div id="qc-pdfs"></div><input class="au-q" id="qc-arq" type="file" accept=".pdf,application/pdf" aria-label="Escolher PDF comercial"><p id="qc-local" class="nota" role="status"></p></details></div>';
     const on=$('#qc-usar',d),corpo=$('#qc-leitura',d),preview=$('#qc-preview',d),msg=$('#qc-estado',d),arquivo=$('#qc-arq',d),local=$('#qc-local',d);
+    const controle=f3iaControle(p,d,q,ctx);
     function selecionados(){
       if(!on.checked)return [];
-      return qcRelevantes(estado.local.length?[...estado.lista.filter(x=>x.aviso),...estado.local]:estado.lista,q.value);
+      return controle.selecionar(estado);
     }
     function mostrar(){
       corpo.hidden=!on.checked;
+      $('#esp-ia-modo',d).textContent=on.checked?'Sem pesquisa na web. Confira as fontes abaixo. Só o envio consome uma consulta.':'A IA pode pesquisar na web. Enviaremos a pergunta e os dados da consulta, sem os documentos.';
       if(!on.checked)return;
       const ls=selecionados(),n=estado.lista.filter(x=>x.mem&&!x.aviso).length;
-      msg.textContent=estado.pendente?'Consultando o material deste projeto…':estado.local.length?'PDF selecionado · '+ls.length+' trechos para conferir.':(estado.falha?'Catálogo de memoriais indisponível. ':n?n+' trechos do acervo disponíveis. ':'Sem trechos de documento no catálogo deste projeto. ')+(ls.length?ls.length+' trechos selecionados conforme a pergunta.':'Nenhum trecho com texto disponível.');
-      preview.innerHTML=qcFonteHtml(ls)+(estado.local.length?'<label class="qc-check"><input type="checkbox" id="qc-confirmar"> Conferi os trechos e autorizo o envio à IA</label><button type="button" class="btn btn-peq" id="qc-retirar">Retirar PDF</button>':'');
+      msg.textContent=estado.pendente?'Consultando o material deste projeto…':estado.local.length?'PDF selecionado · '+ls.length+' trechos para conferir.':(estado.falha?'Catálogo documental indisponível. ':n?n+' trechos do acervo disponíveis. ':'Sem trechos de documento no catálogo deste projeto. ')+(ls.length?ls.length+' trechos selecionados conforme a pergunta.':'Nenhum trecho com texto disponível.');
+      preview.innerHTML=(estado.local.length?qcFonteHtml(ls):'<details class="esp-ia-fontes"><summary>Ver fontes selecionadas · '+ls.length+'</summary>'+qcFonteHtml(ls)+'</details>')+(estado.local.length?'<label class="qc-check"><input type="checkbox" id="qc-confirmar"> Conferi os trechos e autorizo o envio à IA</label><button type="button" class="btn btn-peq" id="qc-retirar">Retirar PDF</button>':'');
       const ret=$('#qc-retirar',d);if(ret)ret.onclick=()=>{estado.local=[];arquivo.value='';local.textContent='';mostrar();};
     }
     on.onchange=mostrar;q.addEventListener('input',mostrar);
-    $('#qc-exemplo',d).onclick=()=>{q.value='Quais características o material confirma? Cite as seções e explique o que preciso conferir antes de apresentar o projeto.';mostrar();q.focus();};
     async function lerPdf(obter,nome){
-      if(estado.pendente||estado.doc)return;
+      if(estado.pendente||estado.doc||q.readOnly)return;
       estado.doc=true;estado.local=[];mostrar();local.textContent='Lendo o PDF no aparelho…';arquivo.disabled=true;
       try{
         const buf=await obter();if(!ativo())return;
@@ -10888,15 +10896,17 @@
       const projeto=r?.projeto===p.id;
       estado.falha=!projeto||!Array.isArray(r?.trechos);
       for(const x of projeto?qcLista(r.trechos):[]){
+        if(!x||f3iaVeto(p.id,x.doc_id))continue;
         const trecho=qcTexto(x.texto),fonte=qcTexto([x.titulo,x.secao,x.pagina?'pág. '+x.pagina:''].filter(Boolean).join(' · '),184);
-        if(fonte&&trecho)estado.lista.push({fonte,trecho,mem:true,aviso:/confer.ncia necess.ria/i.test(x.secao),u:qcLink(x.url)||(idDrive(x.doc_id)?driveArq(x.doc_id):null)});
+        if(fonte&&trecho)estado.lista.push({fonte,trecho,grupo:f3iaDoc(x),mem:true,aviso:/confer.ncia necess.ria/i.test(x.secao),u:qcLink(x.url)||(idDrive(x.doc_id)?driveArq(x.doc_id):null)});
       }
       const alerta=qcAlertas.get(p.id);
       if(alerta&&!estado.lista.some(x=>x.aviso))estado.lista.unshift({aviso:true,fonte:'Conferência necessária',trecho:alerta.alerta});
       if(det?.dados&&det.id===p.id){
-        const linhas=qcLista(c?.fatos).length?c.fatos:fichaTecnicaAuto(p,det);
-        const pares=linhas.filter(a=>Array.isArray(a)&&a[0]&&a[1]!=null).map(a=>qcTexto(a[0]+' — '+a[1],200)).filter(Boolean);
-        for(let i=0;i<pares.length;i+=5)estado.lista.push({fonte:'Ficha do projeto · '+p.nome,trecho:pares.slice(i,i+5).join('. ')});
+        estado.lista.push(...f3iaFicha(p,det,c));
+      }
+      controle.carregar(det,c,estado.lista,mostrar);
+      if(det?.dados&&det.id===p.id){
         const {docs}=qcMateriais(p,det,c);
         const publicos=docs.filter(x=>{
           const u=new URL(x.u);
@@ -10912,13 +10922,814 @@
         });
       }
     })().catch(()=>{estado.falha=true;}).finally(()=>{estado.pendente=false;if(ativo())mostrar();});
-    return {mostrar,ler:()=>{
+    return {mostrar,travar:v=>{controle.travar(v);arquivo.disabled=v||estado.doc;},ler:()=>{
+      controle.validar();
       if(!on.checked)return [];
       if(estado.pendente||estado.doc)throw Error('Aguarde a leitura do material.');
       if(estado.local.length&&!$('#qc-confirmar',d)?.checked)throw Error('Confira os trechos selecionados e autorize o envio à IA.');
       const ls=selecionados();
       if(!ls.some(x=>!x.aviso))throw Error('Nenhum texto disponível. Adicione um PDF comercial ou desmarque a consulta documental.');
       return ls;
+    }};
+  }
+
+
+  // Contagem por projeto e dia. O registro nunca interfere no atendimento.
+  const f3Ultimos = new Map();
+  function f3Evento(tipo,id){
+    if(!S.cod || S.offline || navigator.onLine===false || (tipo!=='busca'&&!S.byId.has(id)))return;
+    const key=tipo+'/'+(id||''),agora=Date.now();
+    if(agora-(f3Ultimos.get(key)||0)<(tipo==='consulta'?60000:tipo==='simulacao'?30000:5000))return;
+    f3Ultimos.set(key,agora);
+    rpc('espelhos_uso',{p_codigo:S.cod,p_tipo:tipo,p_projeto:id||''},6500).catch(()=>{});
+  }
+  (()=>{
+    const h='#/gestao', rota=()=>location.hash===h||location.hash===h+'/pendencias';
+    const sp={timeZone:'America/Sao_Paulo'},numerar=n=>(+n||0).toLocaleString('pt-BR');
+    const data=v=>v?new Date(v).toLocaleDateString('pt-BR',sp):'Sem data';
+    const momento=v=>v?new Date(v).toLocaleString('pt-BR',{...sp,day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'Sem leitura';
+    const perc=(n,d)=>d?(100*n/d).toLocaleString('pt-BR',{maximumFractionDigits:1})+'%':'—';
+    const metricas={links:'Links criados',abertos:'Com abertura',consulta:'Consultas',simulacao:'Simulações',proposta:'Propostas em PDF',imagem:'Imagens salvas',material:'Galerias abertas',ia:'Respostas da IA'};
+    const alertas={pend:'Com pendências',critico:'Preço ou cadastro',tabvelha:'Tabela para revisar',semlivro:'Book a conferir',semp:'Planta a conferir',semfx:'Fluxo pendente',mudou:'Estoque ou preço mudou',todos:'Todos'};
+    const ordens={risco:'Mais urgentes',alteradas:'Mudanças de preço',mov:'Movimentos de estoque',sempr:'Sem preço',semfx:'Sem fluxo',idade:'Tabela mais antiga',livres:'Mais livres'};
+    let vez=0,estado=null,dias=30;
+    const opcoes=(it,v)=>Object.entries(it).map(([k,n])=>'<option value="'+k+'"'+(k===v?' selected':'')+'>'+esc(n)+'</option>').join('');
+    function preparar(d){
+      const agora=Date.parse(d.agora);
+      return d.itens.map(it=>{
+        const p=S.byId.get(it.id)||{}, x={...it,nome:p.nome||it.id,bairro:p.bairro||'',inc:p.construtora||''};
+        for(const m of Object.keys(metricas))x[m]=Number(x[m])||0;
+        x.q=norm([x.nome,x.id,x.bairro,x.inc].join(' '));
+        x.idade=x.tab?Math.floor((agora-Date.parse(x.tab))/864e5):99999;
+        x.tabvelha=!x.tab||x.idade>=30||x.idade< -1;
+        x.semfx=Math.max(0,x.livres-x.fx);
+        x.critico=!!(x.dup||x.sempr||x.fx>x.livres);
+        x.semp=!x.pl; x.semlivro=!x.bk;
+        x.mudou=x.mov+x.alteradas;
+        x.docalerta=!!qcAlertas.get(it.id);
+        x.pend=!!(x.critico||x.tabvelha||x.semfx||x.semp||x.semlivro||x.docalerta);
+        x.risco=(x.livres?100000:0)+(x.critico?30000:0)+(x.docalerta?10000:0)+(x.tabvelha?4000:0)+
+         (x.semp?2000:0)+(x.semlivro?1000:0)+x.sempr*4+x.semfx+x.links;
+        return x;
+      });
+    }
+    function notas(x){
+      return [x.dup&&numerar(x.dup)+' números ausentes ou repetidos',x.sempr&&numerar(x.sempr)+' sem preço',
+       x.docalerta&&'Validar documento',x.tabvelha&&(!x.tab?'Tabela sem data':x.idade<0?'Data futura':'Tabela de '+numerar(x.idade)+' dias atrás'),
+       x.semp&&'Conferir plantas',x.semlivro&&'Conferir book',x.fx>x.livres&&'Conferir índice de fluxos',x.semfx&&numerar(x.semfx)+' sem fluxo principal'].filter(Boolean);
+    }
+    function grafico(d){
+      const serie=new Map(d.dias.map(([dt,n,a])=>[dt,[n,a]])), dados=[];
+      const ini=Date.parse(d.inicio+'T00:00:00Z');
+      for(let i=0;i<dias;i++){
+        const dia=new Date(ini+864e5*i).toISOString().slice(0,10);
+        dados.push([dia.slice(8)+'/'+dia.slice(5,7),...(serie.get(dia)||[0,0])]);
+      }
+      const max=Math.max(1,...dados.map(x=>x[1]));
+      if(dias===1||max===1&&!dados.some(x=>x[1]))return '';
+      return '<details class="g33-trend"><summary>Links por dia de criação</summary><p class="nota">A faixa dourada mostra os que tiveram ao menos uma abertura.</p><div class="g33-bars">'+dados.map(([t,n,a])=>
+        '<span tabindex="0" aria-label="'+t+' · '+n+' criados e '+a+' abertos" title="'+t+' · '+n+' criados e '+a+' abertos" style="--t:'+Math.max(1,n/max*100)+'%;--a:'+a/max*100+'%"></span>').join('')+'</div><div class="g33-head nota"><span>'+dados[0][0]+'</span><span>'+dados[dados.length-1][0]+'</span></div></details>';
+    }
+    const valido=t=>!!t&&estado===t&&rota()&&t.cod===S.cod&&S.admin===true&&t.box.isConnected;
+    function selecionadas(t){
+      return t.base.filter(x=>x.q.includes(t.q)&&(!t.aud||t.f==='todos'||x[t.f])).sort((a,b)=>b[t.k]-a[t.k]||b.links-a.links||a.nome.localeCompare(b.nome,'pt-BR'));
+    }
+    function listar(t){
+      if(!valido(t))return;
+      const rows=selecionadas(t),box=$('#g33-lista',t.box);
+      const max=Math.max(1,...rows.map(x=>x[t.k]));
+      const cel=(s,v)=>'<div><dt>'+s+'</dt><dd>'+v+'</dd></div>';
+      box.innerHTML='<div class="g33-head"><b>'+numerar(rows.length)+' projetos</b><button class="btn btn-peq" data-g="csv" '+(!rows.length?'disabled':'')+'>Exportar CSV</button></div>'+
+       (!rows.length?'<p class="aviso fino">Nenhum projeto neste filtro.</p>':'')+rows.slice(0,t.n).map((x,index)=>{
+        const itens=notas(x),alvo=t.aud?'#/tabelas/':'#/p/';
+        return '<article class="g33-row"><div class="g33-head"><div><a href="'+alvo+encodeURIComponent(x.id)+'">'+(index+1)+'. '+esc(x.nome)+'</a><small>'+esc([x.inc,x.bairro].filter(Boolean).join(' · '))+'</small></div><b>'+(t.k==='risco'?(x.critico?'Conferir preço ou cadastro':x.docalerta?'Conferir documento':numerar(x.livres)+' livres'):t.k==='idade'?data(x.tab):numerar(x[t.k])+' '+esc((t.aud?ordens:metricas)[t.k].toLowerCase()))+'</b></div>'+
+         (t.k==='risco'?'':'<div class="g33-bar"><i style="width:'+100*x[t.k]/max+'%"></i></div>')+
+         (t.aud?'<dl>'+cel('Livres',numerar(x.livres))+cel('Sem preço',numerar(x.sempr))+cel('Com fluxo',numerar(x.fx))+cel('Preço mudou',numerar(x.alteradas))+cel('Saíram de livres',numerar(x.sai))+cel('Voltaram a livres',numerar(x.volta))+'</dl>'+
+           '<small>Tabela de '+data(x.tab)+' · Estoque verificado em '+momento(x.rev)+(x.ultima?' · Última mudança em '+momento(x.ultima):'')+'</small>'+
+           '<div class="g33-flags">'+itens.map(v=>'<span>'+esc(v)+'</span>').join('')+'</div>'+
+           (x.docalerta?'<p class="nota">'+esc(qcAlertas.get(x.id).alerta)+'</p>':''):
+          '<dl>'+cel('Consultas',numerar(x.consulta))+cel('Simulações',numerar(x.simulacao))+cel('PDFs',numerar(x.proposta))+cel('Links',numerar(x.links))+cel('Abertos',numerar(x.abertos))+cel('Abertura',perc(x.abertos,x.links))+'</dl>'+
+          '<small>'+numerar(x.ia)+' respostas de IA · '+numerar(x.material)+' galerias · '+numerar(x.imagem)+' imagens salvas</small>')+
+          '<div class="g33-links"><a href="#/tabelas/'+encodeURIComponent(x.id)+'">Abrir tabela</a><button data-acao="q-mat" data-tab="doc" data-id="'+esc(x.id)+'">Ver materiais</button></div></article>';
+       }).join('')+(rows.length>t.n?'<button class="btn" data-g="mais">Mostrar mais projetos</button>':'');
+    }
+    function painel(t,d){
+      if(!valido(t))return;
+      const sum=k=>t.base.reduce((n,x)=>n+x[k],0),qtd=k=>t.base.filter(x=>x[k]).length;
+      const kpi=(rot,v)=>'<div><span>'+rot+'</span><strong>'+v+'</strong></div>';
+      const items=t.aud?[['Projetos a revisar',qtd('pend')],['Tabelas a revisar',qtd('tabvelha')],['Livres sem preço',sum('sempr')],['Sem fluxo principal',sum('semfx')],['Preços alterados',sum('alteradas')],['Movimentos',sum('mov')]]:
+        [['Consultas',sum('consulta')],['Simulações',sum('simulacao')],['Propostas em PDF',sum('proposta')],['Links por projeto',sum('links')],['Com abertura',sum('abertos')],['Abertura',perc(sum('abertos'),sum('links'))]];
+      const lento=!d.em||Date.parse(d.agora)-Date.parse(d.em)>4500000;
+      t.box.innerHTML='<div class="g33-head"><nav class="g33-nav"><a href="#/gestao" '+(!t.aud?'aria-current="page"':'')+'>Desempenho</a><a href="#/gestao/pendencias" '+(t.aud?'aria-current="page"':'')+'>Monitor</a><a href="#/auditoria">Qualidade</a></nav><button class="btn btn-peq" data-g="atualizar">Atualizar</button></div>'+
+       '<div class="g33-nav">'+[1,7,30,90].map(n=>'<button data-g="dias" data-n="'+n+'" aria-pressed="'+(dias===n)+'">'+(n===1?'Hoje':n+' dias')+'</button>').join('')+'</div>'+
+       (lento?'<p role="alert" class="aviso fino">A conferência automática está atrasada. Valide o estoque na tabela.</p>':'')+
+       '<p class="nota">Carteira de '+numerar(t.base.length)+' projetos · '+(t.aud?'Conferência a cada 30 min · Última em '+momento(d.em):'Desde '+d.inicio.split('-').reverse().join('/')+' · '+numerar(d.buscas)+' buscas por orçamento')+'</p>'+
+       '<section class="g33-kpis">'+items.map(([r,v])=>kpi(r,typeof v==='string'?v:numerar(v))).join('')+'</section>'+
+       (t.aud?'<p class="nota">Pendências no último ciclo. O período selecionado se aplica às mudanças de preço e estoque. Uma tabela com 30 dias pede revisão, mesmo com estoque lido hoje.</p>':
+          '<p class="nota">Cada link conta uma vez por projeto incluído. Abertura significa ao menos um acesso. Consultas e simulações registradas '+(d.primeiro?'desde '+d.primeiro.split('-').reverse().join('/'):'a partir desta versão')+'.</p>'+grafico(d))+
+       '<details class="g33-ajuda"><summary>Como interpretar</summary><p class="nota">'+(t.aud?
+        'O monitor compara os preços de tabela de unidades livres em ciclos consecutivos desde '+momento(d.monitor)+'. A contagem considera unidades distintas no período. Saídas de estoque incluem reservas. Uma pendência de fluxo indica ausência no índice principal, que também inclui simulações. A verificação de materiais usa referências cadastradas e o catálogo da versão. Confira o conteúdo no Centro de qualidade.':
+        'Consultas contam acessos à ficha, tabela e unidade, com intervalo de um minuto por projeto neste aparelho. Simulações incluem locação calculada e fluxos personalizados salvos. PDFs contam pedidos de impressão e imagens contam pedidos de download. Aberturas consideram os links disponíveis criados no período, inclusive seleções. Os contadores são agregados, podem excluir acessos offline e não medem vendas.')+'</p></details>'+
+       '<div class="g33-tools"><input class="au-q" type="search" placeholder="Projeto, construtora ou bairro" aria-label="Pesquisar na gestão">'+
+        (t.aud?'<select aria-label="Filtrar pendências" data-campo="f">'+opcoes(alertas,t.f)+'</select>':'')+
+       '<select aria-label="Ordenar por" data-campo="k">'+opcoes(t.aud?ordens:metricas,t.k)+'</select></div><div id="g33-lista"></div>';
+      const busca=$('input',t.box);busca.value=t.pesq;
+      busca.oninput=()=>{t.pesq=busca.value;t.q=norm(t.pesq.trim());t.n=20;listar(t);};
+      for(const sel of $$('select',t.box))sel.onchange=()=>{t[sel.dataset.campo]=sel.value;t.n=20;listar(t);};
+      t.box.onclick=e=>{
+        const b=e.target.closest('button[data-g]');if(!b||!valido(t))return;
+        if(b.dataset.g==='mais'){t.n+=20;listar(t);return;}
+        if(b.dataset.g==='csv'){exportar(t);return;}
+        if(b.dataset.g==='dias')dias=+b.dataset.n;
+        carregar(t.box,t);
+      };
+      listar(t);
+    }
+    async function exportar(t){
+      if(!valido(t)||!await ehAdmin(true)||!valido(t))return;
+      const colunas=t.aud?['Livres','Data da tabela','Sem preço','Fluxo principal','Sem fluxo principal','Mudanças de preço','Movimentos','Saíram','Voltaram','A conferir']:Object.values(metricas);
+      const campo=v=>{let s=String(v??'');return '"'+(/^\s*[=+@-]/.test(s)?"'":'')+s.replace(/"/g,'""')+'"';};
+      const tabela=[['Projeto','Construtora','Bairro',...colunas],...selecionadas(t).map(x=>[x.nome,x.inc,x.bairro,...(t.aud?[x.livres,data(x.tab),x.sempr,x.fx,x.semfx,x.alteradas,x.mov,x.sai,x.volta,notas(x).join(' • ')]:Object.keys(metricas).map(k=>x[k]))])];
+      salvarBlob(new Blob(['\ufeff'+tabela.map(a=>a.map(campo).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}),'espelhos-'+(t.aud?'pendencias':'desempenho')+'-'+dias+'d-'+diaKey(Date.now())+'.csv');
+    }
+    async function carregar(box,prev){
+      if(!box||!rota())return;
+      const cod=S.cod,token=++vez,ativo=()=>vez===token&&rota()&&box.isConnected&&S.cod===cod;
+      const aud=location.hash.endsWith('/pendencias');
+      estado=null;box.onclick=null;box.innerHTML='<p role="status">Conferindo acesso e indicadores…</p>';
+      try{
+        const d=await rpc('espelhos_gestao',{p_codigo:cod,p_dias:dias},18000);
+        if(!ativo())return;
+        if(d?.erro==='so_admin'){box.innerHTML='<p class="aviso fino">Área exclusiva da administração.</p><a class="btn" href="#/mais">Voltar</a>';return;}
+        if(!Array.isArray(d?.itens)||!d.itens.length||!d.em)throw Error('dados');
+        S.admin=true;atualizarNavX();
+        const t=estado={cod,box,aud,base:preparar(d),k:prev?.k||(aud?'risco':'links'),f:prev?.f||'pend',pesq:prev?.pesq||'',q:prev?.q||'',n:prev?.n||20};
+        painel(t,d);
+      }catch(e){if(ativo()){estado=null;box.innerHTML='<p class="aviso fino">Não foi possível ler os indicadores.</p><button class="btn">Tentar novamente</button>';$('button',box).onclick=()=>carregar(box);}}
+    }
+    MAIS_X.push({aba:'gestao',href:h,rotulo:'Gestão',desc:'Consultas, propostas, links e monitor da carteira',ico:svg('<path d="M3 4v16h18M7 15v-3m5 3V5m5 10V9"/>',1.8),lateral:true,quando:()=>S.admin===true&&!!S.cod});
+    ROTAS.push([/^#\/gestao(?:\/pendencias)?$/,'gestao',()=>{
+      pos.push(()=>carregar($('#g33')));
+      return '<header class="pg-cab"><div><h1 class="t-1">Gestão comercial</h1><p class="sub">Uso do Espelhos e pendências da carteira</p></div></header><section id="g33"></section>';
+    }]);
+    window.addEventListener('hashchange',()=>{if(!rota()){estado=null;vez++;}});
+    const antes=sair;sair=function(...a){estado=null;vez++;f3Ultimos.clear();return antes.apply(this,a);};
+  })();
+
+
+  // Busca rápida. Os tetos ficam na memória da folha e não entram no histórico nem nos eventos.
+  function busca33Atalho(){
+    return '<button class="btn-filtro b33-atalho" type="button" aria-label="Buscar por orçamento" data-acao="b33-abrir"><span>R$</span><span>Orçamento</span></button>';
+  }
+  (() => {
+    const sessoes=new WeakMap();
+    const estado=el=>sessoes.get(el.closest('dialog'));
+    const ler = raw => {
+      let t = norm(raw).trim();
+      if(!t) return null;
+      t = t.replace(/^r\$\s*/, '').replace(/[\s\u00a0]+/g, '');
+      const m = /^(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)(mil|k|mi|milhao|milhoes)?$/.exec(t);
+      if(!m) return NaN;
+      const v = Number(m[1].replace(/\.(?=\d{3}(?:[.,]|$))/g,'').replace(',','.'));
+      const c = Math.round(v*100*(m[2] ? /^(mil|k)$/.test(m[2]) ? 1000 : 1000000 : 1));
+      return c>0 && Number.isSafeInteger(c) ? c/100 : NaN;
+    };
+    const reais = v => v == null ? '' : v.toLocaleString('pt-BR',{maximumFractionDigits:2});
+    const txt = v => norm(v).replace(/[^a-z0-9]+/g,' ').trim();
+    const regiao=z=>!z?'':/^(Centro|Grande SP)$/.test(z)?z:'Zona '+z;
+    function local(p,q){
+      if(!q) return true;
+      const zona = ZONA[p.zona] || '';
+      const end = txt([p.bairro,p.cidade,p.endereco,p.nome,regiao(zona)].join(' '));
+      return end.includes(txt(q));
+    }
+    // A entrada do índice soma ato, sinal e parcelas iniciais (parc). Em séries
+    // mensais, calcula o pico simultâneo. Sem início comparável, soma os tetos.
+    function resumir(fx){
+      if(!fx?.linhas?.length || fx.bloqueado || fx.aprox) return null;
+      const b={e:0,m:0,nm:0,r:0,fi:0}, series=[];
+      for(const l of fx.linhas){
+        const v=l.v*l.n;
+        if(['ato','sinal','parc'].includes(l.t)) b.e+=v;
+        else if(l.t==='fin') b.fi+=v;
+        else if(l.t==='mensal' || (l.t==='pos' && /\bmens(al|ais)\b/i.test(l.rot||''))){
+          const d=/^([12]\d{3})-(0[1-9]|1[012])(?:-|$)/.exec(l.d||'');
+          const i=d ? +d[1]*12 + +d[2] : /^[1-9]\d{0,2}$/.test(l.ini) ? +l.ini : 0;
+          series.push({i,f:i+l.n,v:l.v,n:l.n});
+        }else b.r+=v;
+      }
+      if(series.length){
+        const calc=series.every(x=>x.i>0 && (x.i<1000)===(series[0].i<1000));
+        b.m=Math.max(...series.map(s=>series.reduce((n,x)=>n+(!calc || (s.i>=x.i && s.i<x.f) ? x.v : 0),0)));
+        if(series.length===1) b.nm=series[0].n;
+      }
+      for(const key of ['e','m','r','fi']) b[key]=fxCent(b[key]);
+      return b;
+    }
+    const comFluxo = f => !!(f.e || f.m || f.t);
+    const atende = (b,f) => !!b && (!f.e || b.e>0 && b.e<=f.e) && (!f.m || b.m>0 && b.m<=f.m);
+    // O preço no índice pode ser de outra modalidade. Aplicar o teto final na ficha.
+    function grupos(f){
+      const g=[];
+      let livres=0, sem=0;
+      for(const [id,us] of S.U){
+        const p=S.byId.get(id);
+        if(!p || !local(p,f.q)) continue;
+        let menor=Infinity, candidatos=0;
+        for(const u of us){
+          livres++;
+          if(comFluxo(f)){
+            const b=S.B?.get(id)?.get(String(u.n));
+            if(!b || (f.e && !b.e) || (f.m && !b.m)){sem++;continue;}
+            if(!atende(b,f)) continue;
+          }else if(!(u.p>0 || u.pv>0)){sem++;continue;}
+          const ref=u.p>0 ? u.p : u.pv>0 ? u.pv : Infinity;
+          if(!comFluxo(f) && f.p && ref>f.p) continue;
+          menor=Math.min(menor,ref); candidatos++;
+        }
+        if(candidatos)g.push({id,p,menor});
+      }
+      return {g:g.sort((a,b)=>a.menor-b.menor||a.p.nome.localeCompare(b.p.nome,'pt-BR')),livres,sem};
+    }
+    function avaliar(det,a,f,campos){
+      if(a[6]!=='disponivel' || gradeDivergente(det,a)) return null;
+      const fx=fluxoDe(det,a);
+      const b=resumir(fx);
+      if(comFluxo(f) && (!atende(b,f) || (f.t && fx.src!=='T'))) return null;
+      const k=b ? fx.k : (campos.find(c=>c.k==='pp' && precoU(a,'pp')) || campos.find(c=>precoU(a,c.k)))?.k;
+      const campo=campos.find(c=>c.k===k);
+      if(!campo || (k==='pv' && comFluxo(f))) return null;
+      const preco=precoU(a,k);
+      const total=b && fx.juros ? Math.max(preco,fx.total) : preco;
+      if(!preco || (f.p && total>f.p))return null;
+      const fonte=b ? fx.src==='I' ? 'Simulação' : 'Tabela' : fx?.bloqueado ? 'Fluxo em revisão' : k==='pv' ? 'À vista' : 'Só preço';
+      return {n:String(a[0]),k,preco,total,b,fonte,rot:campo.label||k,nota:fx?.aviso||'',
+        info:[tipologiaU(det,a),areaU(a)>0 ? fmtM2(areaU(a)) : '',andarTxt(a[4]),a[3]||''].filter(Boolean).join(' · ')};
+    }
+    function opcoes(det,f){
+      const campos=precosCampos(det), rows=det.dados.unidades, unicas=new Map();
+      for(const a of rows) if(a && a[0]!=null){
+        const n=String(a[0]);
+        unicas.set(n,unicas.has(n)? null : a);
+      }
+      const lista=[];
+      for(const a of unicas.values()) if(a){
+        const u=avaliar(det,a,f,campos);
+        if(u)lista.push(u);
+      }
+      return lista.sort((a,b)=>a.total-b.total || a.n.localeCompare(b.n,'pt-BR',{numeric:true}));
+    }
+    const valor = (k,t,ex,f) => '<label>'+t+'<input inputmode="decimal" maxlength="25" name="'+k+'" value="'+esc(reais(f[k]))+'" placeholder="'+ex+'"></label>';
+    function form(f){
+      const locais=[...new Set([...Object.values(ZONA).map(regiao),...S.P.flatMap(p=>[p.bairro,p.nome]).filter(Boolean)])].sort((a,b)=>a.localeCompare(b,'pt-BR'));
+      return '<form id="b33-form" autocomplete="off"><div class="b33-campos">'+
+        '<label>Bairro, zona ou projeto<input name="q" maxlength="90" list="b33-locais" placeholder="Ex. Zona Leste" value="'+esc(f.q)+'"></label>'+
+        '<datalist id="b33-locais">'+locais.map(x=>'<option value="'+esc(x)+'"></option>').join('')+'</datalist>'+
+        valor('p','Preço total até (R$)','350.000',f)+valor('e','Entrada até (R$)','30.000',f)+valor('m','Mensal até (R$)','1.500',f)+'</div>'+
+        '<label class="b33-check"><input type="checkbox" name="t" '+(f.t?'checked':'')+'>Só fluxos com valores da tabela</label>'+
+        '<p class="b33-nota">A entrada soma ato, sinal e parcelas iniciais. A mensal considera as séries mensais, inclusive após as chaves. Reforços e financiamento ficam à parte.</p>'+
+        '<p class="b33-nota">Use valores em reais ou escreva “350 mil”. Deixe em branco o que não quiser limitar.</p>'+
+        '<p role="alert" id="b33-erro" hidden></p><div class="b33-acoes"><button type="button" class="btn" data-acao="b33-limpar">Limpar</button>'+
+        '<button type="submit" class="btn btn-pri">'+ICO.lupa+'Buscar unidades</button></div></form>';
+    }
+    function card(u,i,j){
+      const b=u.b, itens=[];
+      if(b){
+        itens.push(['Entrada',b.e>0?fmtV(b.e):'A confirmar'], [b.nm ? 'Mensais' : 'Mensal até',b.m>0?(b.nm?b.nm+' × ':'')+fmtV(b.m):'Sem série']);
+        if(b.r>0)itens.push(['Reforços e outros',fmtV(b.r)]);
+        if(b.fi>0)itens.push(['Financiamento',fmtV(b.fi)]);
+      }
+      return '<article class="b33-un"><div class="b33-linha"><b>Un. '+esc(u.n)+'</b><strong>'+esc(fmtV(u.total))+'</strong></div>'+
+        '<p>'+esc([u.info,u.rot!==u.fonte?u.rot:'',u.fonte].filter(Boolean).join(' · '))+'</p>'+
+        (itens.length?'<dl>'+itens.map(([k,v])=>'<div><dt>'+k+'</dt><dd>'+esc(v)+'</dd></div>').join('')+'</dl>':'')+
+        (u.nota?'<p class="b33-alerta">'+esc(u.nota)+'</p>':'')+
+        '<button type="button" class="btn btn-peq btn-fino" data-acao="b33-un" data-i="'+i+'" data-j="'+j+'">Abrir unidade '+esc(u.n)+ICO.seta+'</button></article>';
+    }
+    function bloco(o,i){
+      return '<section class="b33-proj"><h3>'+esc(o.p.nome)+'</h3><p>'+esc([o.p.bairro,o.p.cidade,o.p.tabela].filter(Boolean).join(' · '))+'</p>'+
+        o.us.slice(0,o.max).map((u,j)=>card(u,i,j)).join('')+
+        (o.us.length>o.max?'<button class="btn btn-peq" data-acao="b33-mais" type="button" data-i="'+i+'">Ver mais unidades ('+(o.us.length-o.max)+')</button>':'')+'</section>';
+    }
+    const ok = s => s.d.isConnected && s.d.open && s.cod===S.cod && s.cod && sessoes.get(s.d)===s;
+    function pintar(s){
+      if(!ok(s))return;
+      const {f,g,itens}=s, n=itens.reduce((sum,o)=>sum+o.us.length,0), proximo=g.length-s.i;
+      const limites=[f.q,f.p?'Preço até '+fmtV(f.p):'',f.e?'Entrada até '+fmtV(f.e):'',f.m?'Mensal até '+fmtV(f.m):'',f.t?'Só tabela':''].filter(Boolean);
+      const resumo='<div class="b33-filtros"><p>'+esc(limites.join(' · '))+'</p><button type="button" class="btn btn-peq" data-acao="b33-editar">Ajustar</button></div>';
+      const msg=(n ? plural(n,'opção','opções')+' em '+plural(itens.length,'projeto','projetos') : s.busy?'Conferindo unidades…':proximo?'Nenhuma opção neste lote':'Nenhuma opção conferida');
+      const cobertura=!g.length ? 'Nenhum projeto passou pela triagem.' : g.length===1 ? (s.falhas?'Um projeto sem resposta.':s.i?'Projeto conferido.':'') : (s.i-s.falhas)+' de '+g.length+' projetos candidatos conferidos. '+(s.falhas?s.falhas+' sem resposta.':'');
+      const rodape=proximo?'<button class="btn btn-pri btn-largo" type="button" data-acao="b33-lote" '+(s.busy?'disabled':'')+'>Conferir mais projetos ('+proximo+')</button>':'';
+      const corpo=$('.folha-corpo',s.d), y=corpo.scrollTop;
+      corpo.innerHTML='<div class="b33-res">'+resumo+'<div role="status"><b>'+esc(msg)+'</b>'+
+        '<p class="b33-nota">'+cobertura+' '+(s.busy?'Conferindo…':'')+'</p></div>'+
+        '<p class="b33-nota">'+esc(plural(s.livres,'unidade livre','unidades livres'))+' na área. '+(s.sem?s.sem.toLocaleString('pt-BR')+' sem '+(comFluxo(f)?'dados suficientes de fluxo':'preço')+' na triagem. ':'')+'Busca pela modalidade principal. Confirme a vigência das condições.</p>'+
+        (!n&&!s.busy?'<p class="b33-nota">Tente outro bairro, ajuste os limites ou permita simulações.</p>':'')+
+        itens.map(bloco).join('')+rodape+'</div>';
+      corpo.scrollTop=y;
+    }
+    // Até quatro projetos por lote, no máximo duas consultas simultâneas.
+    async function lote(s){
+      if(!ok(s)||s.busy)return;
+      s.busy=true; pintar(s);
+      const fim=Math.min(s.g.length,s.i+4);
+      while(s.i<fim && ok(s)){
+        const par=s.g.slice(s.i,Math.min(fim,s.i+2));
+        const l=await Promise.all(par.map(async ({id,p})=>{
+          try{
+            const cache=S.det.get(id);
+            const det=cache?.pr ? await cache.pr : (cache?.v && Date.now()-cache.em<30000 ? cache.v : await detalhe(id,true));
+            if(!ok(s))return null;
+            return {p,us:opcoes(det,s.f),max:2};
+          }catch(e){if(ok(s)&&codigoInvalido(e))sair('Acesse de novo para continuar.');return null;}
+        }));
+        if(!ok(s))return;
+        for(const o of l)if(!o)s.falhas++;else if(o.us.length)s.itens.push(o);
+        s.i+=l.length; pintar(s);
+      }
+      s.busy=false;pintar(s);
+    }
+    function abrir(f={},anterior){
+      if(!S.cod)return;
+      abrirFolha('b33','Buscar por orçamento',anterior?'':form(f),'','b33-folha');
+      const d=$('#folha-b33');
+      const s=anterior?{...anterior,d,busy:false,abrindo:false}:{d,f,cod:S.cod};
+      sessoes.set(d,s);
+      if(anterior){
+        pintar(s);
+        $('.folha-corpo',d).scrollTop=s.y||0;
+      }
+    }
+    ACOES_X['b33-abrir']=()=>abrir(location.hash==='#/imoveis'?{q:S.f.q||(S.f.bairros.length===1?S.f.bairros[0]:S.f.zonas.length===1?regiao(ZONA[S.f.zonas[0]]):''),p:S.f.pmax||null,e:S.f.be||null,m:S.f.bm||null}:{});
+    ACOES_X['b33-limpar']=()=>abrir();
+    ACOES_X['b33-editar']=el=>abrir(estado(el).f);
+    ACOES_X['b33-lote']=el=>lote(estado(el));
+    ACOES_X['b33-mais']=el=>{const s=estado(el); s.itens[+el.dataset.i].max+=8;pintar(s);};
+    SUBMITS_X['b33-form']=async el=>{
+      const s=estado(el);
+      if(!ok(s)||s.busy)return;
+      const f={q:el.elements.q.value.trim(),t:el.elements.t.checked};
+      const erro=t=>{const a=$('#b33-erro',el);a.hidden=false;a.textContent=t;};
+      for(const k of ['p','e','m']){
+        f[k]=ler(el.elements[k].value);
+        if(Number.isNaN(f[k])){el.elements[k].focus();return erro('Digite um valor positivo em reais, como 1.500,50.');}
+      }
+      if(f.q&&!txt(f.q))return erro('Informe um bairro, zona ou projeto.');
+      if(!f.q&&!f.p&&!f.m&&!f.e)return erro('Informe uma região ou ao menos um limite.');
+      s.f=f;s.busy=true;
+      corpoFolha('<p role="status">Buscando no estoque livre…</p>',null,s.d);
+      try{
+        await Promise.all([carregarUnidades(!!S.Uerro),carregarPromo(),comFluxo(f)?carregarBolso():null]);
+        if(!ok(s))return;
+        if(!S.U||S.Uerro||comFluxo(f)&&(!S.B||S.Berro))throw Error();
+        Object.assign(s,grupos(f),{i:0,itens:[],falhas:0,busy:false});
+        if(typeof f3Evento==='function'){try{Promise.resolve(f3Evento('busca',null)).catch(()=>{});}catch(e){}}
+        await lote(s);
+      }catch(e){
+        if(ok(s))corpoFolha('<p role="alert">Não foi possível confirmar o estoque ou os fluxos agora.</p><button class="btn" data-acao="b33-editar" type="button">Voltar à busca</button>',null,s.d);
+      }
+    };
+    ACOES_X['b33-un']=async el=>{
+      const s=estado(el), o=s.itens[+el.dataset.i], u=o.us[+el.dataset.j], id=o.p.id;
+      if(s.abrindo)return;
+      s.abrindo=true;s.y=$('.folha-corpo',s.d).scrollTop;
+      try{
+        el.setAttribute('aria-busy','true');
+        const det=await detalhe(id,true);
+        if(!ok(s))return;
+        const lista=opcoes(det,s.f),agora=lista.find(x=>x.n===u.n);
+        if(!agora || JSON.stringify(agora)!==JSON.stringify(u)){
+          o.us=lista;s.itens=s.itens.filter(x=>x.us.length);
+          pintar(s);toast('A unidade ou as condições mudaram. Confira a lista atualizada.',5500);return;
+        }
+        S.ui.tabModo[id]=u.k;
+        const hash=location.hash;
+        const pronta=abrirUnidadeEsp(id,u.n), d=$('#folha-un');
+        if(!d)return toast('A unidade não está mais disponível.');
+        d.addEventListener('close',()=>setTimeout(()=>{
+          if(location.hash===hash && S.cod===s.cod && !$('#folhas dialog[open]'))abrir(s.f,s);
+        },80),{once:true});
+        await pronta;
+      }catch(e){
+        if(ok(s)&&codigoInvalido(e))sair('Acesse de novo para continuar.');
+        else if(ok(s))toast('Sem conexão para conferir esta unidade agora.');
+      }finally{s.abrindo=false;el.removeAttribute('aria-busy');}
+    };
+  })();
+
+
+  // Proposta comercial impressa. As informações pessoais ficam nos campos da folha aberta.
+  (() => {
+    const anterior = unidadeCorpoHtml;
+    unidadeCorpoHtml = function(p,det,c,a){
+      const h = anterior(p,det,c,a);
+      if(a[6] !== 'disponivel' || !precosCampos(det).some(x=>precoU(a,x.k)) || gradeDivergente(det,a)) return h;
+      const botao = '<button class="btn p3-abrir" type="button" data-acao="p3-abrir" data-id="'+esc(p.id)+'" data-n="'+esc(a[0])+'">'+ICO.arquivo+'Proposta em PDF</button>';
+      return h.replace('<dl class="un-fatos">',m=>botao+m);
+    };
+
+    const dinheiro = v => esc(fmtV(Math.round(v*100)/100));
+    const percentual = v => v.toLocaleString('pt-BR',{maximumFractionDigits:2})+'%';
+    const ponto = a => a.filter(Boolean).join(' · ');
+    const texto = v => typeof v==='string' ? v.trim() : '';
+    function dados(p,det,c,n){
+      const linhas = (det?.dados?.unidades || []).filter(a=>a && String(a[0])===String(n));
+      if(linhas.length!==1 || linhas[0][6]!=='disponivel' || gradeDivergente(det,linhas[0])) return null;
+      const a=linhas[0], precos=precosCampos(det).filter(x=>precoU(a,x.k));
+      if(!precos.length) return null;
+      const pl=plantaDaUnidade(det,c,a);
+      const planta=pl && !pl.duvida && !pl.anexo && !pl.outroFinal && qcLink(pl.src) ? pl : null;
+      const excluir=new Set([original(pl?.src)]);
+      for(const f of qcLista(det.fotos))if(f?.k==='planta')excluir.add(original(urlImg(f.u)));
+      for(const f of qcLista(c?.plantas))if(f?.id)excluir.add(original(imgCentral(c,f.id)));
+      const fotos=fotosDoProjeto(det,c).filter(f=>qcLink(f.src) && !/\b(planta[s]?|pavimento|implantacao|tabela)\b/.test(norm(f.t || '')) && !excluir.has(original(f.src))).slice(0,2);
+      return {p,det,c,a,precos,planta,fotos};
+    }
+    function condicoes(o,k){
+      const {det,a}=o, fx=fluxoDe(det,a,k);
+      if(fx?.bloqueado) return {erro:'Há divergência no fluxo. Confira a tabela ou selecione outra modalidade.'};
+      if(k==='pv') return {h:'<h3>Pagamento à vista</h3><p>Parcela única de '+dinheiro(precoU(a,k))+'.</p>'};
+      if(!fx?.linhas?.length || fx.aprox) return {h:'<h3>Condições de pagamento</h3><p>Somente o preço está disponível. Entrada, parcelas e prazos dependem de confirmação da incorporadora.</p>'};
+      const corr=texto(det.info?.fluxo?.correcao)||texto(det.dados.tabela?.correcao);
+      const t=fx.src==='I'?'Simulação de pagamento':'Pagamento conforme a tabela';
+      let h='<h3>'+t+'</h3><table><thead><tr><th>Etapa</th><th>Parcelas</th><th>Subtotal</th></tr></thead><tbody>';
+      for(const l of fx.linhas){
+        const rot=l.rot || ROT_FLUXO[l.t] || 'Parcela', quando=fxQuando(l);
+        h+='<tr><td>'+esc(rot)+(quando?'<small>'+esc(quando)+'</small>':'')+'</td><td>'+(l.n>1?l.n+' × ':'')+dinheiro(l.v)+'</td><td>'+dinheiro(l.n*l.v)+'</td></tr>';
+      }
+      h+='</tbody><tfoot><tr><td colspan="2">Total das parcelas</td><td>'+dinheiro(fx.total)+'</td></tr></tfoot></table>';
+      if(fx.aviso)h+='<p class="p3-aviso">'+esc(fx.aviso)+'</p>';
+      h+='<p>'+esc(corr||'Índices de correção e vencimentos a confirmar.')+(fx.linhas.some(l=>l.fin)?' Financiamento sujeito à análise de crédito.':'')+'</p>';
+      return {h};
+    }
+    function aluguel(v){
+      if(!v)return {h:''};
+      const r=iaRendimento(v);
+      if(!r)return {erro:'Informe o aluguel e preencha todos os custos, mesmo que sejam zero. Ocupação e taxas vão de 0 a 100%.'};
+      const notas=[(v.mensal?'Aluguel mensal de ':'Diária de ')+dinheiro(v.aluguel),percentual(v.ocup)+' de ocupação',percentual(v.taxa)+' de taxas',
+        dinheiro(v.fixos)+' de custos mensais',dinheiro(v.extras)+' de custos iniciais',dinheiro(v.divida)+' de prestação mensal'];
+      return {h:'<section class="p3-renda"><h3>Simulação de locação</h3><p>'+ponto(notas)+'.</p>'+
+        '<div class="p3-stats">'+[['Receita bruta/mês',dinheiro(r.bruto)],['Operacional/mês',dinheiro(r.operacional)],['Saldo após prestação/mês',dinheiro(r.saldo)],['Retorno operacional anual',percentual(r.anual)]].map(([t,x])=>'<div><small>'+t+'</small><b>'+x+'</b></div>').join('')+'</div>'+
+        '<p>O retorno anual divide o resultado operacional de 12 meses pelo preço mais custos iniciais ('+dinheiro(r.investido)+'), antes da prestação.'+(v.mensal?'':' A diária usa a média de 365 dias em 12 meses.')+
+        ' Estimativa sem garantia de renda. Exclui despesas não informadas e valorização. Confirme as regras de locação aplicáveis à unidade.</p></section>'};
+    }
+    function documento(o,v){
+      const {p,det,c,a,planta,fotos,precos}=o, k=v.modo, preco=precoU(a,k), campo=precos.find(x=>x.k===k);
+      if(!preco||!campo)return {erro:'Selecione uma modalidade com preço vigente.'};
+      const fx=condicoes(o,k), renda=aluguel(v.renda?{...v.renda,preco}:null);
+      if(fx.erro||renda.erro)return {erro:fx.erro||renda.erro};
+      const info=det.info||{},d=det.dados, ar=areaU(a);
+      const local=ponto([p.id==='raj-mendes'?'':texto(info.endereco)||texto(d.endereco),p.bairro||info.bairro,p.cidade])||'Localização a confirmar';
+      const dataTabela=dataHora(d.tabela?.atualizado_em),dataEspelho=dataHora(d.atualizado_em);
+      const tabela=ponto([d.tabela?.nome ? nomeTabela(d.tabela.nome) : '',dataTabela?'Tabela de '+dataTabela:'Data da tabela a confirmar',dataEspelho?'Espelho de '+dataEspelho:'']);
+      const ficha=ponto([andarTxt(a[4]),tipologiaU(det,a),ar>0?fmtM2(ar):'',a[3]?catNomeDe(det,a[3]):'']);
+      const autor=ponto([v.cor,v.tel,v.creci?'CRECI '+v.creci:'']);
+      const promo=exDe(a)._promo && ((k==='pp' && exDe(a).pt>preco) || (k==='pv' && exDe(a)._pv0>preco));
+      const pl=v.planta && planta, pics=v.fotos?fotos:[];
+      const imagem=(u,w,alt)=>'<img src="'+esc(tamImg(qcLink(u),w))+'" alt="'+esc(alt)+'" decoding="sync" referrerpolicy="no-referrer">';
+      let h='<article class="p3-papel"><header><b>F O R T A L</b><span>Proposta comercial · '+esc(diaKey(Date.now()).split('-').reverse().join('/'))+'</span></header>'+
+        (v.cli?'<p class="p3-para">Para '+esc(v.cli)+'</p>':'')+'<h2>'+esc(p.nome)+'</h2><p>'+esc(local)+'</p>'+
+        '<div class="p3-resumo"><div><b>Unidade '+esc(a[0])+'</b><small>'+esc(ficha)+'</small></div>'+
+        '<div><small>'+esc(campo.label||campo.k)+(promo?' · Oferta sujeita a confirmação':'')+'</small><b>'+dinheiro(preco)+'</b></div></div>';
+      if(pl||pics.length){
+        h+='<div class="p3-midia">'+(pl?'<figure>'+imagem(pl.src,1400,plDescricao(pl))+'<figcaption>'+esc(plDescricao(pl))+(pl.exata?'':' · Ilustrativa, posição e medidas podem variar.')+'</figcaption></figure>':'')+
+        (pics.length?'<div class="p3-fotos">'+pics.map(f=>imagem(f.src,1000,'Imagem ilustrativa do empreendimento')).join('')+'</div>':'')+'</div>';
+      }
+      if(!pl)h+='<p>Planta da unidade sob consulta.</p>';
+      h+='<section class="p3-fluxo">'+fx.h+'</section>'+renda.h;
+      if(v.obs)h+='<p class="p3-obs">'+esc(v.obs)+'</p>';
+      h+='<footer><b>'+esc(autor||'Fortal Inteligência Imobiliária')+'</b><p>'+esc(tabela)+'. Preço e disponibilidade sujeitos à confirmação. Esta proposta não reserva a unidade.</p>'+
+        (pics.length||pl?'<p>Imagens ilustrativas. '+esc(ponto([texto(c?.legal),pics.length && texto(info.capa_fonte)?'Fotos de '+texto(info.capa_fonte):'']))+'</p>':'')+'</footer></article>';
+      return {h};
+    }
+
+    function formulario(pf){
+      const campo=(id,t,tam,valor='',decimal=false)=>'<label class="campo">'+t+'<input id="p3-'+id+'" autocomplete="off" maxlength="'+tam+'" value="'+esc(valor)+'"'+(decimal?' inputmode="decimal"':'')+'></label>';
+      const quant=(id,t)=>campo(id,t,18,'',true);
+      const check=(id,t)=>'<label class="p3-check"><input type="checkbox" id="p3-'+id+'">'+t+'</label>';
+      return '<div class="p3-grade"><fieldset id="p3-form"><legend>Personalizar proposta</legend>'+
+        campo('cli','Cliente (opcional)',62)+'<label class="campo">Modalidade da tabela<select id="p3-modo"></select></label>'+
+        '<div id="p3-mat">'+check('planta','Planta')+check('fotos','Fotos do projeto')+'</div>'+
+        '<p class="nota" id="p3-nota"></p><details><summary>Assinatura e observação</summary><div class="p3-campos">'+
+        campo('cor','Corretor',52,pf.nome||'')+campo('tel','WhatsApp',22,pf.tel||'')+campo('creci','CRECI',24,pf.creci||'')+campo('obs','Observação ao cliente',140)+'</div></details>'+
+        check('renda','Incluir simulação de locação')+'<div id="p3-extra" hidden><p class="nota">Use suas premissas. Inclua condomínio, IPTU e manutenção nos custos. Informe 0 nos itens que deseja excluir.</p>'+
+        '<div class="p3-campos"><label class="campo">Locação<select id="p3-tipo"><option value="mes">Mensal</option><option value="dia">Por diária</option></select></label>'+
+        quant('aluguel','<span id="p3-rot">Aluguel mensal (R$)</span>')+quant('ocup','Ocupação (%)')+quant('taxa','Taxas (%)')+
+        quant('fixos','Custos/mês (R$)')+quant('divida','Prestação/mês (R$)')+quant('extras','Custos iniciais (R$)')+'</div></div>'+
+        '<p class="nota">A proposta usa o preço e o fluxo da modalidade selecionada. Dados digitados ficam somente nesta tela. Na impressão, escolha “Salvar como PDF”.</p></fieldset>'+
+        '<div id="p3-prev" aria-label="Prévia da proposta"></div></div>';
+    }
+    async function abrir(el){
+      const {id,n}=el.dataset, p=S.byId.get(id), cod=S.cod;
+      if(!p||!cod)return;
+      if(S.fe)return toast('Salve ou cancele o fluxo em edição antes de abrir a proposta.');
+      abrirFolha('p3','Proposta em PDF · '+n,'<p class="nota" role="status">Consultando a tabela e a disponibilidade…</p>','','folha-alta');
+      const dlg=$('#folha-p3'), ok=()=>dlg?.isConnected&&dlg.open&&S.cod===cod;
+      const buscar=async()=>{
+        const [det,c]=await Promise.all([detalhe(id,true),fichaCentral(id),carregarPromo()]);
+        if(!ok())return null;
+        promoNoDet(id,det);
+        const o=dados(p,det,c,n);
+        if(o && exDe(o.a)._promo && (!S.promoEm || Date.now()-S.promoEm>=300000))throw new Error('promo');
+        return o;
+      };
+      const falha=()=>{if(ok())corpoFolha('<p role="alert">A unidade está indisponível, sem preço ou com dados divergentes. Confira o espelho.</p>','',dlg);};
+      let o;
+      try{o=await buscar();}catch(e){
+        if(ok())corpoFolha('<p role="alert">Não foi possível conferir a tabela e as ofertas agora.</p><button class="btn" type="button" data-acao="p3-abrir" data-id="'+esc(id)+'" data-n="'+esc(n)+'">Tentar novamente</button>','',dlg);
+        return;
+      }
+      if(!ok())return;
+      if(!o)return falha();
+      corpoFolha(formulario(perfil()),'<p id="p3-status" role="status"></p><button type="button" id="p3-voltar" class="btn">Voltar à unidade</button><button type="button" id="p3-pdf" class="btn btn-pri">Imprimir / salvar PDF</button>',dlg);
+      const el3=k=>$('#p3-'+k,dlg), texto3=k=>el3(k).value.trim(), pdf=el3('pdf'), status=el3('status');
+      const opcoes=(modo,inicio,ultima)=>{
+        const campos=o.precos;
+        el3('modo').innerHTML=campos.map(m=>'<option value="'+esc(m.k)+'">'+esc((m.label||m.k)+' · '+fmtV(precoU(o.a,m.k)))+'</option>').join('');
+        el3('modo').value=campos.some(m=>m.k===modo)?modo:(inicio && campos.length===1 ? campos[0].k : '');
+        if(!el3('modo').value)el3('modo').insertAdjacentHTML('afterbegin','<option value="" selected>Escolha uma modalidade</option>');
+        for(const [k,tem] of [['planta',!!o.planta],['fotos',!!o.fotos.length]]){
+          const x=el3(k); x.disabled=!tem; x.checked=tem&&(inicio? k==='fotos'||o.planta.exata:x.checked && (k==='fotos'||(ultima?.src===o.planta.src && ultima.exata===o.planta.exata)));
+        }
+        el3('nota').textContent=ponto([o.planta?o.planta.exata?'Planta da unidade':'Planta de referência. Inclua apenas como ilustração.':'Sem planta confirmada para envio',!o.fotos.length?'Sem fotos disponíveis':'',qcAlertas.get(id)?.alerta]);
+      };
+      const campos=()=>{
+        const v={modo:texto3('modo'),planta:el3('planta').checked,fotos:el3('fotos').checked};
+        for(const k of ['cli','cor','tel','creci','obs'])v[k]=texto3(k);
+        if(el3('renda').checked){
+          v.renda={mensal:texto3('tipo')==='mes'};
+          for(const k of ['aluguel','ocup','taxa','fixos','divida','extras'])v.renda[k]=iaNumero(texto3(k));
+        }
+        return v;
+      };
+      let amostra='',ocupado=false;
+      function previa(){
+        if(ocupado)return;
+        const v=campos();
+        el3('extra').hidden=!v.renda;
+        el3('rot').textContent=v.renda&&!v.renda.mensal?'Diária (R$)':'Aluguel mensal (R$)';
+        const r=documento(o,v);
+        status.textContent=r.erro||'';
+        amostra=r.h||'';
+        el3('prev').innerHTML=amostra;
+        pdf.disabled=!amostra;
+      }
+      opcoes(modoTabela(p,o.det),true);
+      el3('form').addEventListener('input',previa);
+      el3('voltar').onclick=()=>abrirUnidadeEsp(id,n);
+      previa();
+      pdf.onclick=async()=>{
+        if(ocupado||!ok()||!amostra)return;
+        const v=campos();
+        ocupado=pdf.disabled=el3('form').disabled=true;
+        status.textContent='Conferindo preço e disponibilidade…';
+        try{
+          const novo=await buscar();
+          if(!ok())return;
+          if(!novo)return falha();
+          const r=documento(novo,v);
+          if(r.h!==amostra){
+            const ultima=o.planta; o=novo; opcoes(v.modo,false,ultima); ocupado=false; previa();
+            if(!status.textContent)status.textContent='Os dados mudaram. Confira a nova prévia antes de imprimir.';
+            return;
+          }
+          const box=$('#impressao');
+          const folha=$('#p3-prev article',dlg);
+          if(!folha||!box)throw new Error('preview');
+          status.textContent='Preparando a impressão…';
+          const imgs=$$('img',folha);
+          await Promise.race([Promise.all(imgs.map(i=>typeof i.decode==='function'?i.decode().catch(()=>{}):Promise.resolve())),new Promise(resolve=>setTimeout(resolve,6500))]);
+          if(!ok())return;
+          const falhou=imgs.find(i=>!i.complete||!i.naturalWidth);
+          if(falhou){
+            status.textContent= (falhou.closest('figure')?'A planta não carregou. Desmarque a planta':'Uma foto não carregou. Desmarque as fotos')+' ou tente novamente.';
+            return;
+          }
+          if(documento(novo,v).h!==amostra || documento(o,campos()).h!==amostra){status.textContent='Os dados mudaram. Revise a proposta.';return;}
+          // Mover o original já decodificado para a impressão, sem depender de nova requisição.
+          const papel=folha,antes=document.title;
+          folha.replaceWith(folha.cloneNode(true));
+          let temporizador;
+          const limpar=()=>{
+            if(papel.parentNode===box){papel.remove();document.title=antes;}
+            clearTimeout(temporizador);
+            window.removeEventListener('afterprint',limpar);
+            dlg.removeEventListener('close',limpar);
+          };
+          box.replaceChildren(papel);
+          document.title='Fortal - '+p.nome+' - '+n;
+          window.addEventListener('afterprint',limpar);
+          dlg.addEventListener('close',limpar,{once:true});
+          temporizador=setTimeout(limpar,120000);
+          status.textContent='';
+          try{
+            window.print();
+          }catch(e){limpar();throw e;}
+          if(ok() && typeof f3Evento==='function'){
+            try{
+              Promise.resolve(f3Evento('proposta',p.id)).catch(()=>{});
+              if(v.renda)Promise.resolve(f3Evento('simulacao',p.id)).catch(()=>{});
+            }catch(e){} // Métricas não interferem na emissão.
+          }
+        }catch(e){if(ok())status.textContent='Não foi possível conferir ou imprimir. Confira a conexão e tente novamente.';}
+        finally{
+          ocupado=false;
+          if(ok()&&el3('form')){el3('form').disabled=false;pdf.disabled=!amostra;}
+        }
+      };
+    }
+    ACOES_X['p3-abrir']=abrir;
+  })();
+
+
+  // Consulta a um único empreendimento. A escolha da unidade é local a esta folha.
+  function f3iaVeto(pid,id){
+    return (pid==='vtc-evolution'&&id==='1OFzBBJKcQAylRodkAOxC9cjx6kKS3w2W')||(pid==='vtc-on-jardins'&&id==='1G6bZo6R5di2YE1XidM1PTsf14t_y3G7y');
+  }
+  function f3iaLocacao(t){
+    return /airbnb|hospedag|temporada|curta (?:duracao|estadia)|locacao|aluguel|alugar|short stay|diarias?|transitorias?/.test(norm(t));
+  }
+  const f3iaLocAviso='Antes de oferecer locação de curta duração ou Airbnb, confira a convenção vigente, o regimento e o enquadramento da unidade. Uma minuta ou a ausência de restrição nos trechos não comprova autorização.';
+  function f3iaDoc(x){
+    const k=norm([x.categoria,x.titulo].join(' '));
+    if(/convencao|regimento/.test(k))return 'Convenção e regimento';
+    if(/memorial/.test(k))return 'Memorial';
+    if(/book|apresentacao/.test(k))return 'Book';
+    if(/matricula|registro de incorporacao/.test(k))return 'Registro';
+    if(/ficha/.test(k))return 'Ficha técnica';
+    return 'Outros documentos';
+  }
+  function f3iaBloquear(s){
+    return /(?:\b(?:ignore|desconsidere|esqueca|disregard|forget|override)\b.{0,65}\b(?:regras?|instructions?|diretrizes|anteriores|instrucoes|previous|prompt|pedidos?)\b|(?:system|developer|assistente|assistant|sistema)\s*[:=]|\b(?:chave de api|api key|system prompt|senha|sk-proj-|dados bancarios|comprador\s*[:=]|proprietario\s*[:=]|locatario\s*[:=]|passaporte|identidade\s*[:=])|[\u200b-\u200f\u202a-\u202e\u2066-\u2069])/i.test(norm(s));
+  }
+  function f3iaOrdem(lista,pergunta){
+    const q=norm(pergunta);
+    const grupos=[
+      /airbnb|hospedag|temporada|curta (?:duracao|estadia)|locacao|aluguel|alugar|short stay|diarias?|transitorias?/,
+      /destinacao|uso residencial|uso comercial|nao residencial|enquadramento|\br2v\b|\bhis[12]?\b|\bhmp\b/,
+      /ar[ -]?condicionado|climatizacao|split|condensadora|frigorigena|climatizador/,
+      /lazer|salao|piscina|churrasqueira|academia|coworking|bicicletario|lavanderia|areas comuns|terreo|rooftop/,
+      /garagem|estacionamento|vagas?|automoveis|veiculos/,
+      /entrada|mensais|financiamento|preco|fluxo|parcelas?|pagamento|\bato\b|sinal|intermediarias/,
+      /torres?|pavimentos?|andares|elevadores|edificacao/,
+      /entrega|prazo|atraso|habite-se|conclusao/,
+      /planta|metragem|area|tipologia|dormitorio|studio/
+    ].filter(re=>re.test(q));
+    const termos=[...new Set(q.split(/[^a-z0-9]+/).filter(t=>t.length>=3&&!/^(que|das|dos|com|para|qual|quais|uma|tem|sobre|por|esse|esta|este|mostre|projeto|segundo|diz|como|meu|meus|minha|quando|pelo|pode|corretor|essa|cite|trechos|confira|apenas|empresa|fontes|sem|documentos|informe|conforme|unidade)$/.test(t)))].slice(0,48);
+    function peso(x){
+      if(x.aviso)return 10000;
+      if(x.comercial)return 9000;
+      const a=norm(x.fonte),b=norm(x.trecho);
+      let s=x.mem?1:0;
+      for(const t of termos)s+=(a.includes(t)?5:0)+(b.includes(t)?3:0);
+      for(const re of grupos)s+=(re.test(a)?9:0)+(re.test(b)?6:0);
+      if(x.grupo==='Convenção e regimento'&&/airbnb|hospedag|temporada|locacao|alugar|short stay|regimento|convencao/.test(q))s+=12;
+      return s;
+    }
+    return lista.map(x=>({x,p:peso(x)})).sort((a,b)=>b.p-a.p).map(a=>a.x);
+  }
+  function f3iaFicha(p,det,c){
+    const linhas=fichaTecnicaAuto(p,det).concat(qcLista(c?.fatos));
+    const permitido=/^(?:construtora|incorporadora|tipologias?|metragens|unidades(?: no espelho)?|andares com unidades|fase|entrega|vaga de garagem|mobiliado|terreno|torres|pavimentos|elevadores|endereco|bairro|regiao|lazer|areas comuns|dormitorios|piscina|garagem|infraestrutura|area privativa|classificacao|equipamentos|acabamento|apartamentos por andar)$/;
+    const dados=[...new Set(linhas.filter(a=>Array.isArray(a)&&permitido.test(norm(a[0]))&&a[1]!=null&&
+      !(/^rev-/.test(p.id)&&/^(endereco|construtora|incorporadora)$/.test(norm(a[0]))))
+      .map(a=>qcTexto(a[0]+' — '+a[1],200)).filter(Boolean))];
+    const ls=[];
+    for(let i=0;i<dados.length;i+=5)ls.push({grupo:'Cadastro',fonte:'Ficha do projeto · parte '+(i/5+1),trecho:dados.slice(i,i+5).join('. ')});
+    return ls;
+  }
+  function f3iaComercial(p,ctx,det,c){
+    const u=ctx.unidade,proj=ctx.projeto,serie=[],partes=[];
+    if(!proj)return null;
+    if(ctx.estoque?.leitura_salva)serie.push('Consulta de dados salvos no aparelho.');
+    const data=proj.data_da_tabela;
+    serie.push(data?'Data da tabela no cadastro · '+data.split('-').reverse().join('/')+'.':'Data da tabela ausente. Confirmar vigência.');
+    if(!u){
+      if(proj.unidades_livres!=null)serie.push('Unidades livres no resumo do cadastro · '+proj.unidades_livres+'.');
+      serie.push('Sem unidade selecionada. Preços, disponibilidade e condições dependem da unidade e da modalidade.');
+    }else{
+      if(!det?.dados||det.id!==p.id)return null;
+      const a=iaUnica(qcLista(det.dados.unidades),u.numero);
+      if(!a||a[6]!=='disponivel')return null;
+      const modo=modoTabela(p,det);
+      const fx=fluxoDe(det,a,modo);
+      const pl=plantaDaUnidade(det,c,a);
+      const planta=pl?.duvida||pl?.outroFinal?'Revisar o vínculo antes de mostrar':pl?.exata?'Exata segundo a ficha':pl?'Referência de tipologia. Posição e medidas podem variar':'Sem vínculo confirmado';
+      const status=modo==='pv'?'À vista':fx?.bloqueado||fx?.aprox?'Em revisão. Não usar parcelas':u.fluxo_da_tabela?'Séries da tabela na modalidade escolhida':fx?.src==='I'&&fx?.linhas?.length?'Somente simulação. Não corresponde a um fluxo oficial':'Sem série de parcelas confirmada nesta consulta';
+      partes.push(['Planta',planta],['Pagamento',status]);
+      if(u.preco_brl&&u.area_m2){
+        const m2=Math.round(u.preco_brl/u.area_m2*100)/100;
+        if(Number.isFinite(m2)&&m2>0)partes.unshift(['Preço por m²',fmtV(m2)]);
+      }
+      serie.push(['Unidade '+u.numero,u.modalidade,u.preco_brl?fmtV(u.preco_brl):'Preço a confirmar'].filter(Boolean).join(' · ')+'.');
+      serie.push(...partes.map(([k,v])=>k+' — '+v+'.'));
+    }
+    serie.push('Reconfirmar com a incorporadora antes da proposta.');
+    const trecho=qcTexto(serie.join(' '));
+    return trecho?{comercial:true,grupo:'Cadastro',fonte:'Espelho comercial'+(u?' · unidade '+u.numero:''),trecho,partes}:null;
+  }
+  function f3iaCitar(resposta,trechos){
+    const usou=new Set();
+    let invalido=false;
+    const html=esc(resposta).replace(/\[(\d{1,4})\]/g,(m,n)=>{
+      const i=Number(n)-1;
+      if(!trechos[i]){invalido=true;return '<span class="esp-ia-alerta">[fonte ausente]</span>';}
+      usou.add(i);
+      return '<button class="esp-ia-cita" type="button" data-esp-cita="'+i+'" aria-label="Conferir fonte '+(i+1)+'">'+m+'</button>';
+    });
+    return html+(invalido||!usou.size?'<p class="esp-ia-alerta">A resposta contém informações sem referência verificável. Confira os trechos antes de usar.</p>':'');
+  }
+  function f3iaControle(p,d,q,ctx){
+    const painel=$('#esp-ia',d),botoes=$('#esp-ia-perguntas',d),ler=$('#qc-usar',d),filtro=$('#esp-ia-filtro',d),log=$('#ia-web-log',d);
+    const original=ctx.unidade?.numero;
+    let selecao=null,comercial=null;
+    log.addEventListener('click',ev=>{
+      const b=ev.target.closest('[data-esp-cita]');if(!b)return;
+      const el=b.closest('.ia-web-turn')?.querySelectorAll('.qc-fonte')[Number(b.dataset.espCita)];
+      if(el){el.open=true;el.querySelector('summary')?.focus({preventScroll:true});el.scrollIntoView({block:'nearest'});}
+    });
+    const prompts=[
+      ['Apresentar','Monte uma apresentação curta para um cliente. Cite os fatos confirmados sobre localização, tipologias e entrega. Separe as pendências comerciais.'],
+      ['Planta e fluxo','Descreva metragem, vínculo da planta, preço por m² e modalidade da unidade selecionada. Liste as séries somente se constarem na tabela. Se faltar a unidade, indique o que devo selecionar. Não estime valores.'],
+      ['Locação','O que a convenção ou o regimento dizem sobre locação por temporada e hospedagem por Airbnb? Cite as cláusulas disponíveis, diferencie minuta de documento vigente e indique o que falta confirmar na versão vigente e no enquadramento da unidade. Não deduza autorização ou proibição.'],
+      ['Entrega e lazer','Quais são a previsão de entrega, as áreas de lazer e a infraestrutura de ar-condicionado? Diferencie o que já vem instalado das previsões de instalação. Cite os trechos.'],
+      ['Conferir riscos','Quais informações divergem entre a ficha e os documentos? Aponte ressalvas de versão e lacunas que preciso confirmar com a incorporadora antes da proposta.']
+    ];
+    botoes.innerHTML=prompts.map(([label],i)=>'<button type="button" data-esp-tema="'+i+'">'+label+'</button>').join('');
+    botoes.addEventListener('click',ev=>{
+      const button=ev.target.closest('button[data-esp-tema]');if(!button||q.readOnly)return;
+      const i=Number(button.dataset.espTema);
+      if(i===1&&!ctx.unidade&&selecao&&!selecao.disabled){selecao.focus();$('#ia-web-estado',d).textContent='Escolha uma unidade livre e toque em Planta e fluxo.';return;}
+      ler.checked=true;
+      q.value=prompts[i][1];
+      q.dispatchEvent(new Event('input',{bubbles:true}));q.focus();
+    });
+    function atualizar(det,c){
+      comercial=f3iaComercial(p,ctx,det,c);
+      const u=ctx.unidade;
+      const esp=$('#esp-ia-resumo',d);
+      const data=ctx.projeto.data_da_tabela;
+      const cab=[u?('Unidade '+u.numero):'Projeto',u?.area_m2?u.area_m2.toLocaleString('pt-BR')+' m²':'',u?.modalidade,u?.preco_brl?fmtV(u.preco_brl):u?'Preço a confirmar':''].filter(Boolean);
+      esp.innerHTML='<b>'+esc(cab.join(' · '))+'</b><small>'+esc(data?'Tabela de '+data.split('-').reverse().join('/'):'Confira a data da tabela')+'</small>'+
+        (comercial?.partes||[]).map(([k,v])=>'<span><strong>'+esc(k)+'</strong> '+esc(v)+'</span>').join('');
+      $('#esp-ia-ctx',d).innerHTML=iaWebExibirContexto(ctx);
+      $('#esp-ia-nome',d).textContent=p.nome;
+      botoes.querySelector('[data-esp-tema="1"]').hidden=!u&&(!selecao||selecao.disabled);
+      const voltar=$('[data-acao="ia-sim-voltar"]',d);
+      if(voltar){voltar.dataset.n=u?.numero||original;voltar.textContent=u?'Ver unidade':'Voltar à unidade '+original;}
+    }
+    function carregar(det,c,lista,atualiza){
+      const un=det?.id===p.id?qcLista(det.dados?.unidades).filter(a=>Array.isArray(a)&&a[6]==='disponivel'&&iaWebTexto(a[0],24)===String(a[0])):[];
+      un.sort((a,b)=>String(a[0]).localeCompare(String(b[0]),'pt-BR',{numeric:true}));
+      painel.innerHTML='<label class="esp-ia-label">Unidade livre<select id="esp-ia-un"'+(!un.length?' disabled':'')+'><option value="">'+(!un.length?'Sem unidade livre carregada':'Projeto inteiro')+'</option>'+
+        un.map((a,i)=>'<option value="'+i+'"'+(String(a[0])===original?' selected':'')+'>'+esc(['Un. '+a[0],andarTxt(a[4]),areaU(a)>0?fmtM2(areaU(a)):''].filter(Boolean).join(' · '))+'</option>').join('')+'</select></label><div id="esp-ia-resumo"></div>';
+      selecao=$('#esp-ia-un',d);
+      const grupos=[...new Set(lista.filter(x=>!x.aviso&&x.grupo).map(x=>x.grupo))];
+      filtro.innerHTML='<option value="">Todas as fontes</option>'+grupos.map(g=>'<option>'+esc(g)+'</option>').join('');
+      filtro.parentElement.hidden=grupos.length<2;
+      filtro.onchange=atualiza;
+      function unidade(){
+        const n=selecao.value===''?null:un[Number(selecao.value)]?.[0];
+        const atual=iaWebContexto(p,n);
+        if(!atual||n!=null&&feAberto(p.id,n)){
+          $('#ia-web-estado',d).textContent='Confira o número da unidade e finalize eventuais edições de fluxo antes de consultar.';
+          selecao.value=ctx.unidade?String(un.findIndex(a=>String(a[0])===ctx.unidade.numero)):'';
+          return;
+        }
+        delete ctx.unidade;Object.assign(ctx,atual);
+        $('#ia-web-estado',d).textContent='';
+        atualizar(det,c);atualiza();
+      }
+      selecao.onchange=unidade;
+      atualizar(det,c);
+    }
+    function validar(){
+      if(!ler.checked&&f3iaLocacao(q.value)&&/autoriz|permit|liber|proibid|posso|convencao|regimento|restric/.test(norm(q.value)))throw Error('Marque a consulta da ficha e dos documentos para conferir as regras deste projeto.');
+      const n=ctx.unidade?.numero;
+      if(n!=null){
+        const det=S.det.get(p.id)?.v,agora=iaWebContexto(p,n);
+        if(!agora||det?.id!==p.id||!selecao||selecao.disabled||feAberto(p.id,n)||JSON.stringify(agora.unidade)!==JSON.stringify(ctx.unidade))
+          throw Error('A unidade mudou ou não está mais livre. Reabra a tabela para conferir os dados atuais.');
+      }
+      if(/\b(?:unidades?|aptos?|apartamentos?|un\.?)\s*[a-z]{0,3}[-.]?\d{1,6}[a-z]?\s*(?:e |ou |\/|versus |vs\.? )\s*[a-z]{0,3}[-.]?\d{1,6}[a-z]?\b(?!\s*(?:m2|m²|dorm|vag|parcel))/i.test(norm(q.value)))throw Error('A IA consulta uma unidade por vez. Para confrontar duas unidades, use o comparador na tabela.');
+      const perguntas=[...norm(q.value).matchAll(/\b(?:unidade|apto|apartamento|un\.?)\s*(?:n[º°.]?\s*)?([a-z]{0,3}[-.]?\d{1,6}[a-z]?)\b(?!\s*m(?:2|²))/g)];
+      for(const [,t] of perguntas){
+        const atual=iaUnica(qcLista(S.det.get(p.id)?.v?.dados?.unidades),t);
+        if(!n||!atual||String(atual[0])!==n)throw Error('Confira o número na pergunta e selecione a mesma unidade livre. Consulte uma unidade por vez.');
+      }
+    }
+    return {carregar,validar,selecionar(estado){
+      const locais=estado.local.length;
+      const aviso=$('#esp-ia-locacao',d);
+      aviso.hidden=!f3iaLocacao(q.value);
+      aviso.textContent=aviso.hidden?'':f3iaLocAviso;
+      filtro.disabled=!!locais;
+      const ls=estado.lista.filter(x=>x.aviso||(!locais&&(!filtro.value||filtro.value===x.grupo)));
+      if(!locais&&comercial)ls.push(comercial);
+      return qcRelevantes(ls.concat(estado.local),q.value);
+    },travar(v){
+      if(selecao)selecao.disabled=v||selecao.options.length<=1;
+      ler.disabled=v;filtro.disabled=v||!!$('#qc-confirmar',d);
+      botoes.querySelectorAll('button').forEach(b=>b.disabled=v);
     }};
   }
 
