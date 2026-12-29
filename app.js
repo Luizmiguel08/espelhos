@@ -11,7 +11,7 @@
   const ESP = (NO_AR || LOCAL) ? '/espelhos/' : 'https://luizmiguel08.github.io/espelhos/';
   const FN_FOTO = CFG.url + '/functions/v1/corretor-foto';
   let qcPdfCarregar=null;
-  const VERSAO = '3.4.3, de 29/12/2026';
+  const VERSAO = '3.4.4, de 29/12/2026';
   const K = {cod: 'espelhos-codigo', cor: 'espelhos-corretor', dono: 'espelhos-dono', cache: 'corretor-resumo-v2', tema: 'corretor-tema', filtro: 'corretor-filtro-v2'};
   const TZ = 'America/Sao_Paulo';
   const MQ_LARGO = matchMedia('(min-width: 1024px)');
@@ -296,7 +296,7 @@
   async function detalhe(id, forcar){
     const c = S.det.get(id);
     if(c && !forcar && (c.pr || Date.now() - c.em < 60000)) return c.pr || c.v;
-    const pr = rpc('corretor_projeto', {p_codigo: S.cod, p_id: id}).then(v => { qcLimpar(v);FortalPlantas.complementar(id,v.info,true);if(id==='cy-casa-senses-apartments')v.fotos=v.info.fotos||[];promoNoDet(id, v); S.det.set(id, {v, em: Date.now()}); return v; })
+    const pr = rpc('corretor_projeto', {p_codigo: S.cod, p_id: id}).then(v => { qcLimpar(v);FortalPlantas.complementar(id,v.info,true);if(window.FortalAcervo?.separarFase?.includes(id))v.fotos=[];if(window.FortalAcervo?.retiradas?.[id]&&Array.isArray(v.fotos))v.fotos=v.fotos.filter(x=>!FortalPlantas.retirada(id,x?.u));if(id==='cy-casa-senses-apartments')v.fotos=v.info.fotos||[];promoNoDet(id, v); S.det.set(id, {v, em: Date.now()}); return v; })
       .catch(e => { if(c && c.v){ S.det.set(id, c); if(forcar) throw e; return c.v; } S.det.delete(id); throw e; });
     S.det.set(id, {pr, v: c && c.v, em: c ? c.em : 0});
     return pr;
@@ -336,7 +336,8 @@
 
   // ================= imagens =================
   const LARG_NEXT = [640, 750, 828, 1080, 1200, 1920, 2048, 3840];
-  function tamImg(u, w){   // pede a foto do tamanho certo quando o site deixa (Drive e Vitacon)
+  function tamImg(u, w){
+    u=FortalPlantas.origemCapa(u);   // pede a foto do tamanho certo quando o site deixa (Drive e Vitacon)
     if(!u) return u;
     if(/^https:\/\/lh3\.googleusercontent\.com\//.test(u)) return u.replace(/=[swh]\d+[^/]*$/i, '') + '=w' + w;
     const m = /^https:\/\/vitacon\.com\.br\/_next\/image\/?\?(.*)$/.exec(u);
@@ -351,6 +352,7 @@
   }
   const temTamanhos = u => /^https:\/\/(lh3\.googleusercontent\.com|vitacon\.com\.br\/_next\/image)/.test(u || '');
   function imgTag(src, alt, cls, o){
+    src=FortalPlantas.origemCapa(src);
     if(!src) return '';
     o = o || {};
     const mem=o.pid&&resultadoCapa(S.byId.get(o.pid)||{id:o.pid,capa:src});
@@ -431,10 +433,13 @@
       if(!d)try{d=await rpc('corretor_projeto',{p_codigo:sessao,p_id:id},13500);}catch{}
       if(!ativo())return null;
       const candidatos=[];
+      for(const f of window.FortalAcervo?.fotosInternas?.[id]||[]){
+        const v=urlImg(f.u);if(v)candidatos.push(new URL(v,location.href).href);
+      }
       if(d?.id===id){
         const info=FortalPlantas.complementar(id,{...(d.info||{})},true);
         const fs=id==='cy-casa-senses-apartments'?info.fotos:d.fotos;
-        if(id!=='pp-jardim-das-origens-parque-naia'&&id!=='pp-jardim-das-origens-parque-arua'){
+        if(!window.FortalAcervo?.separarFase?.includes(id)){
           candidatos.push(...FortalPlantas.reservas({...info,fotos:[...(Array.isArray(fs)?fs:[]),...(Array.isArray(info.fotos)?info.fotos:[])]}));
         }
       }
@@ -1762,9 +1767,9 @@
     const out = [], vistos = new Set();
     const add = (src, t, th, mesma) => { if(!src) return; const k = original(src); if(vistos.has(k)) return; vistos.add(k); out.push({src, t: t || '', th: th || (temTamanhos(src) ? tamImg(src, 480) : null), mesma: !!mesma}); };
     if(c && Array.isArray(c.renders)) for(const r of c.renders) add(imgCentral(c, r.id), r.t, imgCentral(c, r.id, true), true);
-    if(det.id==='pp-jardim-das-origens-parque-naia')return out;
+    if(window.FortalAcervo?.separarFase?.includes(det.id))return out;
     if(!out.length&&!(window.FortalAcervo?.capas?.[det.id]?.interna||window.FortalAcervo?.capas?.[det.id]?.tipo==='portal')) add(det.info && urlImg(det.info.capa), det.info?.capa_titulo||'Vista do empreendimento');
-    for(const f of (det.fotos || [])){ if(out.length >= 48) break; if(f && f.k === 'planta') continue; add(urlImg(f && f.u), f && f.t, urlImg(f && f.th), /^nex\//.test((f && f.u) || '')); }
+    for(const f of (det.fotos || [])){ if(out.length >= 48) break; if(f && (f.k === 'planta'||FortalPlantas.retirada(det.id,f.u))) continue; add(urlImg(f && f.u), f && f.t, urlImg(f && f.th), /^nex\//.test((f && f.u) || '')); }
     const mat = det.info && Array.isArray(det.info.material) ? det.info.material : [];
     for(const m of mat) if(m && m.tipo === 'foto') add(urlSegura(m.u), m.t);
     return out;
@@ -1799,7 +1804,7 @@
   function plantasFotos(det){
     const out = [];
     for(const f of (det && det.fotos) || []){
-      if(!f || f.k !== 'planta') continue;
+      if(!f || f.k !== 'planta'||FortalPlantas.retirada(det.id,f.u)) continue;
       const src = urlImg(f.u); if(!src) continue;
       const tt = String(f.t || 'Planta').trim(), partes = tt.split(/\s+·\s+/);
       let fins = Array.isArray(f.fin) ? f.fin.map(x => /^\d{1,3}$/.test(String(x).trim()) ? +x : NaN) : [];
@@ -1825,7 +1830,7 @@
     const cache = S.det.get(id), det = cache && cache.v, c = S.centralV.get(id);
     S.vistoProj = det && c !== undefined ? id + ':' + det.gerado_em + ':' + (c ? 1 : 0) : null;
     pos.push(() => carregarProjeto(id));
-    if(!det || c === undefined) return migalha(p) + galeriaHtml(p, p.capa ? [{src: p.capa, t: 'Fachada'}] : []) + '<div class="esqueleto" aria-busy="true"><div class="brilho" style="height:54px;width:70%"></div><div class="brilho" style="height:8px"></div><div class="brilho" style="height:180px"></div><p class="sub">Buscando os preços de hoje no espelho…</p></div>';
+    if(!det || c === undefined) return migalha(p) + galeriaHtml(p, p.capa ? [{src: p.capa, t: window.FortalAcervo?.capas?.[p.id]?.t||'Imagem do empreendimento',interno:!!cfComum(p.id)}] : []) + '<div class="esqueleto" aria-busy="true"><div class="brilho" style="height:54px;width:70%"></div><div class="brilho" style="height:8px"></div><div class="brilho" style="height:180px"></div><p class="sub">Buscando os preços de hoje no espelho…</p></div>';
     return projetoHtml(p, det, c);
   }
   async function carregarProjeto(id){
@@ -1898,14 +1903,7 @@
     const d = det.dados, info = det.info || {}, chave = chaveBase(det);
     const us = d.unidades || [];
     const areas = us.filter(a => a[6] === 'disponivel').map(areaU).filter(v => v > 0);
-    const fotos = fotosDoProjeto(det, c);
-    const cap=window.FortalAcervo?.capas?.[p.id];
-    if(cap?.interna||cap?.tipo==='portal'){
-      if(p.id==='pp-jardim-das-origens-parque-naia'){
-        fotos.splice(0,fotos.length,...cap.reservas.map(src=>({src,interno:true,t:'Piscina · consulta interna'})));
-      }
-      if(!fotos.some(f=>f.src===cap.u))fotos.unshift({src:cap.u,t:cap.t+' · consulta interna',interno:true});
-    }
+    const fotos = cfGaleria(p,det,c);
     const fase = FASE[info.fase] || d.fase || '';
     let h = migalha(p) + galeriaHtml(p, fotos);
     const tipos = porTipologia(det, chave);
@@ -10781,15 +10779,15 @@
     };
 
     // Centro de qualidade. A leitura em lotes é exclusiva da gestão, sem cache persistente.
-    const qcTipos={todos:'Todos',falta:'Sem vínculo',revisar:'Revisar planta',ref:'Com referência',semfx:'Fluxo pendente',sembook:'Sem book',semfoto:'Sem galeria',semdoc:'Sem doc. técnico',alerta:'Validar documentos',paginas:'PDF por página',conflitos:'Divergência no PDF',pronto:'Plantas exatas'};
+    const qcTipos={todos:'Todos',semplanta:'Sem imagem de planta',sempreco:'Sem preço',falta:'Sem vínculo',revisar:'Revisar planta',ref:'Com referência',semfx:'Fluxo pendente',sembook:'Sem book',semficha:'Sem ficha em arquivo',semmemorial:'Sem memorial',semregistro:'Sem matrícula ou RI',semconvencao:'Sem convenção',semfoto:'Sem galeria',semdoc:'Sem doc. técnico',alerta:'Validar documentos',paginas:'PDF por página',conflitos:'Divergência no PDF',pronto:'Plantas exatas'};
     function qcResumo(a,p,c){
       const det=qcLimpar(a),us=det.dados.unidades;
       FortalPlantas.complementar(det.id,det.info,true);
       promoNoDet(det.id,det);
       const ls=us.filter(x=>x[6]==='disponivel'),campos=precosCampos(det);
-      const mat=qcMateriais(p,det,c);
+      const mat=qcMateriais(p,det,c),cf=cfDocumentos(p,det,c,mat);
       const b=st.semBolso?null:S.B?.get(p.id);
-      const o={exa:0,ref:0,revisar:0,falta:0,semfx:st.semBolso?null:0,livres:ls.length,sempr:0,imagens:mat.pl.filter(qcUnit).length,sembook:!mat.bk?.arq,semfoto:!(det.galeria||c?.renders?.length||qcLista(det.info.material).some(x=>x.tipo==='foto'&&qcLink(x.u))),semdoc:!mat.tecnico,video:mat.video,alerta:!!qcAlertas.get(p.id)};
+      const o={exa:0,ref:0,revisar:0,falta:0,semfx:st.semBolso?null:0,livres:ls.length,sempr:0,imagens:mat.pl.filter(qcUnit).length,sembook:!cf.book,semficha:!cf.tecnico,semmemorial:!cf.memorial,semregistro:!cf.registro,semconvencao:!cf.convencao,semfoto:!(window.FortalAcervo?.fotosInternas?.[p.id]?.length||window.FortalAcervo?.capas?.[p.id]?.reservas?.length||det.galeria||c?.renders?.length||qcLista(det.info.material).some(x=>x.tipo==='foto'&&qcLink(x.u))),semdoc:!(mat.tecnico||cf.tecnico||cf.memorial||cf.registro||cf.convencao),video:mat.video,alerta:cf.alertas.length>0||!!a.leituraIncompleta,avisos:cf.alertas.concat(a.leituraIncompleta?["Índice interno indisponível"]:[])};
       for(const u of ls){
         const pl=plantaDaUnidade(det,c,u);
         o[!pl?'falta':pl.duvida?'revisar':pl.exata?'exa':'ref']++;
@@ -10798,9 +10796,11 @@
       }
       const indice=pranchaInterna(det);
       o.previas=indice.filter(fonteJpg).length||window.FortalAcervo?.previasInternas?.[p.id]||0;
+      if(window.FortalAcervo?.separarFase?.includes(p.id))o.semfoto=!window.FortalAcervo?.capas?.[p.id]?.reservas?.length;
       o.paginas=indice.length;
+      o.semplanta=!o.imagens&&!o.previas;o.sempreco=o.sempr>0;
       o.conflitos=ls.filter(a=>indice.some(r=>r.alerta&&confereFonte(det,r,a[0]))).length;
-      if(o.conflitos)o.alerta=true;
+      if(o.conflitos){o.alerta=true;o.avisos.push('Divergência no PDF em '+plural(o.conflitos,'unidade livre','unidades livres'));}
       o.pronto=!o.alerta&&o.livres>0&&o.exa===o.livres;
       const itens=[o.imagens>0||o.previas>0,!o.sembook,!o.semfoto,!o.semdoc&&!o.alerta];
       o.nota=itens.filter(Boolean).length;
@@ -10861,17 +10861,17 @@
       const ls=qcFiltradas(),total=k=>ls.reduce((n,x)=>n+(x.qc[k]||0),0);
       box.innerHTML=botoes(qcTipos,'qc-tipo',st.qf||'todos')+'<div class="au-top"><b>'+numero(ls.length)+' projetos no filtro</b><button class="btn btn-peq" data-acao="au-csv" data-v="materiais" '+(ls.length?'':'disabled')+'>Exportar materiais</button></div>'+
         '<div class="au-numeros">'+col('Compatíveis',total('exa'))+col('Referências',total('ref'))+col('A revisar',total('revisar'))+col('Sem vínculo',total('falta'))+col('Sem fluxo no índice',st.semBolso?null:total('semfx'))+'</div>'+
-        '<p class="nota">O percentual de materiais dá o mesmo peso à planta na ficha, à galeria, ao book em arquivo e à documentação técnica ou jurídica sem alerta cadastrado. A cobertura por unidade aparece separada. Confira o conteúdo antes de compartilhar.</p>'+
+        '<p class="nota">Os quatro grupos são plantas, fotos, book e documentos sem alerta. Um arquivo listado pode estar desatualizado. Confira a unidade e a versão antes de compartilhar. Os filtros indicam itens a localizar conforme a fase do projeto.</p>'+
         ls.slice(0,st.vis).map(p=>{const o=p.qc;
           return '<button type="button" class="qc-proj" data-acao="au-proj" data-id="'+esc(p.id)+'"><span><b>'+esc(p.nome)+'</b><small>'+esc([p.c,p.bairro,numero(o.livres)+' livres'].filter(Boolean).join(' · '))+'</small><small class="qc-tarefa">'+esc(o.tarefa)+'</small>'+(o.previas?'<small>'+plural(o.previas,'prévia interna','prévias internas')+'</small>':'')+(o.paginas?'<small>'+plural(o.paginas,'fonte por página','fontes por página')+'</small>':'')+'</span>'+
-            '<span class="qc-itens"><b>'+o.nota*25+'% de materiais</b><span>'+[[o.imagens||o.previas,o.imagens?'Planta':'Planta interna'],[!o.semfoto,'Fotos'],[!o.sembook,'Book'],[!o.semdoc&&!o.alerta,'Docs']].map(([ok,t])=>'<em class="'+(ok?'qc-ok':'')+'">'+(ok?'✓ ':'– ')+t+'</em>').join('')+'</span></span>'+
+            '<span class="qc-itens"><b>'+o.nota+' de 4 grupos</b><span>'+[[o.imagens||o.previas,o.imagens?'Planta':'Planta interna'],[!o.semfoto,'Fotos'],[!o.sembook,'Book'],[!o.semdoc&&!o.alerta,'Docs']].map(([ok,t])=>'<em class="'+(ok?'qc-ok':'')+'">'+(ok?'✓ ':'– ')+t+'</em>').join('')+'</span></span>'+
             '<span class="qc-itens"><b>'+numero(o.exa)+' compatíveis · '+numero(o.ref)+' referências</b><small>'+numero(o.revisar)+' a revisar · '+numero(o.falta)+' sem vínculo</small><small>'+numero(o.sempr)+' sem preço · '+numero(o.semfx)+' sem fluxo no índice</small></span></button>';
         }).join('')+(ls.length>st.vis?'<button class="btn" data-acao="au-mais">Mostrar mais projetos</button>':'');
     }
     function qcCSV(){
-      const dados=[['Projeto','Incorporadora','Bairro','ID','Livres','Materiais (%)','Plantas na ficha','Galeria','Book em arquivo','Documento técnico ou jurídico','Alerta documental','Vídeo ou tour','Plantas compatíveis','Referências','Revisar','Sem vínculo','Sem preço','Sem fluxo no índice','Referências por página','Prévias internas','Livres com divergência documental','Próxima ação']];
+      const dados=[['Projeto','Incorporadora','Bairro','ID','Livres','Grupos com material (de 4)','Plantas na ficha','Galeria','Book em arquivo','Documento técnico ou jurídico','Ficha técnica em arquivo','Memorial','Matrícula ou RI','Convenção','Alerta documental','Vídeo ou tour','Plantas compatíveis','Referências','Revisar','Sem vínculo','Sem preço','Sem fluxo no índice','Referências por página','Prévias internas','Livres com divergência documental','Próxima ação']];
       const sn=b=>b?'Sim':'Não';
-      for(const p of qcFiltradas()){const o=p.qc;dados.push([p.nome,p.c,p.bairro,p.id,o.livres,o.nota*25,o.imagens,sn(!o.semfoto),sn(!o.sembook),sn(!o.semdoc),qcAlertas.get(p.id)?.alerta||'',sn(o.video),o.exa,o.ref,o.revisar,o.falta,o.sempr,o.semfx??'Indisponível',o.paginas,o.previas,o.conflitos,o.tarefa]);}
+      for(const p of qcFiltradas()){const o=p.qc;dados.push([p.nome,p.c,p.bairro,p.id,o.livres,o.nota,o.imagens,sn(!o.semfoto),sn(!o.sembook),sn(!o.semdoc),sn(!o.semficha),sn(!o.semmemorial),sn(!o.semregistro),sn(!o.semconvencao),o.avisos.join(' · '),sn(o.video),o.exa,o.ref,o.revisar,o.falta,o.sempr,o.semfx??'Indisponível',o.paginas,o.previas,o.conflitos,o.tarefa]);}
       const quoted=v=>'"'+String(v??'').replace(/^(\s*[=+\-@])/,"'$1").replace(/"/g,'""')+'"';
       salvarBlob(new Blob(['\ufeff'+dados.map(r=>r.map(quoted).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}),'materiais-'+diaKey(Date.now())+'.csv');
     }
@@ -10904,6 +10904,12 @@
             const c=idx.has(p.id)?await fichaCentral(p.id):null;
             if(!valida())return;
             if(!c&&idx.has(p.id)){S.central.delete(p.id);throw Error('central');}
+            if(window.FortalAcervo?.projetosComIndice?.includes(p.id)&&!a.indice_plantas?.length){
+              try{const d=await detalhe(p.id);if(!valida())return;
+                if(d?.id===p.id&&d.indice_plantas?.length)a.indice_plantas=d.indice_plantas;
+                else a.leituraIncompleta=true;
+              }catch{if(!valida())return;a.leituraIncompleta=true;}
+            }
             p.qc=qcResumo(a,S.byId.get(p.id)||p,c);
           }
           const painel=$('#qc-gestao');
@@ -11118,21 +11124,86 @@
     return x.protocol==='https:'&&!x.username&&!x.password?x.href:null;}catch{return null;}};
   const qcNum=v=>Number.isFinite(v)?v.toLocaleString('pt-BR'):'—';
   const qcUnit=pl=>!/(implantação|implantacao|pavimento|andar tipo|planta do andar)/i.test([pl.t,pl.sub].join(' '));
+  // O inventário registra evidências. Conferir a versão e a unidade continua sendo indispensável.
+  const cfExtras=id=>qcLista(window.FortalAcervo?.documentos?.[id]).filter(x=>qcLink(x?.u));
+  const cfNotas=id=>qcLista(window.FortalAcervo?.alertas?.[id]).filter(x=>typeof x==='string');
+  const cfComum=id=>window.FortalAcervo?.capas?.[id]?.interna||window.FortalAcervo?.capas?.[id]?.tipo==='portal';
+  function cfDocumentos(p,det,c,m){
+    const links=m.docs.filter(x=>x.k!=='pasta'&&!/\/folders\/|^pasta\b/i.test(x.u+' '+x.sub));
+    const nomes=links.filter(x=>x.k==='doc'||x.k==='book').map(x=>norm([x.categoria,x.t,x.sub].join(' ')));
+    const contem=re=>nomes.some(t=>re.test(t));
+    const memorial=contem(/\bmemorial(?: descritivo| de vendas| de acabamento| dos acabamentos|$|\s)/);
+    const convencao=contem(/\bconvencao\b/);
+    const registro=contem(/\b(?:registro de incorporacao|matricula|certidao de registro|r\.?i\.?(?:\s|$))/);
+    const tecnico=contem(/\bficha tecnica\b/);
+    const book=!!m.bk?.arq||links.some(x=>x.k==='book'&&!/reprint|teaser/i.test(x.t));
+    const implant=links.filter(x=>x.k==='mapa'||/implantacao|posicao no pavimento|distribuicao por pavimento/.test(norm(x.t)));
+    const itens=[['book','Book ou apresentação',book],['ficha','Ficha técnica em arquivo',tecnico],['memorial','Memorial descritivo',memorial],['registro','Matrícula ou registro de incorporação',registro],['convencao','Convenção ou minuta',convencao]];
+    const alertas=[qcAlertas.get(p.id)?.alerta,...cfNotas(p.id)].filter(Boolean);
+    const dados=Object.entries(det.info?.ficha_tecnica||{}).some(([_,v])=>v!=null&&v!=='')||!!c?.fatos?.length;
+    return {itens,book,memorial,convencao,registro,tecnico,dados,implant,alertas,links};
+  }
+  function cfQuadro(p,det,c,m,livres,fx){
+    const r=cfDocumentos(p,det,c,m);
+    const indice=pranchaInterna(det),fotos=resultadoCapa(p);
+    const visu=fotos?.st==='Aberta'?'Abriu neste aparelho':fotos?.st==='Recuperada'?'Abriu com alternativa':fotos?.st==='Falhou'?'Falhou neste aparelho':'Ainda sem teste';
+    const precos=precosCampos(det),sem=livres.filter(a=>!precos.some(x=>precoU(a,x.k)>0)).length;
+    const pend=fx.filter(x=>x.consulta).length,erros=indice.filter(x=>x.alerta).length;
+    const item=(t,v,status)=>'<div class="cf-linha"><span>'+esc(t)+'</span><small class="cf-'+status+'">'+esc(v)+'</small></div>';
+    const atual=det.dados?.tabela?.nome||p.tabela;
+    const contar=indice.filter(x=>fonteJpg(x)).length;
+    const avisos=r.alertas.concat(erros?[plural(erros,'referência documental divergente','referências documentais divergentes')+'. Confira a unidade antes da proposta.']:[]);
+    if(livres.length&&sem===livres.length)avisos.unshift('Sem preço publicado para as unidades disponíveis. Solicite a tabela vigente antes de cotar.');
+    return '<details class="cf-box"'+(avisos.length?' open':'')+'><summary><span>Conferência do projeto<small>Uso interno · '+esc(p.nome)+'</small></span></summary>'+
+      '<div class="cf-body">'+avisos.map(a=>'<p class="cf-atencao">'+esc(a)+'</p>').join('')+
+      item('Capa',visu,fotos?.st==='Falhou'?'falta':fotos?'ok':'neutro')+
+      item('Unidades com preço',livres.length?qcNum(livres.length-sem)+' de '+qcNum(livres.length):'Sem estoque livre',sem?'falta':'neutro')+
+      item('Condição selecionada',livres.length?(pend?qcNum(pend)+' a confirmar':'Sem alerta no fluxo'):'Sem estoque livre',pend?'falta':'neutro')+
+      item('Tabela informada',typeof atual==='string'?atual:'Consultar fonte','neutro')+
+      item('Plantas na galeria',plural(m.pl.filter(qcUnit).length,'imagem','imagens'),m.pl.filter(qcUnit).length?'neutro':'falta')+
+      (m.pl.some(f=>qcUnit(f)&&internaLuz(f))?item('Somente para consulta',plural(m.pl.filter(f=>qcUnit(f)&&internaLuz(f)).length,'planta','plantas'),'neutro'):'')+
+      (contar?item('Prévias de PDF',qcNum(contar)+' para consulta','neutro'):'')+
+      r.itens.map(([k,t,ok])=>item(t,ok?'Arquivo listado':k==='ficha'&&r.dados?'Somente cadastro':'A localizar',ok?'ok':'falta')).join('')+
+      '<p class="nota">O quadro mostra o material localizado. Confira vigência, endereço, torre e final. A lista varia conforme a fase do empreendimento.</p>'+
+      '<button class="btn btn-peq" type="button" data-q="pedir">Copiar pedido de pendências</button></div></details>';
+  }
+  function cfResumoProjeto(p,det,c){
+    const m=qcMateriais(p,det,c),q=cfDocumentos(p,det,c,m),a=det.dados.unidades.filter(u=>u[6]==='disponivel');
+    const pc=precosCampos(det),sem=a.filter(u=>!pc.some(x=>precoU(u,x.k)>0)).length;
+    const titulo=sem&&sem===a.length?'Aguardando tabela de preços':q.alertas.length?'Conferir documentos':'Conferência do projeto';
+    const subt=[a.length?qcNum(a.length-sem)+' de '+qcNum(a.length)+' livres com preço':'Sem unidades livres',q.book?'Book listado':'Book a localizar',q.memorial?'Memorial listado':'Memorial a localizar'];
+    if(!m.pl.some(qcUnit)&&!pranchaInterna(det).some(fonteJpg))subt.push('Sem imagem de planta');
+    return '<button type="button" class="cf-cab" data-acao="q-mat" data-id="'+esc(p.id)+'" data-tab="doc"><span><b>'+titulo+'</b><small>'+esc(subt.join(' · '))+'</small></span>'+ICO.seta+'</button>';
+  }
+
+  function cfGaleria(p,det,c){
+    const cap=window.FortalAcervo?.capas?.[p.id],imagens=fotosDoProjeto(det,c);
+    const itens=[],vistos=new Set();
+    const add=f=>{const key=new URL(original(f.src),location.href).href;if(!f.src||vistos.has(key))return;vistos.add(key);itens.push(f);};
+    if(cfComum(p.id))add({src:cap.u,t:cap.t+' · consulta interna',interno:true});
+    if(window.FortalAcervo?.separarFase?.includes(p.id)){
+      for(const src of qcLista(cap?.reservas))add({src,interno:true,t:(p.id.endsWith('maira')?'Portaria':'Piscina')+' · consulta interna'});
+    }else for(const f of imagens)add(f);
+    for(const f of qcLista(window.FortalAcervo?.fotosInternas?.[p.id]))
+      add({src:urlImg(f.u),t:f.t+' · '+f.fonte+' · consulta interna',interno:true});
+    return itens;
+  }
   function qcMateriais(p,det,c){
     const dp=det.docs?.projeto?.id===p.id?det.docs.projeto:null;
     const bk=bookDe(det,c), docs=[],vistos=new Set(),info=det.info||{};
-    function add(u,t,sub,k){
+    function add(u,t,sub,k,categoria){
       u=qcLink(u);if(!u)return;
       const id=/\/(?:file\/d|folders|d)\/([\w-]{10,})|[?&]id=([\w-]{10,})/.exec(u);
       const chave=id?(id[1]||id[2]):u; if(f3iaVeto(p.id,chave))return;
       if(vistos.has(chave))return;
-      vistos.add(chave);docs.push({u,t:String(t||'Documento'),sub:String(sub||''),k});
+      vistos.add(chave);docs.push({u,t:String(t||'Documento'),sub:String(sub||''),k,categoria});
     }
+    for(const e of cfExtras(p.id))add(e.u,e.t,[e.fonte,e.motivo].filter(Boolean).join(' · '),e.k,e.categoria);
     if(bk)add(bk.u,bk.t,bk.s,'book');
     for(const x of qcLista(dp?.docs)){
       const key=x.c==='plantas'?'pl':x.c==='book'?'book':/^(video|tour)$/.test(x.c)?'vid':'doc';
       const url=qcLink(x.u)||(idDrive(x.id)&&x.x!=='link'?driveArq(x.id):'');
-      add(url,x.t||x.a||x.c,[x.a,x.d].filter(Boolean).join(' · '),key);
+      add(url,x.t||x.a||x.c,[x.a,x.d].filter(Boolean).join(' · '),key,x.c);
     }
     for(const x of mtMaterialOficial(p,det,c)){
       const t=norm([x.t,x.s,x.x].join(' '));
@@ -11157,7 +11228,7 @@
   tabelaHtml=function(p,det){return qcTabBase(p,det).replace('<div class="tab-ctl">',()=>qcFaixa(p,det)+(qcAlertas.has(p.id)?qcAviso(p.id):'')+'<div class="tab-ctl">');};
   projetoHtml=function(p,det,c){
     const html=qcFichaBase(p,det,c);
-    return html.replace('<header class="cab-proj">',()=>qcFaixa(p,det,c)+qcAviso(p.id)+'<header class="cab-proj">');
+    return html.replace('<header class="cab-proj">',()=>qcFaixa(p,det,c)+cfResumoProjeto(p,det,c)+qcAviso(p.id)+'<header class="cab-proj">');
   };
   const qcPainelMateriais=async el=>{
     const id=el.dataset.id,p=S.byId.get(id),cod=S.cod;
@@ -11171,7 +11242,7 @@
       const [det,c,idx]=await Promise.all([detalhe(id),fichaCentral(id),mtIndiceCentral()]);
       if(!ok())return;
       f3Evento('material',p.id);
-      const {pl,docs,bk}=qcMateriais(p,det,c),fotos=fotosDoProjeto(det,c),modo=modoTabela(p,det);
+      const mat=qcMateriais(p,det,c),{pl,docs,bk}=mat,fotos=cfGaleria(p,det,c),modo=modoTabela(p,det);
       const livres=det.dados.unidades.filter(a=>a[6]==='disponivel');
       const itensFx=livres.map(a=>{
         const fx=fluxoDe(det,a,modo),v=precoU(a,modo),pad=modo==='pv'&&v;
@@ -11184,9 +11255,14 @@
         const modelos=[...new Set(pend.map(a=>[tipologiaU(det,a),areaU(a)>0?fmtM2(areaU(a)):''].filter(Boolean).join(' · ')).filter(Boolean))];
         if(!pl.length||pend.length)faltas.push('plantas atualizadas com a identificação de torre, final, andar e metragem'+(modelos.length?' ('+modelos.slice(0,8).join(', ')+(modelos.length>8?' e demais tipologias':'')+')':''));
         if(itensFx.some(x=>x.consulta))faltas.push('tabela vigente por unidade, com disponibilidade, ato, parcelas, reforços, saldo e datas de vencimento');
-        if(!bk?.arq)faltas.push('book atualizado em PDF');
-        if(!fotos.length)faltas.push('fotos e perspectivas autorizadas');
-        if(qcAlertas.has(id)||!docs.some(x=>/memorial/.test(norm(x.t))))faltas.push('memorial descritivo vigente e confirmação da versão e do endereço');
+        const cf=cfDocumentos(p,det,c,mat);
+        if(!cf.book)faltas.push('book atualizado em PDF');
+        if(!cf.tecnico)faltas.push('ficha técnica do projeto');
+        if(!cf.registro)faltas.push('matrícula ou registro de incorporação, quando aplicável');
+        if(!cf.convencao)faltas.push('convenção ou minuta, se disponível');
+        if(fotos.length<2||!fotos.some(f=>!f.interno))faltas.push('fotos e perspectivas autorizadas para envio');
+        if(!cf.memorial)faltas.push('memorial descritivo vigente');
+        if(cf.alertas.length)faltas.push('confirmação da fase, do endereço e das áreas privativas por unidade na última versão aprovada');
         const t='Olá! Estamos atualizando o material de atendimento do '+p.nome+'. Podem nos encaminhar '+(faltas.length?'os seguintes itens?\n\n• '+faltas.join('\n• '):'a última versão do material de vendas?')+'\n\nPodem confirmar também a data de referência e a validade das condições comerciais? Obrigado!';
         copiar(t,'Pedido copiado. Confira antes de enviar.');
       }
@@ -11211,8 +11287,9 @@
           if(n)h+=galFotos(gal);
           if(!n&&!docsPl.length&&!fontesPDF)h+=busca?'<p class="nota">Nenhuma correspondência.</p>':'<p class="nota">Sem '+(tab==='pl'?'planta identificada':'foto cadastrada')+' nesta ficha. Consulte os documentos e as pastas do projeto.</p><button type="button" class="btn" data-q="doc">Ver materiais</button>';
         }else if(tab==='doc'){
+          if(!palavra)h+=cfQuadro(p,det,c,mat,livres,itensFx);
           const itens=arquivos.filter(bate);
-          h+=['book','doc','vid','pasta'].map((k,i)=>{const ls=itens.filter(x=>x.k===k);return !ls.length?'':'<h3>'+['Book e apresentação','Documentos do projeto','Vídeos e tours','Pastas e site oficial'][i]+'</h3>'+links(ls)}).join('');
+          h+=['book','doc','vid','pasta','mapa'].map((k,i)=>{const ls=itens.filter(x=>x.k===k);return !ls.length?'':'<h3>'+['Book e apresentação','Documentos do projeto','Vídeos e tours','Pastas e páginas de referência','Implantação e quadros gerais'][i]+'</h3>'+links(ls)}).join('');
           if(!h)h='<p class="nota">'+(palavra?'Nenhum arquivo nessa busca.':'Sem arquivo identificado nesta ficha. Verifique as opções de materiais gerais em Documentos.')+'</p>';
           if(fontes.length)h+='<button class="btn btn-peq" type="button" data-q="pl">Arquivos de plantas ('+fontes.length+')</button>';
           h+='<a class="btn btn-peq" href="#/docs/'+esc(id)+'">Consultar Documentos</a>';
@@ -11367,6 +11444,8 @@
       if(alerta&&!estado.lista.some(x=>x.aviso))estado.lista.unshift({aviso:true,fonte:'Conferência necessária',trecho:alerta.alerta});
       if(det?.dados&&det.id===p.id){
         estado.lista.push(...f3iaFicha(p,det,c));
+        for(const trecho of cfNotas(p.id))estado.lista.unshift({aviso:true,fonte:'Conferência do projeto',trecho});
+        for(const e of cfExtras(p.id))estado.lista.push({fonte:qcTexto(e.t,160),grupo:'Cadastro',mem:true,trecho:qcTexto([e.fonte,e.motivo,'Referência para consulta. Validar o documento antes de citar condições.'].filter(Boolean).join(' · ')),u:qcLink(e.u)});
         for(const r of pranchaInterna(det)){
           if(r.restrito)continue;
           const us=r.unidades?.filter(n=>confereFonte(det,r,n));

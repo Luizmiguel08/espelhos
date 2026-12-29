@@ -44,6 +44,11 @@
     for(let i=0;i<s.length;i++){const c=s.charCodeAt(i);a=Math.imul(a^c,16777619);b=Math.imul(b,33)^c;}
     return [a,b].map(n=>(n>>>0).toString(16).padStart(8,'0')).join('');
   }
+  function retirada(id,u){
+    const ids=window.FortalAcervo?.retiradas?.[id];if(!ids||!u)return false;
+    let hash=0; for(const c of String(u))hash=(Math.imul(hash,31)+c.charCodeAt(0))>>>0;
+    return ids.includes(hash);
+  }
   function fontes(id,P,i,material){
     const r=[];
     for(const p of arr(P?.plantas)){
@@ -54,9 +59,10 @@
     for(const f of arr(i?.fotos))if(f?.k==='planta'||/^\s*planta\b/i.test(f?.t))r.push(f);
     for(const f of arr(i?.plantas))if(f?.u)r.push(f);
     for(const f of arr(material||i?.material))if(f?.tipo==='planta'&&f.u)r.push(f);
-    return r.filter(x=>!(id==='nex-estacao-eucaliptos'&&(/(?:^|\/)t?p24\.jpg(?:\?|$)/i.test(x.u)||/studio\s*24\s*m/i.test(x.t))));
+    return r.filter(x=>!retirada(id,x.u)&&!(id==='nex-estacao-eucaliptos'&&(/(?:^|\/)t?p24\.jpg(?:\?|$)/i.test(x.u)||/studio\s*24\s*m/i.test(x.t))));
   }
   function comparar(id,P,i,material,u,interno){
+    if(window.FortalAcervo?.separarFase?.includes(id))return [];
     const a=num(u.a), an=u.andar==='T'?0:/^\d+$/.test(String(u.andar))?+u.andar:null;
     const n=String(u.n), nu=n.toUpperCase().replace(/^[A-Z]{1,2}-/,'').replace(/[A-Z]$/,'').replace(/^0+(?=\d{3,}$)/,'');
     const fnum=an>0&&nu.startsWith(String(an))&&/^\d{1,2}$/.test(nu.slice(String(an).length))?+nu.slice(String(an).length):null;
@@ -131,7 +137,7 @@
           if(!plantaTipo&&nominais.length!==1)continue;
         }
         const motivo=semMedida?'Tipologia semelhante. A planta não informa a área.':'A metragem coincide. Falta confirmar o modelo da unidade.';
-        lista.set(src,{src,t,motivo,interno:true,semMedida});
+        lista.set(src,{src:origemCapa(src),t,motivo,interno:true,semMedida});
         continue;
       }
       if(semMedida&&!(torres && (fin.length||fins.length)&&plantaTipo&&preferencia===plantaTipo))continue;
@@ -150,7 +156,7 @@
       if(!faixaArea&&nominais.length&&nominais.every(v=>Math.abs(v-a)>(Number.isInteger(v) ? .999 : .004999)))continue;
       const exata=!faixaArea&&!id.startsWith('rev-')&&vinculo&&(!bloco||!!torres||!!x.bl)&&(codRot||(!fin.length&&!fins.length&&arr(x.tipos).length>0))&&an!=null&&delta<.005&&(!classe||!!cat)&&!x.ilustrativa&&!/opcao|ampliad|referencia|ilustrativ/.test(titulo)&&medidas.length===1&&(!nominais.length||nominais.some(v=>Math.abs(a-v)<.005));
       const key='p1_'+chave(JSON.stringify([id,n,a,String(u.andar??''),fim,src,t,fin,x.bl,x.de,x.ate]));
-      lista.set(src,{key,src,t,exata,origem:semMedida?'Metragem não informada na planta':faixaArea?'Faixa de áreas da tipologia. Confira o desenho individual.':x.fonte||'',central:x.central?x:null,vinculo});
+      lista.set(src,{key,src:origemCapa(src),t,exata,origem:semMedida?'Metragem não informada na planta':faixaArea?'Faixa de áreas da tipologia. Confira o desenho individual.':x.fonte||'',central:x.central?x:null,vinculo});
     }
     let itens=[...lista.values()].sort((a,b)=>Number(b.exata)-Number(a.exata)||Number(b.vinculo)-Number(a.vinculo));
     if(itens.length>1)itens.forEach(o=>o.exata=false);
@@ -179,10 +185,10 @@
   const resolver=(lista,k)=>k?lista.find(x=>x.key===k)||null:lista.length===1&&lista[0].exata?lista[0]:null;
   // O serviço de redimensionamento às vezes recusa fotos válidas da Vitacon.
   function origemCapa(src){
-    if(!/^https:\/\/vitacon\.com\.br\/_next\/image\/?\?/.test(src||''))return src;
+    if(!/^https:\/\/(?:www\.)?vitacon\.com\.br\/_next\/image\/?\?/.test(src||''))return src;
     try{
       const raw=new URL(src).searchParams.get('url');
-      if(/^https:\/\/sitestorage2023\.blob\.core\.windows\.net\/site-wordpress\//i.test(raw||''))return url(raw)||src;
+      if(/^https:\/\/(?:sitestorage2023\.blob\.core\.windows\.net\/site-wordpress|cdn-backend\.vitacon\.com\.br)\//i.test(raw||''))return url(raw)||src;
     }catch{}
     return src;
   }
@@ -212,6 +218,10 @@
       delete i.book;delete i.material_oficial;
     }
     const m=window.FortalAcervo||{}, c=m.capas?.[id];
+    for(const k of ['fotos','plantas','material'])if(Array.isArray(i[k])){
+      if(m.retiradas?.[id])i[k]=i[k].filter(x=>!retirada(id,x?.u));
+      if(m.separarFase?.includes(id))i[k]=i[k].filter(x=>k==='material'&&!['foto','planta'].includes(x?.tipo));
+    }
     if(id==='cy-casa-senses-apartments'&&Array.isArray(i.fotos))i.fotos=i.fotos.filter(f=>f?.k==='planta'||/fl[oó]rida|torre 2/i.test(f?.t||''));
     if(c && (interno||!(c.interna||c.tipo==='portal'))){
       i.capa=c.u;i.capa_fonte=c.fonte;i.capa_titulo=c.t;
@@ -225,5 +235,5 @@
     return i;
   }
   function capa(id,atual,interno=false){return complementar(id,{capa:atual},interno).capa;}
-  window.FortalPlantas={origemCapa,reservas,protegerCapa,opcoes,consulta,resolver,url,tipo,complementar,capa};
+  window.FortalPlantas={retirada,origemCapa,reservas,protegerCapa,opcoes,consulta,resolver,url,tipo,complementar,capa};
 })();
