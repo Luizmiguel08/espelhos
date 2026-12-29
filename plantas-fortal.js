@@ -177,6 +177,34 @@
     return vazia(medidas.some(y=>y.ms.length)?'Nenhum modelo com a metragem exata foi identificado.':'O acervo não informa a metragem exata por unidade.');
   }
   const resolver=(lista,k)=>k?lista.find(x=>x.key===k)||null:lista.length===1&&lista[0].exata?lista[0]:null;
+  // O serviço de redimensionamento às vezes recusa fotos válidas da Vitacon.
+  function origemCapa(src){
+    if(!/^https:\/\/vitacon\.com\.br\/_next\/image\/?\?/.test(src||''))return src;
+    try{
+      const raw=new URL(src).searchParams.get('url');
+      if(/^https:\/\/sitestorage2023\.blob\.core\.windows\.net\/site-wordpress\//i.test(raw||''))return url(raw)||src;
+    }catch{}
+    return src;
+  }
+  function reservas(p){
+    if(!p)return [];
+    const fotos=[...arr(p.fotos), ...arr(p.material).filter(f=>f?.tipo==='foto')];
+    const boas=fotos.filter(f=>f&&f.k!=='planta'&&!/plant[ao]|mapa|logo|implant|localiza|croqui|tabela|folheto|assinatura|marca|quadro|diagrama|\.pdf/i.test([f.t,f.k,f.u].join(' '))&&
+      /fachada|perspectiva|portaria|vista|entrada|piscina|rooftop|fitness|academia|sol[aá]rio|lazer|lounge|sal[aã]o|churras|jardim|terra[cç]o|hall|acesso|lobby|pra[cç]a|living|coworking/i.test(f.t||''));
+    const ordem=f=>/fachada|vista externa|portaria/i.test(f.t)?0:1;
+    return [...new Set(boas.sort((a,b)=>ordem(a)-ordem(b)).flatMap(f=>[f.th,f.u]).map(x=>origemCapa(url(x))).filter(Boolean))].slice(0,6);
+  }
+  // As páginas de cliente só usam imagens já liberadas no próprio projeto.
+  function protegerCapa(im,p,extras=[]){
+    const fontes=[...new Set([p?.capa,...extras,...reservas(p)].map(x=>origemCapa(url(x))).filter(Boolean))];
+    const tentadas=new Set();
+    im.referrerPolicy='no-referrer';
+    im.addEventListener('error',ev=>{
+      tentadas.add(im.src);
+      const v=fontes.find(s=>!tentadas.has(s));if(!v)return;
+      ev.stopImmediatePropagation();tentadas.add(v);im.removeAttribute('srcset');im.src=v;
+    },true);
+  }
   function complementar(id,i,interno=false){
     if(!i)return i;
     if(!interno&&['perdizes','rev-edge-itaim'].includes(id)){
@@ -188,6 +216,7 @@
     if(c && (interno||!(c.interna||c.tipo==='portal'))){
       i.capa=c.u;i.capa_fonte=c.fonte;i.capa_titulo=c.t;
     }else if(m.corrigir?.includes(id))i.capa=null;
+    i.capa=origemCapa(i.capa);
     const novas=arr(m.plantas?.[id]).filter(x=>interno||!x.galeria);
     if(novas.length){
       const atuais=arr(i.plantas), chaves=new Set(atuais.map(x=>x?.u+'|'+x?.t));
@@ -196,5 +225,5 @@
     return i;
   }
   function capa(id,atual,interno=false){return complementar(id,{capa:atual},interno).capa;}
-  window.FortalPlantas={opcoes,consulta,resolver,url,tipo,complementar,capa};
+  window.FortalPlantas={origemCapa,reservas,protegerCapa,opcoes,consulta,resolver,url,tipo,complementar,capa};
 })();

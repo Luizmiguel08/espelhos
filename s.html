@@ -240,8 +240,8 @@ footer p{margin:0 0 10px}
   </footer>
 </main>
 <a class="wa-fixo" id="wa" hidden target="_blank" rel="noopener"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.7 14.9L2 22l5.2-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.1l-.3-.2-3.1.8.8-3-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.7.8-.8 1-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.8 11.9 11.9 0 0 0 4.6 4c1.7.7 2.4.8 3.2.7.5-.1 1.5-.6 1.7-1.2s.2-1.1.1-1.2-.2-.2-.5-.3z"/></svg><span id="wa-t">Falar com o corretor</span></a>
-<script src="acervo-fortal.js?v=342a"></script>
-<script src="plantas-fortal.js?v=342a"></script>
+<script src="acervo-fortal.js?v=343a"></script>
+<script src="plantas-fortal.js?v=343a"></script>
 <script>
 // versão 202610081944
 // Central de produto — utilidades comuns (corretor e cliente)
@@ -687,7 +687,7 @@ window.NEX = (function(){
     const P = CEN[p.id];
     if(P && P.renders && P.renders.length) return P.renders.map(r => ({src: cImg(P, r.id), th: cThumb(P, r.id), t: r.t, cobre: false}));
     const out = [];
-    if(p.capa) out.push({src: p.capa, t: 'Fachada'});
+    if(p.capa) out.push({src: p.capa, t: p.capa_titulo||'Vista do empreendimento'});
     // projeto com uma planta por final e andar (dezenas): as plantas ficam no cartão de cada unidade, fora da galeria
     const muitas = (p.fotos || []).filter(f => f && f.k === 'planta').length > 12;
     for(const f of (p.fotos || [])) if(f && f.u && f.u !== p.capa && !PLX.ehPlanta(f)) out.push({src: f.u, t: f.t || ''});
@@ -736,7 +736,7 @@ window.NEX = (function(){
     const {p, u} = it, orig = !k, a = document.createElement('article'); a.className = 'cc' + (orig ? ' cc-orig' : '');
     const f = document.createElement('div'); f.className = 'cc-foto';
     const ini = document.createElement('span'); ini.className = 'cc-ini'; ini.textContent = iniciais(p.nome); f.appendChild(ini);
-    const cv = capaDe(p); if(cv){ const im = document.createElement('img'); im.alt = ''; im.loading = 'lazy'; im.src = cv; im.addEventListener('error', () => im.remove()); f.appendChild(im); }
+    const cv = capaDe(p); if(cv){ const im = document.createElement('img'); im.alt = ''; im.loading = 'lazy'; FortalPlantas.protegerCapa(im,p); im.src = cv; im.addEventListener('error', () => im.remove()); f.appendChild(im); }
     const sl = document.createElement('span'); sl.className = 'cc-selo'; sl.textContent = orig ? 'O que você viu' : 'Opção ' + k; f.appendChild(sl);
     a.appendChild(f);
     const b = document.createElement('div'); b.className = 'cc-corpo';
@@ -806,9 +806,9 @@ window.NEX = (function(){
       : (nU === 1 ? '1 unidade' : nU + ' unidades') + (ps.length > 1 ? ' em ' + ps.length + ' empreendimentos' : '') + ' · valores de ' + dataBR(S.criado_em);
     $('por').textContent = S.corretor ? 'Seleção preparada por ' + S.corretor : '';
     const cf = $('capa-fotos'); cf.replaceChildren();
-    const capas = ps.filter(p => !(CM && CM.ref && p.id === CM.ref.p.id)).map(capaDe).filter(Boolean).slice(0, window.innerWidth >= 900 ? 3 : 2);
+    const capas = ps.filter(p => !(CM && CM.ref && p.id === CM.ref.p.id)).filter(p=>capaDe(p)).slice(0, window.innerWidth >= 900 ? 3 : 2);
     if(!capas.length){ const d = document.createElement('div'); d.className = 'ph'; cf.appendChild(d); }
-    capas.forEach(u => { const im = document.createElement('img'); im.alt = ''; im.src = u; im.addEventListener('error', () => im.remove()); cf.appendChild(im); });
+    capas.forEach(p => { const im = document.createElement('img'); im.alt = ''; FortalPlantas.protegerCapa(im,p); im.src = capaDe(p); im.addEventListener('error', () => im.remove()); cf.appendChild(im); });
     const ix = $('indice'); ix.replaceChildren(); ix.hidden = ps.length < 2;
     ps.forEach(p => { const a = document.createElement('a'); a.href = '#p-' + p.id; const b = document.createElement('b'); b.textContent = (p.unidades || []).length; a.append(b, document.createTextNode(p.nome)); ix.appendChild(a); });
     if(CM) comparativo(CM); else $('cmp').hidden = true;

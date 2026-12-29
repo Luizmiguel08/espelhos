@@ -11,7 +11,7 @@
   const ESP = (NO_AR || LOCAL) ? '/espelhos/' : 'https://luizmiguel08.github.io/espelhos/';
   const FN_FOTO = CFG.url + '/functions/v1/corretor-foto';
   let qcPdfCarregar=null;
-  const VERSAO = '3.4.2, de 29/12/2026';
+  const VERSAO = '3.4.3, de 29/12/2026';
   const K = {cod: 'espelhos-codigo', cor: 'espelhos-corretor', dono: 'espelhos-dono', cache: 'corretor-resumo-v2', tema: 'corretor-tema', filtro: 'corretor-filtro-v2'};
   const TZ = 'America/Sao_Paulo';
   const MQ_LARGO = matchMedia('(min-width: 1024px)');
@@ -353,32 +353,154 @@
   function imgTag(src, alt, cls, o){
     if(!src) return '';
     o = o || {};
+    const mem=o.pid&&resultadoCapa(S.byId.get(o.pid)||{id:o.pid,capa:src});
+    const reserva=!!(mem?.st==='Recuperada'&&mem.src&&mem.base===src);
+    if(reserva){src=mem.src;o={...o,semSet:true};}
     const w = o.w || 800;
     const ext = /^https?:/i.test(src) && !src.startsWith(location.origin);
-    let a = '<img src="' + esc(tamImg(src, w)) + '"';
+    let a = '<img src="' + esc(reserva?src:tamImg(src, w)) + '"';
     if(temTamanhos(src) && !o.semSet) a += ' srcset="' + esc([Math.round(w / 2), w, w * 2].map(x => tamImg(src, x) + ' ' + x + 'w').join(', ')) + '" sizes="' + esc(o.sizes || '100vw') + '"';
     a += ' alt="' + esc(alt || '') + '"' + (cls ? ' class="' + cls + '"' : '') + (o.prioridade ? ' fetchpriority="high"' : ' loading="lazy"') + ' decoding="async"' + (ext ? ' referrerpolicy="no-referrer"' : '');
+    if(o.pid)a+=' data-capa-id="'+esc(o.pid)+'"'+(reserva?' data-reserva="1"':'');
     if(o.sigla != null) a += ' data-sigla="' + esc(o.sigla) + '"';
     if(o.troca) a += ' data-troca="' + esc(o.troca) + '"';
     return a + (o.extra || '') + '>';
   }
-  const capaVazia = (p, cls) => '<span class="capa-vazia' + (cls ? ' ' + cls : '') + '" aria-hidden="true"><b>' + esc(siglaDe(p)) + '</b><small>Foto em breve</small></span>';
+  const capaVazia = (p, cls) => '<span class="capa-vazia' + (cls ? ' ' + cls : '') + '" aria-hidden="true"><b>' + esc(siglaDe(p)) + '</b><small>Foto não cadastrada</small></span>';
   function capaProj(p, o){   // foto do projeto com a moldura e a reserva para quando não abre
     o = o || {};
     if(!p.capa) return capaVazia(p, o.cls);
-    return imgTag(p.capa, o.alt != null ? o.alt : 'Foto do ' + p.nome, o.cls || '', {w: o.w || 800, sizes: o.sizes, prioridade: o.prioridade, sigla: siglaDe(p)});
+    return imgTag(p.capa, o.alt != null ? o.alt : 'Foto do ' + p.nome, o.cls || '', {w: o.w || 800, sizes: o.sizes, prioridade: o.prioridade, pid:p.id, sigla: siglaDe(p)});
   }
-  document.addEventListener('error', ev => {   // foto que não abriu vira a moldura com a sigla da construtora
-    const t = ev.target;
-    if(!t || t.tagName !== 'IMG' || t.dataset.falhou) return;
-    t.dataset.falhou = '1';
-    if(t.dataset.troca){ const alt = t.dataset.troca; t.removeAttribute('data-troca'); t.removeAttribute('srcset'); t.dataset.falhou = ''; t.src = alt; return; }
-    if(t.dataset.sigla != null){
-      const d = document.createElement('span'); d.className = 'capa-vazia ' + (t.className || ''); d.setAttribute('aria-hidden', 'true');
-      d.innerHTML = '<b>' + esc(t.dataset.sigla) + '</b><small>Foto em breve</small>';
-      t.replaceWith(d);
-    }else t.classList.add('img-falhou');
-  }, true);
+  // Cada resultado pertence ao projeto e à versão da sua foto nesta sessão.
+  const capaEstado=new Map(), capaEspera=new Map(), filaFoto=[];
+  let buscandoFoto=0;
+  function limitarFoto(tarefa){
+    return new Promise((ok,erro)=>{
+      const chamar=()=>{buscandoFoto++;Promise.resolve().then(tarefa).then(ok,erro).finally(()=>{buscandoFoto--;filaFoto.shift()?.();});};
+      if(buscandoFoto<3)chamar();else filaFoto.push(chamar);
+    });
+  }
+  const assinada=u=>/[?&](?:token|sig|signature|x-amz-signature)=|\/object\/sign\//i.test(u||'');
+  const resultadoCapa=p=>{const v=capaEstado.get(p.id);return v?.base===p.capa?v:null;};
+  function marcarFoto(p,st,src){
+    const antiga=capaEstado.get(p.id);
+    if(antiga?.src?.startsWith('blob:')&&antiga.src!==src)URL.revokeObjectURL(antiga.src);
+    capaEstado.set(p.id,{base:p.capa,st,src});
+  }
+  function limparFotos(){
+    for(const v of capaEstado.values())if(v.src?.startsWith('blob:'))URL.revokeObjectURL(v.src);
+    capaEstado.clear();capaEspera.clear();
+  }
+  function decodificarFoto(u){
+    return new Promise(ok=>{
+      const img=new Image();let acabou=false;
+      const fim=result=>{if(acabou)return;acabou=true;clearTimeout(limite);img.onload=img.onerror=null;ok(result);};
+      const limite=setTimeout(()=>{fim(false);img.removeAttribute('src');},12000);
+      img.referrerPolicy='no-referrer';
+      img.onload=async()=>{try{if(img.decode)await img.decode();fim(img.naturalWidth>=90&&img.naturalHeight>=70);}catch{fim(false);}};
+      img.onerror=()=>fim(false);img.src=u;
+    });
+  }
+  async function salvarCapa(p,ruim,checagem=false){
+    const sessao=S.cod,base=p.capa,id=p.id;
+    if(!sessao)return null;
+    const key=id+'|'+base;
+    const usado=resultadoCapa(p);
+    if(usado?.src&&usado.src!==ruim&&!checagem)return usado.src;
+    if(capaEspera.has(key))return capaEspera.get(key);
+    const busca=limitarFoto(async()=>{
+      const ativo=()=>sessao===S.cod&&S.byId.get(id)?.capa===base;
+      if(!ativo())return null;
+      const testadas=new Set([ruim]);
+      const tentar=async(u,st='Recuperada')=>{
+        if(!u||!ativo()||testadas.has(u)||assinada(u)||!/^https:\/\//i.test(u))return null;
+        testadas.add(u);
+        if(await decodificarFoto(u)&&ativo()){marcarFoto(p,st,u);return u;}
+        return null;
+      };
+      let foto;
+      if(checagem&&(foto=await tentar(tamImg(base,720),'Aberta')))return foto;
+      if(temTamanhos(base)&&(foto=await tentar(tamImg(base,640))))return foto;
+      if((foto=await tentar(base)))return foto;
+      const a=window.FortalAcervo?.capas?.[id];
+      if(a&&a.u===base&&Array.isArray(a.reservas))for(const u of a.reservas)if((foto=await tentar(urlImg(u))))return foto;
+      if(!ativo())return null;
+      let d=S.det.get(id)?.v;
+      // Uma única leitura por projeto. Não carrega as unidades de todo o catálogo na abertura.
+      if(!d)try{d=await rpc('corretor_projeto',{p_codigo:sessao,p_id:id},13500);}catch{}
+      if(!ativo())return null;
+      const candidatos=[];
+      if(d?.id===id){
+        const info=FortalPlantas.complementar(id,{...(d.info||{})},true);
+        const fs=id==='cy-casa-senses-apartments'?info.fotos:d.fotos;
+        if(id!=='pp-jardim-das-origens-parque-naia'&&id!=='pp-jardim-das-origens-parque-arua'){
+          candidatos.push(...FortalPlantas.reservas({...info,fotos:[...(Array.isArray(fs)?fs:[]),...(Array.isArray(info.fotos)?info.fotos:[])]}));
+        }
+      }
+      const central=S.centralV.get(id);
+      if(central?.id===id&&central.hero)candidatos.unshift(imgCentral(central,central.hero));
+      for(const u of [...new Set(candidatos)].slice(0,4))if((foto=await tentar(u)))return foto;
+      // Só encaminha a capa cadastrada, nunca URLs assinadas, endereços do DOM ou links fornecidos pelo visitante.
+      if(ativo()&&base&&!assinada(base)&&!mesmaOrigem(base)&&!a?.interna&&a?.tipo!=='portal'){
+        let tmp='';
+        try{
+          const ctl=new AbortController(),limite=setTimeout(()=>ctl.abort(),12000);
+          const b=await buscarFoto(tamImg(base,800),ctl.signal).finally(()=>clearTimeout(limite));
+          if(ativo()&&b.size>1024&&b.size<=12582912&&/^image\/(jpeg|png|webp|avif)$/i.test(b.type)){
+            tmp=URL.createObjectURL(b);
+            if(await decodificarFoto(tmp)&&ativo()){marcarFoto(p,'Recuperada',tmp);return tmp;}
+          }
+        }catch{}
+        if(tmp)URL.revokeObjectURL(tmp);
+      }
+      if(ativo())marcarFoto(p,'Falhou',null);
+      return null;
+    }).finally(()=>{if(capaEspera.get(key)===busca)capaEspera.delete(key);});
+    capaEspera.set(key,busca);return busca;
+  }
+  function mostrarFalhaFoto(t,p){
+    if(!t.isConnected)return;
+    const d=document.createElement('span');d.className='capa-vazia '+(t.className||'');
+    d.innerHTML='<b>'+esc(t.dataset.sigla)+'</b><small>'+(p?'Tentar carregar a foto':'Imagem indisponível')+'</small>';
+    if(p){
+      d.setAttribute('role','button');d.setAttribute('aria-label','Recarregar foto de '+p.nome);d.tabIndex=0;
+      const repetir=ev=>{
+        if(ev.type==='keydown'&&![' ','Enter'].includes(ev.key))return;
+        ev.preventDefault();ev.stopPropagation();
+        t.removeAttribute('data-falhou');t.removeAttribute('data-reserva');t.removeAttribute('data-rebusca');t.removeAttribute('srcset');
+        d.replaceWith(t);t.src=tamImg(p.capa,720);
+      };
+      d.addEventListener('click',repetir);d.addEventListener('keydown',repetir);
+    }
+    t.replaceWith(d);
+  }
+  document.addEventListener('load',ev=>{
+    const t=ev.target,id=t?.dataset?.capaId;if(!id||t.tagName!=='IMG'||!S.cod)return;
+    const p=S.byId.get(id);if(!p)return;
+    if(t.naturalWidth<90||t.naturalHeight<70){t.dispatchEvent(new Event('error'));return;}
+    const src=t.currentSrc||t.src;
+    if(t.dataset.reserva)marcarFoto(p,'Recuperada',src);
+    else if(src===p.capa||temTamanhos(p.capa))marcarFoto(p,'Aberta',null);
+  },true);
+  document.addEventListener('error',async ev=>{
+    const t=ev.target;
+    if(!t||t.tagName!=='IMG'||t.dataset.falhou)return;
+    t.dataset.falhou='1';
+    if(t.dataset.troca){const alt=t.dataset.troca;t.removeAttribute('data-troca');t.removeAttribute('srcset');t.dataset.falhou='';t.src=alt;return;}
+    if(t.dataset.sigla==null){t.classList.add('img-falhou');return;}
+    const p=S.byId.get(t.dataset.capaId);
+    if(p&&(!t.dataset.reserva||!t.dataset.rebusca)){
+      if(t.dataset.reserva)t.dataset.rebusca='1';
+      const antigo=t.currentSrc||t.src,src=await salvarCapa(p,antigo).catch(()=>null);
+      if(!t.isConnected||antigo!==(t.currentSrc||t.src))return;
+      if(src&&src!==antigo){
+        t.removeAttribute('srcset');t.removeAttribute('sizes');t.dataset.falhou='';t.dataset.reserva='1';t.src=src;return;
+      }
+    }
+    if(p)marcarFoto(p,'Falhou',null);
+    mostrarFalhaFoto(t,p);
+  },true);
 
   // ================= roteamento =================
   const ROTAS = [
@@ -497,6 +619,7 @@
     });
   }
   function sair(msg){
+    limparFotos();
     S.cod = null; LS.del(K.cod); S.carregado = false; S.msgPortao = msg || ''; S.U = null; S.B=null; S.Bem=0;
     S.det.clear(); S.sel.clear(); S.ui.tabSel.clear(); plantaRevista.clear(); S.envio=null; S.promoEm=0;
     fecharFolhas(); render();
@@ -513,6 +636,7 @@
     if(p.vh) selos.push('<span class="selo ouro">' + esc(plural(p.vh, 'venda', 'vendas')) + ' hoje</span>');
     else if(p.v7) selos.push('<span class="selo ouro">' + esc(plural(p.v7, 'venda', 'vendas')) + ' na semana</span>');
     if(S.promoP.has(p.id)) selos.unshift('<span class="selo promo">' + MARCA_PROMO + '</span>');
+    if(['ez-altta-vista','ez-fit-casa-vila-prudente-s2-t4'].includes(p.id))selos.push('<span class="selo">Imagem preliminar</span>');
     if(p.fase && !o.semFase) selos.push('<span class="selo">' + esc(FASE_CURTA[p.fase] || p.fase) + '</span>');
     const info = [tiposTxt(p.tipos, p.amin, p.amax), maiusc1(entregaTxt(p))].filter(Boolean).join('. ');
     return '<a class="card' + (o.cls ? ' ' + o.cls : '') + '" href="#/p/' + esc(p.id) + '">' +
@@ -529,7 +653,7 @@
       '</span></a>';
   }
   function miniProj(p, cls){   // foto redonda para listas e ranking
-    return '<span class="redonda' + (cls ? ' ' + cls : '') + '">' + (p.capa ? imgTag(p.capa, '', '', {w: 160, sizes: '56px', sigla: siglaDe(p)}) : '<span class="capa-vazia"><b>' + esc(siglaDe(p)) + '</b></span>') + '</span>';
+    return '<span class="redonda' + (cls ? ' ' + cls : '') + '">' + (p.capa ? imgTag(p.capa, '', '', {w: 160, sizes: '56px', pid:p.id, sigla: siglaDe(p)}) : '<span class="capa-vazia"><b>' + esc(siglaDe(p)) + '</b></span>') + '</span>';
   }
 
   // ================= INÍCIO =================
@@ -856,7 +980,7 @@
     const c = S.centralV.get(p.id);
     if(c === undefined) pos.push(() => trocarHeroCentral(p));
     const src = c && c.hero ? imgCentral(c, c.hero) : p.capa;
-    const img = src ? imgTag(src, 'Foto do ' + p.nome, 'hero-img', {w: 1600, sizes: '(min-width: 1024px) 64vw, 100vw', prioridade: true, extra: ' id="hero-img"', sigla: siglaDe(p)}) : capaVazia(p, 'hero-img');
+    const img = src ? imgTag(src, 'Foto do ' + p.nome, 'hero-img', {w: 1600, sizes: '(min-width: 1024px) 64vw, 100vw', prioridade: true, extra: ' id="hero-img"', pid:p.id, sigla: siglaDe(p)}) : capaVazia(p, 'hero-img');
     const tip = tiposTxt(p.tipos, p.amin, p.amax);
     const linha2 = [p.avista && p.preco && p.avista < p.preco ? 'ou ' + BRL(p.avista) + ' à vista.' : '', tip ? tip + ', ' + entregaTxt(p) + '.' : maiusc1(entregaTxt(p)) + '.'].filter(Boolean).join(' ');
     return '<section class="hero" aria-labelledby="hero-t"><a class="hero-foto" href="#/p/' + esc(p.id) + '" tabindex="-1" aria-hidden="true">' + img + '</a><span class="veu-hero" aria-hidden="true"></span>' +
@@ -923,7 +1047,7 @@
     let maiorH = '';
     if(maior){
       const p = S.byId.get(maior.p);
-      maiorH = '<a class="maior" href="#/p/' + esc(p.id) + '">' + (p.capa ? imgTag(p.capa, 'Foto do ' + p.nome, '', {w: 1000, sizes: '(min-width: 1024px) 34vw, 100vw', sigla: siglaDe(p)}) : capaVazia(p)) + '<span class="veu" aria-hidden="true"></span><span class="txt">' +
+      maiorH = '<a class="maior" href="#/p/' + esc(p.id) + '">' + (p.capa ? imgTag(p.capa, 'Foto do ' + p.nome, '', {w: 1000, sizes: '(min-width: 1024px) 34vw, 100vw', pid:p.id, sigla: siglaDe(p)}) : capaVazia(p)) + '<span class="veu" aria-hidden="true"></span><span class="txt">' +
         '<span class="k">' + esc(rotMaior + (maior.dia === S.hoje ? ', às ' + hora(maior.em) : ', ' + fDM.format(maior.em))) + '</span>' +
         '<span class="t">' + esc(p.nome + ' ' + maior.n) + '</span><span class="d">' + esc([maior.area ? fmtM2(maior.area) : '', maior.tl, quemDe(p), p.bairro].filter(Boolean).join(', ')) + '</span>' +
         '<span class="v num">' + esc(BRL(maior.preco)) + '</span></span></a>';
@@ -1463,6 +1587,8 @@
   const fxTolerancia = v => Math.max(1, Math.min(200, v * 0.0005));
   const fxReal = v => Number.isFinite(v) && Number.isSafeInteger(Math.round(v * 100));
   const fxNumerico = v => (typeof v === 'number' || (typeof v === 'string' && /^\d+(?:\.\d+)?$/.test(v.trim()))) && fxReal(+v);
+  // A memória de conferência fica fora do fluxo utilizado no envio e na impressão.
+  const fxConferenciaRevenda = new WeakMap();
   function fluxoDe(det, a, modo){
     const ex = exDe(a), tab = det.dados.tabela || {}, F = tab.fluxos, FI = det.info && det.info.fluxo;
     const base = FI && (FI.base || 'pp');
@@ -1522,8 +1648,13 @@
       const explicito = juros && diferenca>0 && Math.abs(L.reduce((s,l)=>s+(+l.p || 0),0)-100)<0.01 &&
         L.every(l => +l.p>0 && (/\bcom juros\b/i.test(l.rot || '') && l.t==='pos' ?
           l.n*l.v>=preco*l.p/100-tol : Math.abs(l.n*l.v-preco*l.p/100)<=tol));
-      if(!explicito) return vetar((ex._promo && k==='pp' ? 'A promoção não confere com as parcelas.' : 'A soma das parcelas não confere com o preço.') +
-        ' Diferença de ' + fmtV(Math.abs(diferenca)) + '.');
+      if(!explicito){
+        const erro=vetar((ex._promo && k==='pp' ? 'A promoção não confere com as parcelas.' : 'A soma das parcelas não confere com o preço.') +
+          ' Diferença de ' + fmtV(Math.abs(diferenca)) + '.');
+        if(src==='T' && k==='pp' && a[6]==='disponivel' && /^rev-/.test(det.id||det.dados.id||''))
+          fxConferenciaRevenda.set(erro,{total,diferenca,parcelas:L});
+        return erro;
+      }
     }
     const avisos = [];
     if(juros) avisos.push('Preço-base ' + fmtV(preco) + '. Total com juros ' + fmtV(total) + '.');
@@ -1586,16 +1717,43 @@
       ' e enviar a tabela vigente na modalidade '+rot+'? '+
       (k==='pv'?'Preciso do preço à vista e da validade da oferta.':'Preciso do preço, do ato, das parcelas e vencimentos, dos reforços, do saldo nas chaves ou financiamento e do índice de correção aplicável.');
   }
+  function fxCorrecaoRevenda(p,det,a,fx,conf){
+    const unidade=String(a[0]).trim(), nome=String(p.nome||det.dados.nome||p.id).trim();
+    const preco=BRL2(fx.preco), soma=BRL2(conf.total), diferenca=BRL2(Math.abs(conf.diferenca))+
+      (conf.diferenca>0?' acima do preço':' abaixo do preço');
+    const etapas=conf.parcelas.map(l=>{
+      const quando=fxQuando(l);
+      return '• '+(l.rot||ROT_FLUXO[l.t]||'Parcela')+' · '+(l.n>1?l.n+' × ':'')+BRL2(l.v)+(quando?' '+quando:'');
+    });
+    if(!conf.parcelas.some(l=>l.t==='ato'||l.t==='sinal'))etapas.unshift('• Entrada sem valor informado');
+    const pedido='Olá! Podem conferir o fluxo de revenda da unidade '+unidade+' do '+nome+'?\n\n'+
+      'A tabela indica '+preco+'. As parcelas somam '+soma+', ficando '+diferenca+'.\n'+etapas.join('\n')+
+      '\n\nPor favor, confirmem a disponibilidade, o preço vigente, a entrada, as parcelas já pagas, os vencimentos e o saldo devedor atualizado com a data de referência. Podem enviar o cronograma corrigido?';
+    return '<section class="ef-un" aria-label="Conferência do fluxo de revenda">'+
+      '<p class="aviso erro" role="alert">Fluxo de revenda em revisão. O envio destas parcelas está bloqueado.</p>'+
+      [['Preço da tabela',preco],['Soma das parcelas',soma],['Diferença',diferenca]].map(([t,v])=>
+        '<div class="ef-linha"><span>'+t+'</span><b class="num">'+esc(v)+'</b></div>').join('')+
+      '<div class="fx-pedido"><button type="button" class="btn btn-peq" data-fx-correcao>Copiar pedido de correção</button>'+
+      '<details><summary>Ver pedido da unidade '+esc(unidade)+'</summary><p class="texto-2" data-fx-texto style="white-space:pre-line">'+esc(pedido)+'</p></details></div></section>';
+  }
+  document.addEventListener('click',ev=>{
+    const botao=ev.target.closest?.('button[data-fx-correcao]');
+    if(!botao)return;
+    const texto=botao.closest('.fx-pedido')?.querySelector('[data-fx-texto]')?.textContent;
+    if(texto)copiar(texto,'Pedido copiado. Confira antes de encaminhar à equipe de revendas.');
+  });
   function fxFicha(p,det,a,k){
     const fx=fluxoDe(det,a,k), e=fxEstado(det,a,k,fx);
     const h=fluxoHtml(det,a,k);
     if(!e.pendente || a[6]!=='disponivel')return h;
     const aviso=(fx?.bloqueado||fx?.aprox)?'':'<p class="nota">'+esc(e.nota)+'</p>';
-    const pedido=fxPedido(p,det,a,k);
+    const conf=fxConferenciaRevenda.get(fx);
     const alternativas=precosCampos(det).filter(c=>c.k!==k && c.k!=='pv' && precoU(a,c.k))
       .map(c=>fluxoDe(det,a,c.k)).filter(f=>f && !f.bloqueado && !f.aprox && f.linhas?.length)
       .map(f=>'<details class="un-fluxo"><summary>'+esc((f.src==='I'?'Simulação alternativa':'Fluxo alternativo')+' — '+f.rotulo+' por '+fmtV(f.preco))+'</summary>'+
         '<p class="nota">Esta condição tem preço próprio. Selecione a modalidade correspondente na tabela antes de enviar.</p>'+fluxoHtml(det,a,f.k)+'</details>').join('');
+    if(conf && p.id===(det.id||det.dados.id))return fxCorrecaoRevenda(p,det,a,fx,conf)+alternativas;
+    const pedido=fxPedido(p,det,a,k);
     return aviso+h+alternativas+'<div class="fx-pedido"><button type="button" class="btn btn-peq" data-acao="fx-pedir" data-v="'+esc(pedido)+'">'+(k==='pv'?'Copiar pedido de preço':'Copiar pedido de fluxo')+'</button>'+
       '<details><summary>Ver mensagem para a construtora</summary><p class="texto-2">'+esc(pedido)+'</p></details></div>';
   }
@@ -1604,7 +1762,8 @@
     const out = [], vistos = new Set();
     const add = (src, t, th, mesma) => { if(!src) return; const k = original(src); if(vistos.has(k)) return; vistos.add(k); out.push({src, t: t || '', th: th || (temTamanhos(src) ? tamImg(src, 480) : null), mesma: !!mesma}); };
     if(c && Array.isArray(c.renders)) for(const r of c.renders) add(imgCentral(c, r.id), r.t, imgCentral(c, r.id, true), true);
-    if(!out.length) add(det.info && urlImg(det.info.capa), det.info?.capa_titulo||'Vista do empreendimento');
+    if(det.id==='pp-jardim-das-origens-parque-naia')return out;
+    if(!out.length&&!(window.FortalAcervo?.capas?.[det.id]?.interna||window.FortalAcervo?.capas?.[det.id]?.tipo==='portal')) add(det.info && urlImg(det.info.capa), det.info?.capa_titulo||'Vista do empreendimento');
     for(const f of (det.fotos || [])){ if(out.length >= 48) break; if(f && f.k === 'planta') continue; add(urlImg(f && f.u), f && f.t, urlImg(f && f.th), /^nex\//.test((f && f.u) || '')); }
     const mat = det.info && Array.isArray(det.info.material) ? det.info.material : [];
     for(const m of mat) if(m && m.tipo === 'foto') add(urlSegura(m.u), m.t);
@@ -1740,6 +1899,13 @@
     const us = d.unidades || [];
     const areas = us.filter(a => a[6] === 'disponivel').map(areaU).filter(v => v > 0);
     const fotos = fotosDoProjeto(det, c);
+    const cap=window.FortalAcervo?.capas?.[p.id];
+    if(cap?.interna||cap?.tipo==='portal'){
+      if(p.id==='pp-jardim-das-origens-parque-naia'){
+        fotos.splice(0,fotos.length,...cap.reservas.map(src=>({src,interno:true,t:'Piscina · consulta interna'})));
+      }
+      if(!fotos.some(f=>f.src===cap.u))fotos.unshift({src:cap.u,t:cap.t+' · consulta interna',interno:true});
+    }
     const fase = FASE[info.fase] || d.fase || '';
     let h = migalha(p) + galeriaHtml(p, fotos);
     const tipos = porTipologia(det, chave);
@@ -2014,10 +2180,19 @@
     return det.indice_plantas.filter(r=>r?.id===det.id&&/^[\w-]{12,}$/.test(r.docId)&&!f3iaVeto(det.id,r.docId)&&
       Number.isInteger(r.pagina)&&r.pagina>0&&(n==null||confereFonte(det,r,n)));
   }
+  function fonteJpg(r){
+    return r&&!r.alerta&&!r.restrito&&typeof r.previa==='string'&&r.previa.startsWith('/9j/')&&r.previa.length<300000&&/^[A-Za-z0-9+/]+=*$/.test(r.previa)?'data:image/jpeg;base64,'+r.previa:'';
+  }
   function painelFontes(det,n,busca=''){
     const rs=pranchaInterna(det,n).filter(r=>!busca||norm([r.t,r.pagina,r.motivo].join(' ')).includes(busca));
     if(!rs.length)return '';
-    const links=rs.map(r=>'<div class="ef-doc'+(r.alerta?' ef-rever':'')+'"><b>'+esc((r.alerta?'Divergência · ':'')+r.t)+' · pág. '+r.pagina+'</b><p>'+esc(r.motivo)+'</p>'+
+    const obs=r=>{
+      const a=r.analise?.[String(n)];
+      if(!a)return '';
+      return '<p>'+esc(a.diagnostico)+'</p><p>'+esc(a.pendencia||'')+'</p><small>'+esc(a.fonte)+'</small>';
+    };
+    const links=rs.map(r=>'<div class="ef-doc'+(r.alerta?' ef-rever':'')+'"><b>'+esc((r.alerta?'Divergência · ':'')+r.t)+' · pág. '+r.pagina+'</b><p>'+esc(r.motivo)+'</p>'+obs(r)+
+      (fonteJpg(r)?'<button type="button" class="foto-tecnica" data-acao="ef-tecnica" aria-label="Ampliar planta de consulta interna">'+imgTag(fonteJpg(r),r.t,'')+'<small>Ampliar · Uso interno</small></button>':'')+
       '<button type="button" class="btn btn-peq" data-acao="ef-prev" data-ref="'+esc(r.docId)+'" aria-expanded="false">Prévia do PDF</button> '+
       '<a class="btn btn-peq" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" href="'+esc(driveArq(r.docId))+'">Abrir no Drive</a></div>').join('');
     return '<details class="ef-docs"'+(rs.length<=2||rs.some(r=>r.alerta)&&n!=null?' open':'')+'><summary>Consulta interna · '+plural(rs.length,'referência no Drive','referências no Drive')+'</summary><p>Vá à página indicada. O acesso depende do Drive. Estes documentos ficam fora da proposta.</p>'+links+'</details>';
@@ -2051,7 +2226,8 @@
   }
   function plRevisao(det,c,a){
     const ref=plConsulta(det,c,a),rs=ref.itens;
-    const base='<section class="ef-interno"><strong>'+(rs.length?'Modelos para consulta interna':'Sem imagem vinculada')+'</strong><p>'+esc(ref.motivo)+'</p>';
+    const temPrevia=pranchaInterna(det,String(a[0])).some(x=>x.unidades?.includes(String(a[0]))&&fonteJpg(x));
+    const base='<section class="ef-interno"><strong>'+(rs.length?'Modelos para consulta interna':temPrevia?'Planta técnica disponível abaixo':'Sem imagem vinculada')+'</strong><p>'+esc(ref.motivo)+'</p>';
     if(!rs.length)return base+'</section>';
     const ini=S.unLuz.length;
     S.unLuz.push(...rs.map(r=>({src:r.src,t:'Consulta interna · '+r.t+' · '+r.motivo,interno:true})));
@@ -2067,7 +2243,9 @@
     const fx=fluxoDe(det,a,modo);
     const contrato=!pl&&p.id==='ez-town-by-lindenberg'&&det.plantas_contratuais?.[n];
     const ref=!pl&&!pendente&&!contrato?plConsulta(det,S.centralV.get(p.id)||null,a):null;
-    const amostra=ref?.itens[0], refs=ref?pranchaInterna(det,n):[],doc=refs.length>0,diverge=refs.some(x=>x.alerta);
+    const refs=ref?pranchaInterna(det,n):[],doc=refs.length>0,diverge=refs.some(x=>x.alerta);
+    const tecnicas=refs.filter(x=>x.unidades?.includes(n)&&fonteJpg(x));
+    const amostra=diverge?null:tecnicas.length===1?{src:fonteJpg(tecnicas[0]),interno:true}:ref?.itens[0];
     const rot=diverge?'Diverge':contrato?'Ver PDF':pendente?'Buscando…':amostra?'Consulta':doc?'Ver fonte':ref?.acervo?'Acervo':plRot(pl);
     const cond=fxEstado(det,a,modo,fx).r;
     const alt='Unidade '+n+' · '+(diverge?'Dados divergentes no material. Conferir fonte':contrato?'Planta contratual em PDF':pendente?'Buscando planta':ref?ref.motivo+(amostra?' Consulta interna.':''):plDescricao(pl))+' · '+cond;
@@ -3574,13 +3752,13 @@
   const podeDireto = u => mesmaOrigem(u) || (HOST_CORS.includes(hostDe(u)) && !semCors.has(hostDe(u)));
   function marcarSemCors(u){ const h = hostDe(u); if(h && !mesmaOrigem(u)){ semCors.add(h); SS.set('corretor-sem-cors', [...semCors]); } }
   const urlBaixar = src => temTamanhos(src) ? tamImg(src, 2048) : src;
-  async function buscarFoto(u){   // direto quando o site libera; senão pelo servidor de fotos do app (precisa do código do time)
+  async function buscarFoto(u,signal){   // direto quando o site libera; senão pelo servidor de fotos do app (precisa do código do time)
     if(podeDireto(u)){
-      try{ const r = await fetch(u, {mode: 'cors', credentials: 'omit', referrerPolicy: 'no-referrer'}); if(r.ok){ const b = await r.blob(); if(b.size && /^image\//.test(b.type)) return b; } }
-      catch(e){ marcarSemCors(u); }
+      try{ const r = await fetch(u, {signal,mode: 'cors', credentials: 'omit', referrerPolicy: 'no-referrer'}); if(r.ok){ const b = await r.blob(); if(b.size && /^image\//.test(b.type)) return b; } }
+      catch(e){ if(signal?.aborted)throw e; marcarSemCors(u); }
       if(mesmaOrigem(u)) throw new Error('foto_local');
     }
-    const r = await fetch(FN_FOTO, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({c: S.cod, u}), cache: 'no-store'});
+    const r = await fetch(FN_FOTO, {signal,method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({c: S.cod, u}), cache: 'no-store'});
     if(!r.ok){ let cod = ''; try{ cod = (await r.json()).erro || ''; }catch(e){} const er = new Error('foto ' + r.status + ' ' + cod); er.status = r.status; er.codigo = cod; throw er; }
     const b = await r.blob();
     if(!b.size) throw new Error('foto_vazia');
@@ -3867,7 +4045,7 @@
   function imgImp(src, w, cls){
     if(!src) return '';
     const ext = /^https?:/i.test(src) && !src.startsWith(location.origin);
-    return '<img src="' + esc(tamImg(src, w)) + '" alt="" class="' + (cls || '') + '" decoding="sync"' + (ext ? ' referrerpolicy="no-referrer"' : '') + '>';
+    return '<img src="' + esc(reserva?src:tamImg(src, w)) + '" alt="" class="' + (cls || '') + '" decoding="sync"' + (ext ? ' referrerpolicy="no-referrer"' : '') + '>';
   }
   function rodapeImp(det, c){
     const pf = perfil(), d = det.dados, info = det.info || {};
@@ -8733,7 +8911,7 @@
     try{
       if(!('caches' in window)) return;
       const c = await caches.open(DD_CACHE);
-      await c.put(ddReq(k), new Response(JSON.stringify(v), {headers: {'content-type': 'application/json'}}));
+      await c.put(ddReq(k), new Response(JSON.stringify(v,(key,x)=>key==='previa'&&typeof x==='string'&&x.startsWith('/9j/')?undefined:x), {headers: {'content-type': 'application/json'}}));
       let idx = []; try{ idx = JSON.parse(LS.get('espelhos-dados-idx') || '[]'); }catch(e){}
       idx = idx.filter(x => x && x.k !== k); idx.push({k, em: Date.now()});
       const proj = idx.filter(x => /^p-/.test(x.k));
@@ -10619,11 +10797,12 @@
         if(!st.semBolso&&!b?.has(String(u[0])))o.semfx++;
       }
       const indice=pranchaInterna(det);
+      o.previas=indice.filter(fonteJpg).length||window.FortalAcervo?.previasInternas?.[p.id]||0;
       o.paginas=indice.length;
       o.conflitos=ls.filter(a=>indice.some(r=>r.alerta&&confereFonte(det,r,a[0]))).length;
       if(o.conflitos)o.alerta=true;
       o.pronto=!o.alerta&&o.livres>0&&o.exa===o.livres;
-      const itens=[o.imagens>0,!o.sembook,!o.semfoto,!o.semdoc&&!o.alerta];
+      const itens=[o.imagens>0||o.previas>0,!o.sembook,!o.semfoto,!o.semdoc&&!o.alerta];
       o.nota=itens.filter(Boolean).length;
       o.tarefa=o.conflitos?'Conferir divergências em '+plural(o.conflitos,'unidade livre','unidades livres'):o.alerta?'Conferir o documento sinalizado':!o.livres?'Sem estoque livre':o.falta?(o.imagens?'Vincular modelos por andar e final':'Solicitar plantas e mapa de finais'):o.revisar?'Validar plantas sugeridas':o.sempr?'Conferir a tabela de preços':o.semfx?'Solicitar condições de pagamento':o.ref?'Confirmar as referências':o.sembook?'Obter o book':o.semfoto?'Completar a galeria':o.semdoc?'Conferir documentação':'Acompanhar a próxima tabela';
       return o;
@@ -10632,10 +10811,46 @@
       return st.linhas.filter(p=>p.qc&&p.q.includes(norm(st.q).trim())&&(!st.qf||st.qf==='todos'||!!p.qc[st.qf]))
         .sort((a,b)=>b.qc.falta-a.qc.falta||b.qc.revisar-a.qc.revisar||b.qc.semfx-a.qc.semfx||a.nome.localeCompare(b.nome,'pt-BR'));
     }
+    let loteFotos=null;
+    function resumoCapas(){
+      const ps=S.P,st=p=>resultadoCapa(p)?.st||'Sem teste';
+      const total=t=>ps.filter(p=>st(p)===t).length;
+      const pend=ps.filter(p=>st(p)==='Sem teste'&&assinada(p.capa)).length;
+      const checar=ps.filter(p=>['Falhou','Recuperada'].includes(st(p))).sort((a,b)=>st(a).localeCompare(st(b)));
+      return '<div class="au-top"><div><h3 class="t-2">Capas no aparelho</h3><p class="nota" role="status">'+total('Aberta')+' abertas · '+total('Recuperada')+' recuperadas · '+total('Falhou')+' falhas · '+total('Sem teste')+' sem teste</p></div>'+
+        '<button type="button" class="btn btn-peq" data-acao="qc-capas">'+(loteFotos?'Pausar teste':'Testar capas')+'</button></div>'+
+        '<p class="nota">Use Wi-Fi. O teste abre imagens reais e pode consumir muitos dados. '+(pend?pend+' com acesso assinado serão conferidas ao aparecer na tela. ':'')+'Os resultados valem para esta sessão.</p>'+
+        (checar.length?'<details><summary>Ver falhas e recuperações</summary>'+checar.map(p=>'<p><a href="#/p/'+esc(p.id)+'">'+esc(p.nome)+'</a> · '+st(p)+'</p>').join('')+'</details>':'')+
+        '<button class="btn btn-peq" data-acao="qc-capas-csv">Baixar controle de capas</button>';
+    }
+    function atualizarCapas(){const box=$('#qc-capas');if(box&&liberado())box.innerHTML=resumoCapas();}
+    ACOES_X['qc-capas']=async()=>{
+      if(!liberado())return;
+      if(loteFotos){loteFotos=null;atualizarCapas();return;}
+      const run=loteFotos={},cod=S.cod;
+      const todos=S.P.filter(p=>!assinada(p.capa));
+      const resto=todos.filter(p=>!resultadoCapa(p)||resultadoCapa(p)?.st==='Falhou');
+      const fila=resto.length?resto:todos;
+      atualizarCapas();
+      async function trabalhar(){
+        while(fila.length&&loteFotos===run&&cod===S.cod&&liberado()&&$('#qc-capas')){
+          const p=fila.shift();
+          try{await salvarCapa(p,null,true);}catch{if(cod===S.cod)marcarFoto(p,'Falhou',null);}
+          if(fila.length%8===0&&loteFotos===run)atualizarCapas();
+        }
+      }
+      try{await Promise.all([trabalhar(),trabalhar(),trabalhar()]);}finally{if(loteFotos===run){loteFotos=null;atualizarCapas();}}
+    };
+    ACOES_X['qc-capas-csv']=()=>{
+      if(!liberado())return;
+      const campo=v=>'"'+String(v||'').replace(/^(\s*[=+@-])/,"'$1").replace(/"/g,'""')+'"';
+      const dados=[['Projeto','ID','Exibição nesta sessão'],...S.P.map(p=>[p.nome,p.id,resultadoCapa(p)?.st||(assinada(p.capa)?'Aguardando navegação':'Sem teste')])];
+      salvarBlob(new Blob(['\ufeff'+dados.map(r=>r.map(campo).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}),'capas-'+diaKey(Date.now())+'.csv');
+    };
     function qcBloco(){
       const vistos=st.linhas.filter(p=>p.qc).length,tot=st.linhas.length,completo=vistos===tot;
       const bt=st.qrun?'Pausar':completo?'Conferir novamente':vistos?'Continuar conferência':'Conferir materiais';
-      return '<section class="qc-centro"><div class="au-top"><div><h2 class="t-2">Materiais e cobertura</h2><p class="nota" role="status">'+numero(vistos)+' de '+numero(tot)+' projetos conferidos'+(st.qrun?' · Em andamento':completo?' · Concluído':vistos?' · Parcial':'')+'</p></div><button type="button" class="btn btn-peq" data-acao="qc-rodar">'+bt+'</button></div>'+
+      return '<section class="qc-centro" id="qc-capas">'+resumoCapas()+'</section><section class="qc-centro"><div class="au-top"><div><h2 class="t-2">Materiais e cobertura</h2><p class="nota" role="status">'+numero(vistos)+' de '+numero(tot)+' projetos conferidos'+(st.qrun?' · Em andamento':completo?' · Concluído':vistos?' · Parcial':'')+'</p></div><button type="button" class="btn btn-peq" data-acao="qc-rodar">'+bt+'</button></div>'+
         '<progress aria-label="Projetos conferidos" max="'+Math.max(1,tot)+'" value="'+vistos+'"></progress>'+
         (st.qerro?'<p class="aviso fino">'+esc(st.qerro)+'</p>':'')+
         (vistos?'<div class="qc-cols">'+[['materiais','Materiais'],['estoque','Estoque e preços']].map(([k,t])=>'<button type="button" data-acao="qc-modo" data-v="'+k+'" aria-pressed="'+((st.qmodo||'materiais')===k)+'">'+t+'</button>').join('')+'</div>':
@@ -10648,15 +10863,15 @@
         '<div class="au-numeros">'+col('Compatíveis',total('exa'))+col('Referências',total('ref'))+col('A revisar',total('revisar'))+col('Sem vínculo',total('falta'))+col('Sem fluxo no índice',st.semBolso?null:total('semfx'))+'</div>'+
         '<p class="nota">O percentual de materiais dá o mesmo peso à planta na ficha, à galeria, ao book em arquivo e à documentação técnica ou jurídica sem alerta cadastrado. A cobertura por unidade aparece separada. Confira o conteúdo antes de compartilhar.</p>'+
         ls.slice(0,st.vis).map(p=>{const o=p.qc;
-          return '<button type="button" class="qc-proj" data-acao="au-proj" data-id="'+esc(p.id)+'"><span><b>'+esc(p.nome)+'</b><small>'+esc([p.c,p.bairro,numero(o.livres)+' livres'].filter(Boolean).join(' · '))+'</small><small class="qc-tarefa">'+esc(o.tarefa)+'</small>'+(o.paginas?'<small>'+plural(o.paginas,'fonte por página','fontes por página')+'</small>':'')+'</span>'+
-            '<span class="qc-itens"><b>'+o.nota*25+'% de materiais</b><span>'+[[o.imagens,'Planta'],[!o.semfoto,'Fotos'],[!o.sembook,'Book'],[!o.semdoc&&!o.alerta,'Docs']].map(([ok,t])=>'<em class="'+(ok?'qc-ok':'')+'">'+(ok?'✓ ':'– ')+t+'</em>').join('')+'</span></span>'+
+          return '<button type="button" class="qc-proj" data-acao="au-proj" data-id="'+esc(p.id)+'"><span><b>'+esc(p.nome)+'</b><small>'+esc([p.c,p.bairro,numero(o.livres)+' livres'].filter(Boolean).join(' · '))+'</small><small class="qc-tarefa">'+esc(o.tarefa)+'</small>'+(o.previas?'<small>'+plural(o.previas,'prévia interna','prévias internas')+'</small>':'')+(o.paginas?'<small>'+plural(o.paginas,'fonte por página','fontes por página')+'</small>':'')+'</span>'+
+            '<span class="qc-itens"><b>'+o.nota*25+'% de materiais</b><span>'+[[o.imagens||o.previas,o.imagens?'Planta':'Planta interna'],[!o.semfoto,'Fotos'],[!o.sembook,'Book'],[!o.semdoc&&!o.alerta,'Docs']].map(([ok,t])=>'<em class="'+(ok?'qc-ok':'')+'">'+(ok?'✓ ':'– ')+t+'</em>').join('')+'</span></span>'+
             '<span class="qc-itens"><b>'+numero(o.exa)+' compatíveis · '+numero(o.ref)+' referências</b><small>'+numero(o.revisar)+' a revisar · '+numero(o.falta)+' sem vínculo</small><small>'+numero(o.sempr)+' sem preço · '+numero(o.semfx)+' sem fluxo no índice</small></span></button>';
         }).join('')+(ls.length>st.vis?'<button class="btn" data-acao="au-mais">Mostrar mais projetos</button>':'');
     }
     function qcCSV(){
-      const dados=[['Projeto','Incorporadora','Bairro','ID','Livres','Materiais (%)','Plantas na ficha','Galeria','Book em arquivo','Documento técnico ou jurídico','Alerta documental','Vídeo ou tour','Plantas compatíveis','Referências','Revisar','Sem vínculo','Sem preço','Sem fluxo no índice','Referências por página','Livres com divergência documental','Próxima ação']];
+      const dados=[['Projeto','Incorporadora','Bairro','ID','Livres','Materiais (%)','Plantas na ficha','Galeria','Book em arquivo','Documento técnico ou jurídico','Alerta documental','Vídeo ou tour','Plantas compatíveis','Referências','Revisar','Sem vínculo','Sem preço','Sem fluxo no índice','Referências por página','Prévias internas','Livres com divergência documental','Próxima ação']];
       const sn=b=>b?'Sim':'Não';
-      for(const p of qcFiltradas()){const o=p.qc;dados.push([p.nome,p.c,p.bairro,p.id,o.livres,o.nota*25,o.imagens,sn(!o.semfoto),sn(!o.sembook),sn(!o.semdoc),qcAlertas.get(p.id)?.alerta||'',sn(o.video),o.exa,o.ref,o.revisar,o.falta,o.sempr,o.semfx??'Indisponível',o.paginas,o.conflitos,o.tarefa]);}
+      for(const p of qcFiltradas()){const o=p.qc;dados.push([p.nome,p.c,p.bairro,p.id,o.livres,o.nota*25,o.imagens,sn(!o.semfoto),sn(!o.sembook),sn(!o.semdoc),qcAlertas.get(p.id)?.alerta||'',sn(o.video),o.exa,o.ref,o.revisar,o.falta,o.sempr,o.semfx??'Indisponível',o.paginas,o.previas,o.conflitos,o.tarefa]);}
       const quoted=v=>'"'+String(v??'').replace(/^(\s*[=+\-@])/,"'$1").replace(/"/g,'""')+'"';
       salvarBlob(new Blob(['\ufeff'+dados.map(r=>r.map(quoted).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}),'materiais-'+diaKey(Date.now())+'.csv');
     }
@@ -11035,6 +11250,10 @@
   };
   ACOES_X['q-mat']=qcPainelMateriais;
   ACOES_X['ef-prev']=previaInterna;
+  ACOES_X['ef-tecnica']=el=>{
+    const im=$('img',el);
+    if(S.cod&&im?.src?.startsWith('data:image/jpeg;base64,/9j/'))abrirLuz([{src:im.src,t:'Consulta interna · '+im.alt,interno:true}],0,'plantas');
+  };
 
 
   // Trechos visíveis antes do envio. O modelo recebe somente texto e título, sem endereços de arquivos.

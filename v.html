@@ -423,8 +423,8 @@ footer p{margin:0 0 8px}
   <div class="fi-pe" id="fi-pe"></div>
 </div>
 <a class="wa-fixo" id="wa" hidden target="_blank" rel="noopener"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.7 14.9L2 22l5.2-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.1l-.3-.2-3.1.8.8-3-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.7.8-.8 1-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.8 11.9 11.9 0 0 0 4.6 4c1.7.7 2.4.8 3.2.7.5-.1 1.5-.6 1.7-1.2s.2-1.1.1-1.2-.2-.2-.5-.3z"/></svg><span id="wa-t">Falar com o corretor</span></a>
-<script src="acervo-fortal.js?v=342a"></script>
-<script src="plantas-fortal.js?v=342a"></script>
+<script src="acervo-fortal.js?v=343a"></script>
+<script src="plantas-fortal.js?v=343a"></script>
 <script>
 // versão 202610081944
 // Central de produto — utilidades comuns (corretor e cliente)
@@ -1072,7 +1072,7 @@ window.NEX = (function(){
     const ds = destaques(); capaN = ds.length;
     ds.forEach((p, i) => {
       const a = el('article', 'cs'); a.setAttribute('aria-roledescription', 'destaque'); a.setAttribute('aria-label', (i + 1) + ' de ' + ds.length + ': ' + p.nome);
-      const im = el('img'); im.alt = ''; im.loading = i < 2 ? 'eager' : 'lazy'; im.decoding = 'async'; im.src = p.capa;
+      const im = el('img'); im.alt = ''; im.loading = i < 2 ? 'eager' : 'lazy'; im.decoding = 'async'; FortalPlantas.protegerCapa(im,p); im.src = p.capa;
       im.addEventListener('error', () => { const k = [...tr.children].indexOf(a); a.remove(); if(br.children[k]) br.children[k].remove(); capaN = tr.children.length; if(capaI >= capaN) capaI = 0; marcarBarras(); if(!capaN) $('capa').classList.add('sem'); });
       a.appendChild(im);
       const tx = el('div', 'cs-txt');
@@ -1156,7 +1156,7 @@ window.NEX = (function(){
   }
   function mini(p){
     const b = el('button', 'mc'); b.type = 'button';
-    if(p.capa){ const im = el('img'); im.alt = ''; im.loading = 'lazy'; im.decoding = 'async'; im.src = p.capa; im.addEventListener('error', () => { im.remove(); b.classList.add('sem-foto'); }); b.appendChild(im); }
+    if(p.capa){ const im = el('img'); im.alt = ''; im.loading = 'lazy'; im.decoding = 'async'; FortalPlantas.protegerCapa(im,p); im.src = p.capa; im.addEventListener('error', () => { im.remove(); b.classList.add('sem-foto'); }); b.appendChild(im); }
     else b.classList.add('sem-foto');
     b.appendChild(el('span', 'mc-etq', entregaTxt(p)));
     const tx = el('span', 'mc-txt');
@@ -1237,7 +1237,7 @@ window.NEX = (function(){
     const art = el('article', 'card');
     const b = el('button', 'card-abre'); b.type = 'button';
     const fo = el('span', 'card-foto');
-    if(p.capa){ const im = el('img'); im.alt = ''; im.loading = 'lazy'; im.decoding = 'async'; im.src = p.capa; im.addEventListener('error', () => im.replaceWith(el('span', 'ph'))); fo.appendChild(im); }
+    if(p.capa){ const im = el('img'); im.alt = ''; im.loading = 'lazy'; im.decoding = 'async'; FortalPlantas.protegerCapa(im,p); im.src = p.capa; im.addEventListener('error', () => im.replaceWith(el('span', 'ph'))); fo.appendChild(im); }
     else fo.appendChild(el('span', 'ph'));
     const et = entregaTxt(p); fo.appendChild(el('span', 'selo' + (p.fase === 'pronto' ? ' pronto' : ''), et));
     const tx = el('span', 'card-txt');
@@ -1333,7 +1333,7 @@ window.NEX = (function(){
       const lista = el('div', 'fav-lista');
       ps.forEach(p => {
         const it = el('div', 'fav-item');
-        if(p.capa){ const im = el('img'); im.alt = ''; im.src = p.capa; im.addEventListener('error', () => im.replaceWith(el('span', 'ph-m'))); it.appendChild(im); } else it.appendChild(el('span', 'ph-m'));
+        if(p.capa){ const im = el('img'); im.alt = ''; FortalPlantas.protegerCapa(im,p); im.src = p.capa; im.addEventListener('error', () => im.replaceWith(el('span', 'ph-m'))); it.appendChild(im); } else it.appendChild(el('span', 'ph-m'));
         const t = el('div'); const bt = el('button', 'lnk', p.nome); bt.type = 'button';
         bt.addEventListener('click', () => { fecharFolhaJa(); history.replaceState(null, ''); abrirFicha(p); });
         t.appendChild(bt); t.appendChild(el('small', null, local(p) + ', ' + entregaTxt(p).toLowerCase())); it.appendChild(t);
@@ -1390,7 +1390,7 @@ window.NEX = (function(){
     let itens = [];
     if(P && P.renders && P.renders.length) itens = P.renders.map(r => ({src: 'nex/' + NEX.img(P, r.id), t: r.t}));
     else {
-      const capa = (d && d.capa) || p.capa; if(capa) itens.push({src: capa, t: 'Fachada'});
+      const capa = (d && d.capa) || p.capa; if(capa) itens.push({src: capa, t: d?.capa_titulo||p.capa_titulo||'Vista do empreendimento'});
       ((d && d.fotos) || []).forEach(x => { if(x.u && x.u !== capa) itens.push({src: x.u, t: x.t || ''}); });
     }
     itens = itens.slice(0, 40);
