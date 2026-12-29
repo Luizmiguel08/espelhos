@@ -10,7 +10,7 @@
   const LOCAL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);   // teste local: espelho copiado em /espelhos/
   const ESP = (NO_AR || LOCAL) ? '/espelhos/' : 'https://luizmiguel08.github.io/espelhos/';
   const FN_FOTO = CFG.url + '/functions/v1/corretor-foto';
-  const VERSAO = '3.1.1, de 29/12/2026';
+  const VERSAO = '3.1.2, de 29/12/2026';
   const K = {cod: 'espelhos-codigo', cor: 'espelhos-corretor', dono: 'espelhos-dono', cache: 'corretor-resumo-v2', tema: 'corretor-tema', filtro: 'corretor-filtro-v2'};
   const TZ = 'America/Sao_Paulo';
   const MQ_LARGO = matchMedia('(min-width: 1024px)');
@@ -496,7 +496,7 @@
   }
   function sair(msg){
     S.cod = null; LS.del(K.cod); S.carregado = false; S.msgPortao = msg || ''; S.U = null; S.B=null; S.Bem=0;
-    S.det.clear(); S.sel.clear(); S.ui.tabSel.clear(); S.envio=null;
+    S.det.clear(); S.sel.clear(); S.ui.tabSel.clear(); S.envio=null; S.promoEm=0;
     fecharFolhas(); render();
   }
 
@@ -578,17 +578,23 @@
     for(const [id, c] of S.det) if(c && c.v) promoNoDet(id, c.v);
     promoNoIndice();
   }
-  async function carregarPromo(){
-    if(S.promoCarregando || (S.promoEm && Date.now() - S.promoEm < 300000)) return;
-    S.promoCarregando = true;
+  function carregarPromo(){
+    if(!S.cod) return;
+    if(S.promoCarregando) return S.promoCarregando;
+    if(S.promoEm && Date.now() - S.promoEm < 300000) return;
+    const sessao=S.cod;
+    S.promoCarregando=(async()=>{
     try{
-      const r = await rpc('corretor_promocoes', {p_codigo: S.cod});
+      const r = await rpc('corretor_promocoes', {p_codigo:sessao});
+      if(sessao!==S.cod || !Array.isArray(r?.itens))return;
       S.promoEm = Date.now(); aplicarPromo(r); LS.set(K_PROMO, JSON.stringify({em: Date.now(), r}));
       if(document.querySelector('dialog[open]')) return;
       const h = location.hash || '#/';
       if(/^#\/tabelas\//.test(h)) atualizarTabela(); else if(/^#\/p\//.test(h)) render(); else if(h === '#/' || h === '#') refrescar();
     }catch(e){ promoDoCache(); }
-    finally{ S.promoCarregando = false; }
+    finally{ S.promoCarregando = null; }
+    })();
+    return S.promoCarregando;
   }
   function promoDoCache(){ if(S.promo) return; try{ const c = JSON.parse(LS.get(K_PROMO) || 'null'); if(c && c.r) aplicarPromo(c.r); }catch(e){} }
   function promoNoDet(id, v){   // o preço da promoção entra no parcelado da unidade e a tabela fica como "de"
@@ -1866,7 +1872,7 @@
     const tab = d.tabela || {};
     const lido = d.atualizado_em ? quandoTxt(Date.parse(d.atualizado_em)) : '';
     const tabEm = tab.atualizado_em ? quandoTxt(Date.parse(tab.atualizado_em)) : '';
-    if(!S.centralV.has(p.id)) pos.push(() => fichaCentral(p.id).then(c => { if(c && location.hash === '#/tabelas/' + p.id) atualizarTabela(); }).catch(() => {}));
+    if(!S.centralV.has(p.id)) pos.push(() => fichaCentral(p.id).then(c => { if(location.hash === '#/tabelas/' + p.id) atualizarTabela(); }).catch(() => {}));
     if(S.ui.tabQ && vista === 'espelho') pos.push(() => setTimeout(espRolarAchada, 60));
     return '<div class="tab-ctl">' +
       '<p class="sub">' + esc([tab.nome ? nomeTabela(tab.nome) : 'Sem tabela publicada', tabEm ? 'atualizada ' + tabEm : ''].filter(Boolean).join(', ')) + '. Espelho lido ' + esc(lido || 'hoje') + '.</p>' + promoTabNota(p, det) +
@@ -1916,7 +1922,7 @@
 
   function plCard(p,det,a,modo,mobile){
     const pl=plantaDaUnidade(det,S.centralV.get(p.id)||null,a);
-    const n=String(a[0]), pendente=!S.centralV.has(p.id);
+    const n=String(a[0]), pendente=!pl && !S.centralV.has(p.id);
     const fx=fluxoDe(det,a,modo);
     const rot=pendente?'Buscando…':plRot(pl);
     const cond=fx && (fx.bloqueado||fx.aprox)?'Conferir fluxo':fx && fx.linhas?.length?'Ver fluxo':modo==='pv' && precoU(a,modo)?'À vista':'Sem fluxo';
@@ -1979,8 +1985,9 @@
     let det;
     try{ det = await detalhe(id); }
     catch(e){ if(codigoInvalido(e)) return sair('Esse código não vale mais.'); if(dlg && dlg.isConnected) corpoFolha('<p class="erro-txt" role="alert">Não consegui abrir as unidades agora. Confira a internet e tente de novo.</p>', null, dlg); return; }
-    const c = await fichaCentral(id).catch(() => null);
+    const [c] = await Promise.all([fichaCentral(id).catch(()=>null),carregarPromo()]);
     if(!dlg || !dlg.isConnected) return;
+    promoNoDet(id,det);
     const chave = chaveBase(det), pc = precosCampos(det);
     const sel = daTabela ? new Set(S.ui.tabSel.get(id) || []) : new Set();
     const livres = (det.dados.unidades || []).filter(a => a[6] === 'disponivel').sort((x, y) => (precoU(x, chave) || 1e12) - (precoU(y, chave) || 1e12));
@@ -1988,7 +1995,7 @@
     const comPers = persDoProjeto(id).filter(n => livres.some(a => String(a[0]) === n));
     const st = {id, sel, modo: S.ui.tabModo[id] || chave, formato: [...sel].some(n => persDe(id, n)) ? 'pers' : c && c.pagina ? 'ficha' : 'selecao', central: !!(c && c.pagina)};
     S.envio = st;
-    st.unidades = new Map(livres.map(a=>[String(a[0]),a]));
+    st.unidades = new Map(livres.map(a=>[String(a[0]),[...a.slice(0,7),{...exDe(a)}]]));
     const listaU = livres.filter((a, i) => i < 80 || sel.has(String(a[0]))).sort((x, y) => sel.has(String(y[0])) - sel.has(String(x[0]))).map(a => {
       const n = String(a[0]), v = precoU(a, st.modo);
       return '<label class="u-opc"><input type="checkbox" data-input="env-u" value="' + esc(n) + '"' + (sel.has(n) ? ' checked' : '') + '><span class="u-opc-t"><b class="num">' + esc(n) + '</b><span>' + esc([tipologiaU(det, a), areaU(a) ? fmtM2(areaU(a)) : '', andarTxt(a[4])].filter(Boolean).join(', ')) + '</span><small class="pl-aviso" title="' + esc(plantaDaUnidade(det,c,a)?.motivo||'') + '">' + esc(plDescricao(plantaDaUnidade(det,c,a))) + '</small></span><span class="num ouro">' + (v ? esc(fmtV(v)) : 'Sem preço') + '</span></label>';
@@ -2014,7 +2021,7 @@
     if(!S.sel.size) return;
     const its = [...S.sel.values()].map(v => ({p: S.byId.get(v.p), u: (S.U && S.U.get(v.p) || []).find(u => u.n === v.n), n: v.n})).filter(x => x.p);
     const porP = new Map(); for(const x of its){ if(!porP.has(x.p.id)) porP.set(x.p.id, []); porP.get(x.p.id).push(x); }
-    S.envio = {multi: true, modo: S.f.modo, previas:its};
+    S.envio = {multi: true, modo: S.f.modo, previas:its.map(x=>({...x,u:x.u?{...x.u}:null}))};
     const lista = [...porP.values()].map(g => '<div class="env-grupo"><p class="env-g-t">' + miniProj(g[0].p, 'peq') + '<b>' + esc(g[0].p.nome) + '</b><span>' + esc(plural(g.length, 'unidade', 'unidades')) + '</span></p>' +
       g.map(x => '<p class="env-u" data-idx="' + its.indexOf(x) + '"><span class="num"><b>' + esc(x.n) + '</b></span><span>' + esc(x.u ? [tipoNome(x.u.k), x.u.a ? fmtM2(x.u.a) : '', andarCurto(x.u.at)].filter(Boolean).join(', ') : '') + '</span><span class="num ouro">' + (x.u && prU(x.u, S.f) ? esc(fmtV(prU(x.u, S.f))) : 'Sem preço') + '</span></p>').join('') + '</div>').join('');
     abrirFolha('envio', 'Mandar pro cliente',
@@ -2028,6 +2035,8 @@
   async function conferirEnvio(st,itens,formato){
     const ids=[...new Set(itens.map(x=>x.p))], sessao=S.cod;
     if(itens.length>40 || ids.length>15) falhaFx('Marque até 40 unidades de até 15 projetos.');
+    await carregarPromo();
+    if(!S.promoEm || Date.now()-S.promoEm>300000) falhaFx('Não foi possível atualizar as campanhas. Tente de novo antes de enviar.');
     const consulta=async id=>{
       const det=await detalhe(id,true);
       for(const it of itens.filter(x=>x.p===id)){
@@ -10312,6 +10321,7 @@
 
   try{ matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { if((LS.get(K.tema) || 'escuro') === 'sistema') aplicarTema('sistema'); }); }catch(e){}
   if(S.cod){
+    carregarPromo();
     const c = cacheLido();
     if(c && Date.now() - c.em < 6 * 3600e3){ aplicarResumo(c.r); S.cacheEm = c.em; render(); }
     carregar('inicio');
