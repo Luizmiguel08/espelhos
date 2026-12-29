@@ -11,7 +11,7 @@
   const ESP = (NO_AR || LOCAL) ? '/espelhos/' : 'https://luizmiguel08.github.io/espelhos/';
   const FN_FOTO = CFG.url + '/functions/v1/corretor-foto';
   let qcPdfCarregar=null;
-  const VERSAO = '3.2.1, de 29/12/2026';
+  const VERSAO = '3.2.2, de 29/12/2026';
   const K = {cod: 'espelhos-codigo', cor: 'espelhos-corretor', dono: 'espelhos-dono', cache: 'corretor-resumo-v2', tema: 'corretor-tema', filtro: 'corretor-filtro-v2'};
   const TZ = 'America/Sao_Paulo';
   const MQ_LARGO = matchMedia('(min-width: 1024px)');
@@ -2949,7 +2949,7 @@
       const box = $('.cp-pl[data-cpk="' + k + '"]');
       if(box){
         const pl = det && a ? plantaDaUnidade(det, c, a) : null;
-        if(pl){ it.pl = pl; box.innerHTML = '<figure class="planta"><button type="button" class="mos-item" data-acao="luz-cp" data-k="' + k + '" aria-label="' + esc('Ampliar a ' + pl.t) + '">' + imgTag(pl.src, pl.t, '', {w: 640, semSet: true}) + '</button><figcaption>' + esc(pl.t) + '<small>' + esc(plDescricao(pl)) + '</small>' + (pl.motivo ? '<small>' + esc(pl.motivo) + '</small>' : '') + '</figcaption></figure>'; }
+        if(pl?.duvida){it.pl=null;box.innerHTML='<p class="nota">'+esc(pl.motivo||'Planta em revisão. Consulte o projeto.')+'</p>';}else if(pl){ it.pl = pl; box.innerHTML = '<figure class="planta"><button type="button" class="mos-item" data-acao="luz-cp" data-k="' + k + '" aria-label="' + esc('Ampliar a ' + pl.t) + '">' + imgTag(pl.src, pl.t, '', {w: 640, semSet: true}) + '</button><figcaption>' + esc(pl.t) + '<small>' + esc(plDescricao(pl)) + '</small>' + (pl.motivo ? '<small>' + esc(pl.motivo) + '</small>' : '') + '</figcaption></figure>'; }
         else box.innerHTML = '<p class="nota">Planta não cadastrada.</p>';
       }
       const fb = $('.cp-fx[data-cpk="' + k + '"] dd');
@@ -10645,7 +10645,13 @@
 
   // Materiais de atendimento, sempre vinculados ao projeto que está aberto.
   const qcLista=v=>Array.isArray(v)?v:[];
-  const qcLink=u=>{try{const x=new URL(u);return x.protocol==='https:'&&!x.username&&!x.password?x.href:null;}catch{return null;}};
+  const qcLink=u=>{try{
+    if(typeof u!=='string'||!u)return null;
+    const local=u.startsWith('/espelhos/');
+    const x=local?new URL(u,location.href):new URL(u);
+    if(local&&(x.origin!==location.origin||!x.pathname.startsWith('/espelhos/')))return null;
+    if(local&&LOCAL&&x.protocol==='http:')return x.href;
+    return x.protocol==='https:'&&!x.username&&!x.password?x.href:null;}catch{return null;}};
   const qcNum=v=>Number.isFinite(v)?v.toLocaleString('pt-BR'):'—';
   const qcUnit=pl=>!/(implantação|implantacao|pavimento|andar tipo|planta do andar)/i.test([pl.t,pl.sub].join(' '));
   function qcMateriais(p,det,c){
@@ -10725,7 +10731,7 @@
       let tab=abas[el.dataset.tab]?el.dataset.tab:'doc',busca='',lim=40,cond='todas',gal=[];
       const bt=(a,t,v)=>'<button data-q="'+a+'" type="button" aria-pressed="'+(a===v)+'">'+esc(t)+'</button>';
       const links=ls=>ls.map(x=>'<a class="qc-file" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" href="'+esc(x.u)+'"><span><b>'+esc(x.t)+'</b><small>'+esc(x.sub||'Arquivo do projeto')+'</small></span>'+ICO.seta+'</a>').join('');
-      const galFotos=ls=>'<div class="qc-imgs">'+ls.slice(0,lim).map((x,i)=>'<button type="button" data-i="'+i+'">'+imgTag(x.th||x.src,x.t||'Imagem do projeto','',{w:480,semSet:true})+'<b>'+esc(x.t||'Imagem '+(i+1))+'</b>'+(x.sub?'<small>'+esc(x.sub)+'</small>':'')+'</button>').join('')+'</div>';
+      const galFotos=ls=>'<div class="qc-imgs">'+ls.slice(0,lim).map((x,i)=>'<button type="button" data-i="'+i+'">'+imgTag(x.th||x.src,'','',{w:480,semSet:true})+'<b>'+esc(x.t||'Imagem '+(i+1))+'</b>'+(x.sub?'<small>'+esc(x.sub)+'</small>':'')+'</button>').join('')+'</div>';
       function lista(){
         const palavra=norm(busca).trim(),itens=$('.qc-miolo',box);if(!itens)return;
         const bate=x=>norm([x.t,x.sub].join(' ')).includes(palavra);
@@ -10733,7 +10739,7 @@
         if(tab==='pl'||tab==='foto'){
           gal=(tab==='pl'?pl:fotos).filter(bate);n=gal.length;
           const docsPl=tab==='pl'?fontes.filter(bate):[];
-          if(tab==='pl')h+='<p class="nota">Acervo do projeto. Confira final, andar e área na unidade antes de compartilhar.</p>';
+          if(tab==='pl')h+='<p class="nota">'+(gal.length?qcNum(gal.length)+' imagens. ':'')+'Confira final, andar e área na unidade antes de compartilhar.</p>';
           if(docsPl.length)h+=links(docsPl);
           if(n)h+=galFotos(gal);
           if(!n&&!docsPl.length)h+=busca?'<p class="nota">Nenhuma correspondência.</p>':'<p class="nota">Sem '+(tab==='pl'?'planta identificada':'foto cadastrada')+' nesta ficha. Consulte os documentos e as pastas do projeto.</p><button type="button" class="btn" data-q="doc">Ver materiais</button>';
@@ -10752,7 +10758,7 @@
         itens.innerHTML=h+(n>lim?'<button type="button" class="btn btn-largo" data-q="mais">Ver mais '+Math.min(40,n-lim)+'</button>':'');
       }
       function renderMat(){
-        box.innerHTML='<div class="qc-cols qc-tabs">'+Object.entries(abas).map(([k,t],i)=>bt(k,t+' · '+[pl.length+fontes.length,fotos.length,arquivos.length,livres.length][i],tab)).join('')+'</div>'+qcAviso(p.id)+avisos+
+        box.innerHTML='<div class="qc-cols qc-tabs">'+Object.entries(abas).map(([k,t],i)=>bt(k,t+' · '+[pl.length||fontes.length,fotos.length,arquivos.length,livres.length][i],tab)).join('')+'</div>'+qcAviso(p.id)+avisos+
           '<input type="search" class="au-q" aria-label="Pesquisar nesta seção" placeholder="'+(tab==='fx'?'Unidade ou tipologia':tab==='pl'?'Metragem, final ou título':'Pesquisar por nome')+'"><div class="qc-miolo"></div>'+
           '<div class="qc-cols qc-bottom"><button type="button" class="btn btn-peq" data-acao="ia-web" data-doc="1" data-p="'+esc(p.id)+'">Perguntar à IA sobre o projeto</button><button class="btn btn-peq" type="button" data-q="baixar">Baixar e enviar</button><button type="button" class="btn btn-peq" data-q="pedir">Copiar pedido de materiais</button>'+(origem?'<button class="btn btn-peq" type="button" data-un="'+esc(origem)+'">Voltar à unidade</button>':'')+'</div>';
         $('input',box).addEventListener('input',ev=>{busca=ev.target.value;lim=40;lista();});lista();box.scrollTop=0;
