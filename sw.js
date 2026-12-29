@@ -1,11 +1,11 @@
 /* Service worker dos Espelhos de Vendas 3.0: abre sem internet, guarda as fotos das fichas e mostra os avisos de venda,
    reserva e buscas salvas. A casca é a do app do corretor; os avisos são os mesmos do app anterior. */
-const VERSAO = 'espelhos-casca-abdd83cf6c';
+const VERSAO = 'espelhos-casca-ca2a5d6a59';
 const FOTOS = 'espelhos-fotos';
 const MAX_FOTOS = 250;
 const CASCA = [
-  './', 'index.html', 'app.css?v=abdd83cf6c', 'app.js?v=abdd83cf6c', 'manifest.webmanifest', 'fonts/mona-sans.woff2', 'fonts/big-shoulders-800.woff2', 'fonts/big-shoulders-900.woff2',
-  'img/logo-fortal.png', 'icons/icon-192.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png', 'icons/favicon-64.png'
+  './', 'index.html', 'app.css?v=ca2a5d6a59', 'app.js?v=ca2a5d6a59', 'manifest.webmanifest', 'fonts/mona-sans.woff2', 'fonts/big-shoulders-800.woff2', 'fonts/big-shoulders-900.woff2',
+  'img/logo-fortal.png', 'img/fortal-pregao-2027.webp', 'icons/icon-192.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png', 'icons/favicon-64.png'
 ];
 const ESCOPO = new URL('./', self.location).pathname;
 

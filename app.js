@@ -11,7 +11,7 @@
   const ESP = (NO_AR || LOCAL) ? '/espelhos/' : 'https://luizmiguel08.github.io/espelhos/';
   const FN_FOTO = CFG.url + '/functions/v1/corretor-foto';
   let qcPdfCarregar=null;
-  const VERSAO = '3.3.1, de 29/12/2026';
+  const VERSAO = '3.3.2, de 29/12/2026';
   const K = {cod: 'espelhos-codigo', cor: 'espelhos-corretor', dono: 'espelhos-dono', cache: 'corretor-resumo-v2', tema: 'corretor-tema', filtro: 'corretor-filtro-v2'};
   const TZ = 'America/Sao_Paulo';
   const MQ_LARGO = matchMedia('(min-width: 1024px)');
@@ -540,8 +540,8 @@
     const item = m => { const p = S.byId.get(m.p); return '<span class="fita-item"><span class="h">' + esc(hora(m.em)) + '</span><b>' + esc(nomeCurto(p)) + ' ' + esc(m.n) + '</b><span class="' + statusCls(m) + '">' + esc(statusTxt(m)) + '</span>' + (m.preco ? '<span class="v">' + esc(BRLc(m.preco)) + '</span>' : '') + '</span>'; };
     const grupo = itens.map(item).join('');
     const dur = Math.max(30, itens.length * 6);
-    return '<a class="fita" href="#/pregao" aria-label="Pregão ao vivo: últimas unidades vendidas e reservadas nos espelhos. Abrir o pregão">' +
-      '<span class="fita-rot"><span class="ponto"><i class="pulso"></i><i></i></span>Ao vivo</span>' +
+    return '<a class="fita" href="#/pregao" aria-label="Abrir o pregão. Últimas movimentações dos espelhos' + (S.offline ? ' salvas neste aparelho' : '') + '">' +
+      '<span class="fita-rot"><span class="ponto"><i class="pulso"></i><i></i></span>' + (S.offline ? 'Pregão salvo' : 'Pregão') + '</span>' +
       '<span class="fita-trilho" style="--dur:' + dur + 's"><span class="fita-grupo">' + grupo + '</span><span class="fita-grupo" aria-hidden="true">' + grupo + '</span></span></a>';
   }
   function buscaAtalho(){
@@ -551,23 +551,57 @@
   // ================= promoção do mês =================
   // corretor_promocoes: um card por projeto, as unidades em promoção e as campanhas; fica guardado para abrir sem internet
   const K_PROMO = 'corretor-promo-v1';
-  // Natal Fortal: de 1º/12 a 6/1 o app fica com o tema de Natal (cores, cartão no topo do Início e marca das promoções)
-  const NATAL = (() => { const d = new Date(), m = d.getMonth(); return m === 11 || (m === 0 && d.getDate() <= 6); })();
-  if(NATAL) document.documentElement.setAttribute('data-estacao', 'natal');
-  const MARCA_PROMO = NATAL ? 'Natal Fortal' : 'Oferta Fortal';
-  const NATAL_ICO = {   // dinheiro desenhado aqui (moeda, nota, saco e a palavra PIX), sem logotipo de ninguém
-    moeda: '<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="15" fill="#C8A24A"/><circle cx="16" cy="16" r="11.5" fill="none" stroke="#8A6A1F" stroke-width="1.6"/><text x="16" y="20.4" text-anchor="middle" font-size="11" font-weight="800" fill="#46340A" font-family="Mona Sans,system-ui,sans-serif">R$</text></svg>',
-    nota: '<svg viewBox="0 0 48 26"><rect x="1" y="1" width="46" height="24" rx="3" fill="#3E8E5C"/><rect x="4.5" y="4.5" width="39" height="17" rx="2" fill="none" stroke="#A9D8B4" stroke-width="1.2"/><circle cx="24" cy="13" r="6.5" fill="#2A6943"/><text x="24" y="16.1" text-anchor="middle" font-size="8" font-weight="800" fill="#E6F4E8" font-family="Mona Sans,system-ui,sans-serif">R$</text></svg>',
-    saco: '<svg viewBox="0 0 32 36"><path d="M11 3h10l-2.5 5h-5z" fill="#B48A33"/><path d="M12.5 8h7c6 4 10.5 10 10.5 16 0 6.5-5.5 10-14 10S2 30.5 2 24c0-6 4.5-12 10.5-16z" fill="#D9B65E"/><text x="16" y="27" text-anchor="middle" font-size="10" font-weight="800" fill="#57410E" font-family="Mona Sans,system-ui,sans-serif">R$</text></svg>',
-    pix: '<svg viewBox="0 0 40 20"><rect x="1" y="1" width="38" height="18" rx="9" fill="#F6EFDF"/><text x="20" y="14.2" text-anchor="middle" font-size="10.5" font-weight="800" fill="#0F3D2E" font-family="Mona Sans,system-ui,sans-serif">PIX</text></svg>',
-    estrela: '<svg viewBox="0 0 24 24"><path d="M12 1.5l2.9 6.6 7.1.6-5.4 4.7 1.6 7-6.2-3.7-6.2 3.7 1.6-7L2 8.7l7.1-.6z" fill="#E9CB78"/></svg>'
-  };
-  const NATAL_ENFEITES = [   // [ícone, largura px, fio px]: enfeites de dinheiro pendurados na fita do cartão (no celular aparecem os 8 primeiros)
-    ['estrela', 26, 6], ['moeda', 30, 30], ['nota', 50, 12], ['saco', 32, 38], ['moeda', 24, 16], ['pix', 44, 30], ['nota', 46, 8], ['moeda', 28, 34],
-    ['estrela', 22, 20], ['saco', 30, 10], ['moeda', 26, 28], ['nota', 48, 18], ['pix', 40, 6], ['moeda', 30, 32]
-  ];
-  const natalEnfeites = cai => '<div class="natal-enfeites' + (cai ? ' cai' : '') + '" aria-hidden="true">' + NATAL_ENFEITES.map(([ic, w, f], i) =>
-    '<span style="--w:' + w + 'px;--f:' + f + 'px;--i:' + i + '">' + NATAL_ICO[ic] + '</span>').join('') + '</div>';
+  const MARCA_PROMO = 'Oferta Fortal';
+  // Um único período da campanha. Os horários são de São Paulo, inclusive em aparelhos fora do Brasil.
+  const viradaSP = Date.parse('2027-01-01T00:00:00-03:00');
+  const inicioAnoSP = Date.parse('2026-01-01T00:00:00-03:00');
+  const campanhaDe=Date.parse('2026-12-26T00:00:00-03:00'), campanhaAte=Date.parse('2027-02-01T00:00:00-03:00');
+  const nivelVirada = agora => agora >= viradaSP ? 100 : Math.min(99.9,Math.floor((agora-inicioAnoSP)*1000/(viradaSP-inicioAnoSP))/10);
+  const faseVirada = agora => agora < campanhaDe || agora >= campanhaAte ? '' : (agora < viradaSP ? 'dez' : 'jan');
+  function placarVirada(agora){
+    const fase = faseVirada(agora);
+    if(!fase) return '';
+    const chegou = fase === 'jan';
+    const pct = nivelVirada(agora);
+    const nivel = pct.toLocaleString('pt-BR') + '%';
+    const animar = !S.viuVirada && bfMov();
+    S.viuVirada = true;
+    return '<div class="ws-painel' + (animar ? ' ws-entrada' : '') + '" data-virada="' + fase + '" data-nivel="' + nivel + '">' +
+      '<div class="ws-texto">' +
+      (chegou ? '<span class="ws-label">Agora é com a gente</span>' : '') +
+      '<h2 id="bf-t">' + (chegou ? '' : '<span class="ws-label">Carregando<span class="ws-bits" aria-hidden="true"><i></i><i></i><i></i></span></span> ') + '<span class="ws-ano">2027</span></h2>' +
+      '<div class="ws-progresso" aria-hidden="true"><span class="ws-trilho"><i style="width:' + pct + '%"></i></span><b>' + nivel + '</b></div>' +
+      '<p class="ws-frase">Força total, Fortal!</p></div></div>';
+  }
+  function pregaoVirada(agora){
+    const capa = placarVirada(agora);
+    if(!capa) return '';
+    const fita = fitaHtml();
+    const pausar = fita && bfMov() ? '<button type="button" data-acao="ws-pausa" class="ws-pausa" aria-pressed="' + !!S.pausaFita + '" aria-label="Pausar faixa do pregão"><i aria-hidden="true"></i></button>' : '';
+    return capa + '<div class="ws-rodape' + (S.pausaFita ? ' ws-parado' : '') + '">' + (fita ||
+      '<a href="#/pregao" class="ws-ver">Ver pregão ' + ICO.seta + '</a>') + pausar + '</div>';
+  }
+  // Mantém a virada atualizada em abas que ficam abertas. Não toca nos filtros nem reconstrói a vitrine.
+  function conferirVirada(){
+    if(document.hidden) return;
+    const painel = document.querySelector('.ws-painel');
+    if(!painel) return;
+    const agora=Date.now(), fase=faseVirada(agora);
+    if(!fase){
+      const sec=painel.closest('.bf');
+      if(!sec) return;
+      painel.remove();
+      const rodape=sec.querySelector('.ws-rodape'), fita=rodape?.querySelector('.fita');
+      if(fita)sec.after(fita);
+      rodape?.remove();
+      if(sec.querySelector('.bf-cabeca')){sec.classList.remove('bf-virada');sec.querySelector('.bf-marca').id='bf-t';}
+      else sec.remove();
+      return;
+    }
+    if(fase===painel.dataset.virada && parseFloat(painel.dataset.nivel.replace(',','.'))===nivelVirada(agora))return;
+    painel.outerHTML=placarVirada(agora);
+  }
+  document.addEventListener('visibilitychange',conferirVirada);
   S.promo = null; S.promoP = new Map(); S.promoUn = new Map(); S.promoVer = 0; S.promoEm = 0;
   const promoCamp = c => (S.promo && S.promo.campanhas && S.promo.campanhas[c]) || {};
   function aplicarPromo(r){
@@ -655,7 +689,7 @@
     for(const l of g.values()) l.sort((a, b) => (pctPromo(b) - pctPromo(a)) || (a.por - b.por));
     return [...g.entries()].sort((a, b) => ((promoCamp(a[0]).ordem || 99) - (promoCamp(b[0]).ordem || 99)));
   }
-  // ================= vitrine de ofertas no topo do Início (no Natal, cartão Feliz Natal Fortal) =================
+  // ================= vitrine de ofertas no topo do Início =================
   // A vitrine passa sozinha a cada 5 s (o anel em volta do botão de pausa mostra o tempo) e segura quando a pessoa
   // toca, rola, passa o mouse ou foca um card. O relógio conta até o fim da campanha. Com movimento reduzido, não passa sozinha.
   S.bfFiltro = ''; S.bfPausa = false;
@@ -674,14 +708,11 @@
     const dd = (n, u) => '<b>' + String(n).padStart(2, '0') + '</b><i>' + u + '</i>';
     return (d ? '<b>' + d + '</b><i>' + (d === 1 ? 'dia' : 'dias') + '</i>' : '') + dd(h, 'h') + dd(m, 'min') + dd(s, 's');
   }
-  setInterval(() => { if(document.hidden) return; const el = document.querySelector('.bf-rel-n'); if(el) el.innerHTML = bfRelTxt(+el.dataset.fim); }, 1000);
+  setInterval(() => { if(document.hidden) return; conferirVirada(); const el = document.querySelector('.bf-rel-n'); if(el) el.innerHTML = bfRelTxt(+el.dataset.fim); }, 1000);
   function promoHtml(){
     const gs = S.promo && S.promoP.size ? promoGrupos() : [];
-    const chove = NATAL && !S.natalChoveu; if(NATAL) S.natalChoveu = true;   // os enfeites de dinheiro descem uma vez por abertura do app
-    const marca = NATAL ? 'Feliz Natal Fortal' : 'Ofertas Fortal';
-    const voto = NATAL ? '<p class="natal-voto">Neste Natal, a gente deseja muito PIX e dinheiro para todos.</p>' : '';
-    if(!gs.length) return NATAL ? '<section class="bf natal so-voto" aria-labelledby="bf-t"><div class="bf-cabeca">' + natalEnfeites(chove) +
-      '<div class="bf-topo"><h2 class="bf-marca" id="bf-t">' + marca + '</h2></div>' + voto + '</div></section>' : '';
+    const capa = pregaoVirada(Date.now());
+    if(!gs.length) return capa ? '<section class="bf bf-virada" aria-labelledby="bf-t">' + capa + '</section>' : '';
     const tot = gs.reduce((s, x) => s + x[1].length, 0);
     const f = gs.some(g => g[0] === S.bfFiltro) ? S.bfFiltro : '';
     const atual = f ? gs.find(g => g[0] === f)[1] : gs.flatMap(g => g[1]);
@@ -689,9 +720,8 @@
     const chip = (k, rot, n, on) => '<button type="button" class="bf-chip" data-acao="bf-filtro" data-c="' + esc(k) + '" aria-pressed="' + on + '">' + esc(rot) + '<span class="num">' + n + '</span></button>';
     const rel = fim > Date.now() ? '<p class="bf-relogio"><span class="sr">' + esc('Acaba em ' + new Date(fim).toLocaleDateString('pt-BR', {day: 'numeric', month: 'long'}) + ', às 23h59.') + '</span>' +
       '<span class="bf-rel-rot" aria-hidden="true">Acaba em</span><span class="bf-rel-n num" aria-hidden="true" data-fim="' + fim + '">' + bfRelTxt(fim) + '</span></p>' : (cp.selo ? '<p class="bf-relogio"><span class="bf-rel-rot">' + esc(cp.selo) + '</span></p>' : '');
-    return '<section class="bf' + (NATAL ? ' natal' : '') + (S.bfPausa || !mov ? ' parado' : '') + '" aria-labelledby="bf-t">' +
-      '<div class="bf-cabeca">' + (NATAL ? natalEnfeites(chove) : '') + '<div class="bf-topo"><h2 class="bf-marca" id="bf-t">' + marca + '</h2>' + rel + '</div>' + voto +
-      (NATAL ? '<p class="natal-rot">Promoções de Natal das construtoras</p>' : '') +
+    return '<section class="bf' + (capa ? ' bf-virada' : '') + (S.bfPausa || !mov ? ' parado' : '') + '" aria-labelledby="bf-t">' + capa +
+      '<div class="bf-cabeca"><div class="bf-topo"><h2 class="bf-marca"' + (capa ? '' : ' id="bf-t"') + '>Ofertas Fortal</h2>' + rel + '</div>' +
       '<div class="bf-chips" role="group" aria-label="Ofertas por construtora">' + chip('', 'Todas', tot, !f) + gs.map(([k, l]) => chip(k, k, l.length, f === k)).join('') + '</div>' +
       (f && cp.sub ? '<p class="bf-sub">' + esc(cp.sub) + '</p>' : '') + '</div>' +
       '<div class="bf-palco"><div class="bf-faixa" id="bf-faixa">' + atual.map((it, i) => bfCard(it, promoCamp(it.c), i)).join('') + '</div>' +
@@ -778,7 +808,7 @@
     const a = us[0], ex = exDe(a), v = precoU(a, 'pp'), de = dePromo(a, v), cp = promoCamp(ex._promo.c);
     const tam = [tipologiaU(det, a), areaU(a) ? fmtM2(areaU(a)) : ''].filter(Boolean).join(' de ');
     return '<div class="promo-proj"><p class="promo-proj-t"><span class="bf-mini">' + MARCA_PROMO + '</span><span>' + esc(ex._promo.c + (cp.ate ? ', até ' + cp.ate : '')) + '</span></p>' +
-      '<p class="promo-proj-v">' + esc(plural(us.length, 'unidade livre', 'unidades livres') + ' com ' + (NATAL ? 'preço de Natal' : 'preço de oferta') + '. A mais barata é a ' + a[0] + (tam ? ' (' + tam.toLowerCase() + ')' : '') + ':') +
+      '<p class="promo-proj-v">' + esc(plural(us.length, 'unidade livre', 'unidades livres') + ' com preço de oferta. A mais barata é a ' + a[0] + (tam ? ' (' + tam.toLowerCase() + ')' : '') + ':') +
       ' de <s>' + esc(nbsp(BRL(de))) + '</s> por <b class="num">' + esc(nbsp(BRL(v))) + '</b>.</p>' +
       (ex._promo.ov ? '<p class="nota">' + esc(BRL(ex._promo.ov) + ' ' + (ex._promo.ob || '') + '.') + '</p>' : '') +
       '<a class="link-mais" href="#/tabelas/' + esc(p.id) + '">Ver as unidades na tabela ' + ICO.seta + '</a></div>';
@@ -787,7 +817,7 @@
     const us = ((det && det.dados && det.dados.unidades) || []).filter(a => a[6] === 'disponivel' && emPromo(a));
     if(!us.length) return '';
     const c = (us.map(a => exDe(a)._promo).find(Boolean) || {}).c, cp = promoCamp(c);
-    return '<p class="promo-tab-nota"><span class="tag-promo">' + (c ? MARCA_PROMO : 'Promoção') + '</span><span>' + esc(plural(us.length, 'unidade livre', 'unidades livres') + (c ? ' no ' + MARCA_PROMO + ' (' + c + (cp.ate ? ', até ' + cp.ate : '') + ')' : ' em promoção') + ', marcadas em dourado.') + '</span></p>';
+    return '<p class="promo-tab-nota"><span class="tag-promo">' + (c ? MARCA_PROMO : 'Promoção') + '</span><span>' + esc(plural(us.length, 'unidade livre', 'unidades livres') + (c ? ' na ' + MARCA_PROMO + ' (' + c + (cp.ate ? ', até ' + cp.ate : '') + ')' : ' em promoção') + ', marcadas em dourado.') + '</span></p>';
   }
   function telaInicio(){
     const pf = perfil(), st = stats(), nome = primeiroNome(pf.nome);
@@ -799,7 +829,7 @@
       '<p class="sub">Espelhos lidos às ' + esc(hora(S.lidoEm)) + (diaKey(S.lidoEm) !== S.hoje ? ' de ' + esc(fDM.format(S.lidoEm)) : '') + '. ' + esc(plural(S.P.filter(p => p.livres).length, 'projeto com unidade livre', 'projetos com unidade livre')) + '.</p></div>' +
       buscaAtalho() + '</header>';
     h += promoHtml();
-    h += fitaHtml();
+    if(!faseVirada(Date.now())) h += fitaHtml();
     const rank = rankingDe('vendas');
     const top = rank[0] || S.P.filter(p => p.livres > 0 && (p.fase === 'lanc' || p.fase === 'breve'))[0] || S.P[0];
     h += '<div class="ini-grade">' + (top ? heroHtml(top, !!rank[0]) : '') + '<div class="ini-lado">' + placarHtml(st) + rankingHtml() + '</div></div>';
@@ -3993,6 +4023,11 @@
       // ---- envio
       case 'bf-filtro': bfTrocar(el.dataset.c); break;
       case 'bf-pausa': bfPausar(); break;
+      case 'ws-pausa':
+        S.pausaFita=!S.pausaFita;
+        el.setAttribute('aria-pressed',String(S.pausaFita));
+        el.closest('.ws-rodape')?.classList.toggle('ws-parado',S.pausaFita);
+        break;
       case 'promo-rolar': { const f = document.getElementById(el.dataset.alvo); if(f) f.scrollBy({left: (+el.dataset.v || 1) * Math.max(240, f.clientWidth * 0.9), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'}); bfMexeu(); break; }
       case 'enviar': ev.preventDefault(); abrirEnvio(id, el.dataset.sel === '1'); break;
       case 'env-modo': if(S.envio){ S.envio.modo = v;
