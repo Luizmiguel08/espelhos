@@ -927,6 +927,11 @@ window.NEX = (function(){
     }
     return out;
   }
+  // A tela do cliente nunca usa a planta declarada para outro final.
+  function confereFinal(f,fin){
+    const vale=lista=>!lista.length || (fin!=null&&lista.some(v=>/^\d{1,3}$/.test(String(v).trim())&&+v===+fin));
+    return vale(Array.isArray(f?.fin)?f.fin:[])&&vale(Array.isArray(f?.finais)?f.finais:[])&&vale(plFinais(f?.t));
+  }
   function plAndares(t){
     const s = String(t || ''), out = [], re = /(\d{1,2})[º°]\s*(?:ao|a)\s*(\d{1,2})[º°]/gi; let m;
     while((m = re.exec(s))) out.push([+m[1], +m[2]]);
@@ -986,7 +991,7 @@ window.NEX = (function(){
         const tOk = !tk || !tipoPl(tt) || tipoPl(tt) === tk;
         const aOk = d <= (inteira ? 1 : 0.6) || faixa;
         const oficial = !!f.oficial && fOk === true && !(ar > 0) && ands.length && un.an != null;
-        if(!(andarOk && tOk && (oficial || (fOk === false ? d <= 0.3 : (aOk || (fOk === true && (d <= 3 || !as.length))))))) continue;
+        if(!confereFinal(f,un.fin) || !(andarOk && tOk && (oficial || aOk || (fOk===true && (d<=3||!as.length)))))continue;
         cands.push({f, tt, fOk, d, nA: as.length, opc: /op[cç][aã]o|ampliad|outra vers/i.test(tt), tec: /t[eé]cnica/i.test(tt)});
       }
       if(cands.length){
@@ -1003,8 +1008,8 @@ window.NEX = (function(){
         const lo = as.length ? Math.min(...as) : null, hi = as.length ? Math.max(...as) : null;
         return {f, xk: tipoPl(f.t), fora: ar > 0 && lo != null ? (ar < lo ? lo - ar : ar > hi ? ar - hi : 0) : null};
       });
-      const rot = os.filter(o => (!tk || !o.xk || o.xk === tk) && o.fora != null && o.fora <= 1.5).sort((p, q) => p.fora - q.fora);
-      const m = rot[0] || (os.length === 1 && ((tk && os[0].xk === tk) || (os[0].fora != null && os[0].fora <= 0.6)) ? os[0] : null);
+      const rot = os.filter(o => confereFinal(o.f,un.fin) && (!tk || !o.xk || o.xk === tk) && o.fora != null && o.fora <= 1.5).sort((p, q) => p.fora - q.fora);
+      const m = rot[0] || (os.length === 1 && confereFinal(os[0].f,un.fin) && ((tk && os[0].xk === tk) || (os[0].fora != null && os[0].fora <= 0.6)) ? os[0] : null);
       return m ? saida(m.f, m.f.t, false) : null;
     }
     // vídeo do decorado da mesma metragem: item do material com tipo "video" e m2 [de, até] (mp4)
@@ -1038,7 +1043,7 @@ window.NEX = (function(){
     const candidatas=(P?.plantas||[]).filter(x=>(x.de==null || an>=+x.de) && (x.ate==null || an<=+x.ate) &&
       ((u.tipo && x.tipos?.some(t=>normT(t)===normT(u.tipo))) || (fin!=null && x.finais?.includes(fin))));
     const alerta=P?.nota_planta_andar?.[String(an)], divergente=pl && tipoUn(u.tl) && tipoPl(pl.p.t) && tipoUn(u.tl)!==tipoPl(pl.p.t);
-    if(pl && (candidatas.length>1 || divergente || alerta || difArea(pl,u.a) ||
+    if(pl && (!confereFinal(pl.p,fin) || candidatas.length>1 || divergente || alerta || difArea(pl,u.a) ||
         (p.id==='nex-estacao-eucaliptos' && ['p21','p24'].includes(pl.p.id)))){
       alertaPlanta();
     }else if(pl){

@@ -10,7 +10,8 @@
   const LOCAL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);   // teste local: espelho copiado em /espelhos/
   const ESP = (NO_AR || LOCAL) ? '/espelhos/' : 'https://luizmiguel08.github.io/espelhos/';
   const FN_FOTO = CFG.url + '/functions/v1/corretor-foto';
-  const VERSAO = '3.1.2, de 29/12/2026';
+  let qcPdfCarregar=null;
+  const VERSAO = '3.2.0, de 29/12/2026';
   const K = {cod: 'espelhos-codigo', cor: 'espelhos-corretor', dono: 'espelhos-dono', cache: 'corretor-resumo-v2', tema: 'corretor-tema', filtro: 'corretor-filtro-v2'};
   const TZ = 'America/Sao_Paulo';
   const MQ_LARGO = matchMedia('(min-width: 1024px)');
@@ -295,7 +296,7 @@
   async function detalhe(id, forcar){
     const c = S.det.get(id);
     if(c && !forcar && (c.pr || Date.now() - c.em < 60000)) return c.pr || c.v;
-    const pr = rpc('corretor_projeto', {p_codigo: S.cod, p_id: id}).then(v => { promoNoDet(id, v); S.det.set(id, {v, em: Date.now()}); return v; })
+    const pr = rpc('corretor_projeto', {p_codigo: S.cod, p_id: id}).then(v => { qcLimpar(v);promoNoDet(id, v); S.det.set(id, {v, em: Date.now()}); return v; })
       .catch(e => { if(c && c.v){ S.det.set(id, c); if(forcar) throw e; return c.v; } S.det.delete(id); throw e; });
     S.det.set(id, {pr, v: c && c.v, em: c ? c.em : 0});
     return pr;
@@ -1534,6 +1535,40 @@
       '<dd><b class="num">' + esc((l.n > 1 ? l.n + 'x ' : '') + fmtV(l.v)) + '</b><small>' + esc(pctTxt(pct(l.v * l.n, tot))) + '</small></dd></div>').join('') + '</dl>' +
       ((corr || obs) ? '<p class="nota">' + esc([corr, obs].filter(Boolean).join(' ')) + '</p>' : '');
   }
+  // A modalidade ativa é sempre explícita. Nunca usar a série de outra chave com o preço selecionado.
+  function fxEstado(det,a,k,fx){
+    if(fx?.bloqueado) return {r:'Revisar',nome:'Revisar',nota:fx.aviso,pendente:true};
+    if(!precoU(a,k)) return {r:'Sem preço',nome:'Sem preço',nota:'Solicite o preço vigente e as condições desta modalidade.',pendente:true};
+    if(k==='pv') return {r:'À vista',nome:'À vista'};
+    if(fx?.aprox) return {r:'Revisar',nome:'Aproximado',nota:fx.aviso,pendente:true};
+    if(fx?.linhas?.length) return fx.src==='I' ? {r:'Simulação',nome:'Simulação'} : {r:'Fluxo',nome:'Tabela'};
+    const lista=det.dados?.tabela?.condicoes;
+    if(Array.isArray(lista) && lista.some(x=>typeof x==='string' && x.trim())) return {
+      r:'Ver notas',nome:'Notas sem parcelas',pendente:true,notas:true,
+      nota:'Há observações gerais do projeto. As parcelas desta unidade ainda precisam de confirmação.'};
+    return {r:'Só preço',nome:'Só preço',pendente:true,nota:'A tabela informa o preço. Solicite à construtora o fluxo desta unidade.'};
+  }
+  function fxPedido(p,det,a,k){
+    const campo=precosCampos(det).find(c=>c.k===k), rot=campo?.label || (k==='pv'?'À vista':k==='pa'?'Associativo':'Tabela');
+    const nome=String(p.nome||p.id||'').trim(), unidade=String(a[0]).trim();
+    return 'Olá! Pode confirmar a disponibilidade da unidade '+unidade+' do empreendimento '+nome+
+      ' e enviar a tabela vigente na modalidade '+rot+'? '+
+      (k==='pv'?'Preciso do preço à vista e da validade da oferta.':'Preciso do preço, do ato, das parcelas e vencimentos, dos reforços, do saldo nas chaves ou financiamento e do índice de correção aplicável.');
+  }
+  function fxFicha(p,det,a,k){
+    const fx=fluxoDe(det,a,k), e=fxEstado(det,a,k,fx);
+    const h=fluxoHtml(det,a,k);
+    if(!e.pendente || a[6]!=='disponivel')return h;
+    const aviso=(fx?.bloqueado||fx?.aprox)?'':'<p class="nota">'+esc(e.nota)+'</p>';
+    const pedido=fxPedido(p,det,a,k);
+    const alternativas=precosCampos(det).filter(c=>c.k!==k && c.k!=='pv' && precoU(a,c.k))
+      .map(c=>fluxoDe(det,a,c.k)).filter(f=>f && !f.bloqueado && !f.aprox && f.linhas?.length)
+      .map(f=>'<details class="un-fluxo"><summary>'+esc((f.src==='I'?'Simulação alternativa':'Fluxo alternativo')+' — '+f.rotulo+' por '+fmtV(f.preco))+'</summary>'+
+        '<p class="nota">Esta condição tem preço próprio. Selecione a modalidade correspondente na tabela antes de enviar.</p>'+fluxoHtml(det,a,f.k)+'</details>').join('');
+    return aviso+h+alternativas+'<div class="fx-pedido"><button type="button" class="btn btn-peq" data-acao="fx-pedir" data-v="'+esc(pedido)+'">'+(k==='pv'?'Copiar pedido de preço':'Copiar pedido de fluxo')+'</button>'+
+      '<details><summary>Ver mensagem para a construtora</summary><p class="texto-2">'+esc(pedido)+'</p></details></div>';
+  }
+
   function fotosDoProjeto(det, c){
     const out = [], vistos = new Set();
     const add = (src, t, th, mesma) => { if(!src) return; const k = original(src); if(vistos.has(k)) return; vistos.add(k); out.push({src, t: t || '', th: th || (temTamanhos(src) ? tamImg(src, 480) : null), mesma: !!mesma}); };
@@ -1925,7 +1960,7 @@
     const n=String(a[0]), pendente=!pl && !S.centralV.has(p.id);
     const fx=fluxoDe(det,a,modo);
     const rot=pendente?'Buscando…':plRot(pl);
-    const cond=fx && (fx.bloqueado||fx.aprox)?'Conferir fluxo':fx && fx.linhas?.length?'Ver fluxo':modo==='pv' && precoU(a,modo)?'À vista':'Sem fluxo';
+    const cond=fxEstado(det,a,modo,fx).r;
     const alt='Unidade '+n+' · '+(pendente?'Buscando planta':plDescricao(pl))+' · '+cond;
     return '<button type="button" class="pl-chip pl-'+(pl?pl.estado:'ausente')+'" data-acao="esp-u" data-n="'+esc(n)+'" aria-label="'+esc(alt)+'" title="'+esc(pl?.motivo || alt)+'">'+
       (pl?.src ? imgTag(plThumb(pl),'','pl-thumb',{w:240,semSet:true,extra:' data-pl-mini="1"'}) : '<span class="pl-vazia" aria-hidden="true">'+ICO.planta+'</span>')+
@@ -1941,7 +1976,7 @@
   },true);
   function plFluxoBotao(det,a,modo){
     const fx=fluxoDe(det,a,modo);
-    return (fx?.bloqueado||fx?.aprox)?'Revisar':fx?.linhas?.length?'Fluxo':modo==='pv' && precoU(a,modo)?'À vista':'Sem fluxo';
+    return fxEstado(det,a,modo,fx).r;
   }
   function linhaTabela(p, det, a, modo, sel, recentes, temPv){
     const n = String(a[0]), v = precoU(a, modo), pv = temPv ? precoU(a, 'pv') : null, mk = sel.has(n), m = recentes.get(n), ar = areaU(a), aberta = S.ui.tabAberta === p.id + ':' + n;
@@ -1956,7 +1991,7 @@
       '<span role="cell" class="dir num">' + (pv ? esc(BRL(pv)) : '') + '</span>' +
       '<span role="cell" class="dir num apoio">' + (v && ar ? esc(BRL(v / ar)) : '') + '</span>' +
       '<span role="cell"><button type="button" class="link-mais" data-acao="tab-abrir" data-id="' + esc(p.id) + '" data-n="' + esc(n) + '" aria-expanded="' + aberta + '">' + plFluxoBotao(det,a,modo) + ' ' + ICO.baixo + '</button></span></div>' +
-      (aberta ? '<div class="detalhe">' + (fluxoHtml(det, a, modo) || '<p class="texto-2">Sem fluxo nesta modalidade. Toque na planta para ver a ficha da unidade.</p>') + '</div>' : '') + '</div>';
+      (aberta ? '<div class="detalhe">' + (fxFicha(p,det,a,modo) || '<p class="texto-2">Sem fluxo nesta modalidade. Toque na planta para ver a ficha da unidade.</p>') + '</div>' : '') + '</div>';
   }
   function unidadeHtml(p, det, a, modo, sel, recentes){
     const n = String(a[0]), v = precoU(a, modo), mk = sel.has(n), m = recentes.get(n), aberta = S.ui.tabAberta === p.id + ':' + n;
@@ -1969,7 +2004,7 @@
       plCard(p,det,a,modo,true) + '<button type="button" class="u-lin" data-acao="tab-abrir" data-id="' + esc(p.id) + '" data-n="' + esc(n) + '" aria-expanded="' + aberta + '">' +
       '<span class="n num">' + esc(n) + '<small>' + esc(sub) + '</small></span><span class="d">' + esc(desc) + '<small class="' + st.cls + '">' + esc(st.txt) + '</small></span>' +
       '<span class="p num">' + (pr ? tagPromo(a) : '') + (de ? '<s class="de-promo"><span class="sr">de </span>' + esc(BRL(de)) + '</s>' : '') + (v ? (de ? '<span class="sr">por </span>' : '') + esc(BRL(v)) : '<span class="apoio">sem preço</span>') + '</span></button></div>' +
-      (aberta ? '<div class="detalhe">' + (fluxoHtml(det, a, modo) || '<p class="texto-2">Sem fluxo nesta modalidade. Toque na planta para ver a ficha da unidade.</p>') + '</div>' : '') + '</div>';
+      (aberta ? '<div class="detalhe">' + (fxFicha(p,det,a,modo) || '<p class="texto-2">Sem fluxo nesta modalidade. Toque na planta para ver a ficha da unidade.</p>') + '</div>' : '') + '</div>';
   }
 
   // ================= ENVIAR PRO CLIENTE =================
@@ -2634,7 +2669,7 @@
     S.unLuz = luz;
     if(mid) h += '<div class="un-midia">' + mid + '</div>';
     else if(c === undefined) h += '<div class="brilho" style="height:180px;border-radius:14px"></div>';
-    const fx = fluxoHtml(det, a, modoTabela(p,det));
+    const fx = fxFicha(p,det,a,modoTabela(p,det));
     if(!fx) h+='<p class="nota">Sem fluxo publicado nesta modalidade.</p>';
     if(fx) h += '<details class="un-fluxo" open><summary>Como o cliente paga' + (fx && persDe(p.id, n) ? '<small>pela tabela</small>' : '') + '</summary>' + fx + '</details>';
     if(a[6] === 'disponivel') h += '<button type="button" class="btn ia-sim-un" data-acao="ia-sim" data-p="' + esc(p.id) + '" data-n="' + esc(n) + '">Simular rentabilidade desta unidade</button>';
@@ -3060,7 +3095,8 @@
     const v = precoU(a,k);
     if(!v) falhaFx('A unidade '+a[0]+' não tem valor nessa modalidade. Selecione outro pagamento.');
     const lab = (precosCampos(det).find(x => x.k === k) || {}).label || 'Valor';
-    return {base:k,rotulo:rot,total:v,linhas:[{t:lab,v:fmtV(v),s:''}],nota};
+    const aviso=fxEstado(det,a,k,fx).nota;
+    return {base:k,rotulo:rot,total:v,linhas:[{t:lab,v:fmtV(v),s:''}],nota:corta([aviso,nota].filter(Boolean).join(' '),400)};
   }
   // fluxo que fecha sozinho e sem total negociado acompanha o valor atual da tabela (ex.: tabela nova do mês), como na central
   function persAtual(det, a, pz){
@@ -3605,7 +3641,10 @@
   const dataHora = s => { const t = Date.parse(s); return isFinite(t) ? fDMA.format(t) + ' às ' + hora(t) : ''; };
   function fluxoTxt(det, a, modo){
     const fx = fluxoDe(det, a, modo);
-    if(!fx) return modo==='pv' && precoU(a,'pv') ? 'À vista · ' + fmtV(precoU(a,'pv')) : '';
+    if(!fx){
+      const k=modo||chaveBase(det);
+      return k==='pv' && precoU(a,'pv') ? 'À vista · ' + fmtV(precoU(a,'pv')) : fxEstado(det,a,k,fx).nota;
+    }
     if(!fx.linhas.length || fx.bloqueado) return fx.aviso || '';
     return fx.rotulo + ' · ' + fx.linhas.map(l => (l.rot || ROT_FLUXO[l.t] || l.t || 'Parcela') + ': ' +
       (l.n>1 ? l.n + 'x ' : '') + fmtV(l.v) + (fxQuando(l) ? ' ' + fxQuando(l) : '')).join('; ') +
@@ -3648,6 +3687,7 @@
       tipos.slice(0, 14).map(t => '<tr><td><b>' + esc(t.t) + '</b></td><td class="dir">' + t.n + '</td><td>' + esc(t.amin ? (Math.round(t.amin) === Math.round(t.amax) ? fmtM2(Math.round(t.amin)) : Math.round(t.amin) + ' a ' + fmtM2(Math.round(t.amax))) : '') + '</td><td class="dir"><b>' + (t.pmin ? esc(BRL(t.pmin)) : 'sob consulta') + '</b></td></tr>').join('') + '</tbody></table></section>';
     const fx = ref ? fluxoDe(det, ref, chave) : null;
     const corr = (info.fluxo && info.fluxo.correcao) || (d.tabela && d.tabela.correcao) || '';
+    if(ref && !fx && chave!=='pv') h+='<p class="imp-sub">'+esc(fxEstado(det,ref,chave,fx).nota)+'</p>';
     if(fx?.bloqueado||fx?.aviso) h+='<p class="imp-sub">'+esc(fx.aviso || 'Condição de pagamento em revisão.')+'</p>';
     if(fx && !fx.bloqueado && fx.linhas.length){
       h += '<section class="imp-sec"><h2>Como pagar</h2><p class="imp-sub">' + esc('Exemplo na unidade ' + ref[0] + (pRef ? ' de ' + BRL(pRef) : '') + ', a mais em conta disponível hoje.') + '</p>' +
@@ -3897,6 +3937,7 @@
       case 'enviar-sel': abrirEnvioMulti(); break;
       // ---- tabela
       case 'tab-tipo': S.ui.tabTipoPedido = v || ''; S.ui.tabFiltro = 'livres'; break;
+      case 'fx-pedir': if(v) copiar(v,'Pedido copiado. Revise antes de enviar à construtora.'); break;
       case 'tab-modo': S.ui.tabModo[id] = v; render(); break;
       case 'tab-fil': S.ui.tabFiltro = v; S.ui.tabMostra = 150; render(); break;
       case 'tab-tipo-f': S.ui.tabTipo = v || ''; S.ui.tabMostra = 150; render(); break;
@@ -4418,13 +4459,22 @@
   const dcChave = (c, p) => p.id || ('x-' + slug(c.id) + '-' + slug(p.n));
   const dcGeralChave = c => 'geral-' + slug(c.id);
 
+
+  const qcAlertas=new Map([{"id":"vtc-on-vila-olimpia","alerta":"O memorial vinculado identifica ON Alvorada 183, de outro endereço. O arquivo foi retirado da consulta até a validação da incorporadora.","classe":"memorial","ocultar":true},{"id":"raj-mendes","alerta":"A ficha indica Rua Almería, 491. O memorial traz 485, também citado como sede da SPE. Confirme o número do empreendimento antes de divulgar.","classe":"memorial","ocultar":false},{"id":"consolacao","alerta":"O arquivo do memorial indica R02 no nome e R01 no texto. Confirme a versão vigente com a incorporadora antes do envio.","classe":"memorial","ocultar":false},{"id":"vtc-vn-alvaro-rodrigues","alerta":"O arquivo cadastrado como memorial é uma minuta de convenção de condomínio. Confirme o memorial correto e a versão aprovada da convenção.","classe":"memorial","ocultar":false},{"id":"lv-alive-a","alerta":"Arquivo identificado como prévia do memorial. Confirmar a versão definitiva e a torre antes da proposta.","ocultar":false},{"id":"lv-alive-b","alerta":"Arquivo identificado como prévia do memorial. Confirmar a versão definitiva e a torre antes da proposta.","ocultar":false},{"id":"lv-alive-c","alerta":"Arquivo identificado como prévia do memorial. Confirmar a versão definitiva e a torre antes da proposta.","ocultar":false},{"id":"vtc-on-pixel-vila-mariana","alerta":"Há mais de uma versão do memorial no cadastro. A consulta mostra apenas pontos em comum entre os arquivos. Confirmar a versão vigente.","ocultar":false}].map(x=>[x.id,x]));
+  const qcAviso=id=>qcAlertas.has(id)?'<div class="qc-doc-aviso"><b>Conferir com a incorporadora</b><br>'+esc(qcAlertas.get(id).alerta)+'</div>':'';
+  function qcFiltrarDocs(p){
+    if(qcAlertas.get(p?.id)?.ocultar&&Array.isArray(p.docs))p.docs=p.docs.filter(x=>!(x?.c==='memorial'&&x.d==='13/04/2024'&&x.x==='pdf'&&!x.u));
+    return p;
+  }
+  function qcLimpar(det){if(det?.docs?.projeto)qcFiltrarDocs(det.docs.projeto);return det;}
+
   function dcAplicar(d){
     if(!d || !Array.isArray(d.construtoras)) return false;
     for(const c of d.construtoras){
       c.projetos = Array.isArray(c.projetos) ? c.projetos : [];
       c.geral = Array.isArray(c.geral) ? c.geral : [];
       for(const p of c.projetos){
-        p.docs = Array.isArray(p.docs) ? p.docs.filter(x => x && dcLink(x)) : [];
+        qcFiltrarDocs(p);p.docs = Array.isArray(p.docs) ? p.docs.filter(x => x && dcLink(x)) : [];
         p.pastas = Array.isArray(p.pastas) ? p.pastas.filter(x => x && x.id) : [];
         p._k = dcN(p.n + ' ' + c.nome);
         for(const x of p.docs) x._k = dcN((x.t || '') + ' ' + (x.a || '') + ' ' + (DC_SIN[x.c] || ''));
@@ -4472,7 +4522,7 @@
       if(location.hash !== '#/docs' + (chave ? '/' + chave : '')) return;
       if(DC.idx !== antes || !DC.idx) dcPintar(chave);
     });
-    return (chave ? '<nav class="migalha" aria-label="Caminho"><a href="#/docs">' + ICO.voltar + 'Documentos</a>' + (nome ? '<span aria-current="page">' + esc(nome) + '</span>' : '') + '</nav>' : '') +
+    return qcAviso(chave)+(chave ? '<nav class="migalha" aria-label="Caminho"><a href="#/docs">' + ICO.voltar + 'Documentos</a>' + (nome ? '<span aria-current="page">' + esc(nome) + '</span>' : '') + '</nav>' : '') +
       '<header class="pg-cab"><div><h1 class="t-1">' + (chave ? esc(nome || 'Documentos') : 'Documentos') + '</h1><p class="sub" id="dc-sub">' +
       (chave ? 'Documentos do projeto' : 'Book, memorial, convenção, contrato e matrícula das construtoras') + '</p></div>' +
       (chave && p ? '<a class="btn btn-peq" href="#/p/' + esc(p.id) + '">Ver o projeto</a>' : '') + '</header>' +
@@ -6431,6 +6481,7 @@
     // onde o navegador não mostra PDF dentro da página, as páginas são desenhadas com o pdf.js, só as que estão perto da tela.
     const MK_PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
     let mkPdfPr = null;
+    qcPdfCarregar=mkPdfLib;
     function mkPdfLib(){
       if(window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
       if(mkPdfPr) return mkPdfPr;
@@ -6520,7 +6571,7 @@
     }
     async function mkPdfDesenhar(doc, box){
       const L = await mkPdfLib();
-      const pdf = await L.getDocument({data: new Uint8Array(await doc.blob.arrayBuffer())}).promise;
+      const pdf = await L.getDocument({isEvalSupported:false,data: new Uint8Array(await doc.blob.arrayBuffer())}).promise;
       if(mk.doc !== doc){ try{ pdf.destroy(); }catch(err){} return; }
       doc.pdf = pdf;
       const v1 = (await pdf.getPage(1)).getViewport({scale: 1});
@@ -7755,10 +7806,10 @@
       const ops = [], fxs = fluxosTabela(det, a), ps = precosUn(det, a), soPv = ps.length === 1 && ps[0].k === 'pv';
       if(persAtual(det, a, persDe(pid, n))) ops.push(['pers', 'Fluxo personalizado']);
       fxs.forEach(f => ops.push(['tab:' + f.k, (f.src==='I'?'Simulação ':'Fluxo ') + minusc(f.rotulo)]));
-      if(!fxs.length && !fxPendencia(det,a)) ops.push(['fluxo', 'Montar fluxo']);
+      
       if(precoU(a, 'pv')) ops.push(['avista', 'À vista']);
       if(ps.length && !soPv && !(fxs.length === 1 && ps.length === 1)) ops.push(['tabela', fxs.length ? 'Só os valores' : 'Valores da tabela']);
-      if(fxs.length || fxPendencia(det,a)) ops.push(['fluxo', 'Montar fluxo']);
+      ops.push(['fluxo', 'Montar simulação']);
       return ops;
     }
 
@@ -7766,7 +7817,7 @@
     function fxSalvo(pid, det, a){
       let f = {}; try{ f = JSON.parse(LS.get(K_FX(pid)) || '{}') || {}; }catch(e){}
       const base = precoU(a,S.ui.tabModo[pid] || 'pp') || (precosUn(det, a)[0] || {}).v || null, s = v => v == null ? '' : String(v);
-      return {base, total: base ? numTxt(base) : '', ent: s(f.ent) || '10%', entq: s(f.entq), mq: s(f.mq), mv: s(f.mv), mi: proxMesISO(),
+      return {base, total: base ? numTxt(base) : '', ent: s(f.ent), entq: s(f.entq), mq: s(f.mq), mv: s(f.mv), mi: proxMesISO(),
         an: !!f.an, aq: s(f.aq), av: s(f.av), am: s(f.am) || '12', sl: SALDO[f.sl] ? f.sl : 'fin'};
     }
     function lerFx(){
@@ -7807,6 +7858,7 @@
     }
     function avaliaFx(c){
       if(c.incorreta || c.invalida || ![c.total,c.ent,c.mv,c.av,c.resto].every(fxReal) || c.total<=0 || c.ent<0 || c.mv<0 || c.av<0) return {erro:'Use valores positivos e quantidades inteiras de 1 a 480.'};
+      if(!c.ent && !c.mq && !c.aq) return {erro:'Informe uma entrada ou parcelas para montar a simulação.'};
       if((c.mq>0)!==(c.mv>0) || (c.an && (!c.aq || !c.av)) || (c.entq>1 && !c.ent)) return {erro:'Complete os valores e as quantidades das parcelas.'};
       if(c.resto < 0) return {erro: 'As parcelas passam do valor do imóvel em ' + fmtV(-c.resto) + '. Ajuste antes de mandar.'};
       if(c.direto && !c.mq) return {erro: 'Direto com a construtora: diga quantas mensais, que o app calcula o valor de cada uma.'};
@@ -8114,9 +8166,14 @@
         if(f && f.aviso) return f.aviso;
       }
       const alerta = fxPendencia(pr.det,pr.a);
-      if(alerta && !m.startsWith('tab:')) return alerta + ' Use apenas o preço ou monte uma condição sujeita à aprovação.';
+      if(alerta && !m.startsWith('tab:') && m!=='avista') return alerta + ' Use apenas o preço ou monte uma condição sujeita à aprovação.';
+      if(m==='fluxo')return 'Simulação personalizada. Confirme entrada, parcelas e saldo com a construtora antes de enviar.';
+      if(m==='tabela'){
+        const k=modoTabela({id:pr.pid},pr.det), e=fxEstado(pr.det,pr.a,k,fluxoDe(pr.det,pr.a,k));
+        if(e.pendente)return e.nota+' A proposta inclui somente os valores disponíveis.';
+      }
       return m === 'pers' ? 'O fluxo que você montou na ficha da unidade, guardado neste aparelho.' : m.startsWith('tab:') ? 'As parcelas que a tabela da construtora dá para esta unidade.'
-        : m === 'fluxo' ? 'Você monta a entrada, as mensais e as anuais e escolhe como o saldo é pago.' : m === 'avista' ? 'Só o valor à vista da tabela.' : 'Os valores da tabela, sem as parcelas.';
+        : m === 'avista' ? 'Só o valor à vista da tabela.' : 'Os valores da tabela, sem as parcelas.';
     }
     function fxHtml(){
       const f = pr.fx, op = (v, t, sel) => '<option value="' + v + '"' + (sel ? ' selected' : '') + '>' + esc(t) + '</option>';
@@ -8167,7 +8224,8 @@
       const a = acharU(det, n);
       if(!a || a[6] !== 'disponivel'){ toast('A unidade ' + n + ' não está mais livre no espelho.'); return; }
       const ops = modos(det, a, pid, n);
-      const escolhida=S.ui.tabModo[pid], preferida=escolhida==='pv'?'avista':'tab:'+escolhida;
+      const escolhida=modoTabela(p,det);
+      const preferida=escolhida==='pv'?'avista':ops.some(o=>o[0]==='tab:'+escolhida)?'tab:'+escolhida:'tabela';
       const ordem=ops.findIndex(o=>o[0]===preferida);
       if(escolhida && ordem>0 && ops[0][0]!=='pers') ops.unshift(ops.splice(ordem,1)[0]);
       const s = pr = {pid, n, det, a, ops, modo: ops[0][0], fx: fxSalvo(pid, det, a), val: diaKey(Date.now() + 3 * 864e5), conf: null, bloqueio: '', blob: null, vez: 0, timer: null, conferindo: null};
@@ -8484,7 +8542,7 @@
     }, async e => {
       if(forcar || codigoInvalido(e)) throw e;
       const v = await ddLer('p-' + id);
-      if(v && v.dados){ promoNoDet(id, v); S.det.set(id, {v, em: Date.now() - 50000}); return v; }
+      if(v && v.dados){ qcLimpar(v);promoNoDet(id, v); S.det.set(id, {v, em: Date.now() - 50000}); return v; }
       throw e;
     });
   };
@@ -9730,7 +9788,7 @@
     }
     return fontes;
   }
-  async function iaWebPedir(pergunta, contexto, sinal){
+  async function iaWebPedir(pergunta, contexto, sinal, fontesDoc=[]){
     if(!S.cod) return {erro:'Entre novamente para consultar a IA.'};
     if(!pergunta || pergunta.length > iaWebLim) return {erro:'Escreva de 1 a ' + iaWebLim + ' caracteres.'};
     if(iaWebSensivel(pergunta) || (String(S.cod).length >= 4 && pergunta.toLowerCase().includes(String(S.cod).toLowerCase())))
@@ -9738,7 +9796,7 @@
     if(!contexto || JSON.stringify(contexto).length > 4500) return {erro:'Reabra o projeto para atualizar os dados da consulta.'};
     const r = await fetch(CFG.url + '/functions/v1/espelhos-assistente', {
       method:'POST', headers:{apikey:CFG.key, Authorization:'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRwdGNoZmpib3RtZGRhbml1enZyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTA0NTgzNDAsImV4cCI6MjEwNjAzNDM0MH0.Dc6cT4hlVJtytHWOj-w6Bw9DwJgIorWwdGJth5CD3MU', 'Content-Type':'application/json'},
-      body:JSON.stringify({p_codigo:S.cod, pergunta, contexto}),
+      body:JSON.stringify({p_codigo:S.cod,pergunta,contexto,...(fontesDoc.length?{documentos:fontesDoc.map(x=>({fonte:x.fonte,trecho:x.trecho}))}:{})}),
       cache:'no-store', credentials:'omit', referrerPolicy:'no-referrer', redirect:'error', signal:sinal
     });
     const t = await r.text();
@@ -9749,9 +9807,10 @@
       return {erro:r.status === 429 ? 'Limite de consultas atingido. A busca comum e o simulador continuam disponíveis.' :
         'A IA está indisponível agora. Tente novamente depois ou use a busca comum.'};
     }
+    if(fontesDoc.length&&data.documentos_lidos!==fontesDoc.length)return {erro:'A IA não confirmou os trechos deste projeto. Tente novamente mais tarde.'};
     return {resposta:data.resposta.trim().slice(0,24000), fontes:iaWebFontes(data.fontes), restantes:iaWebQtd(data.restantes)};
   }
-  function iaWebResposta(txt,r){
+  function iaWebResposta(txt,r,trechos=[]){
     const resposta=r.resposta.replace(/\[([^\]\n]{1,180})\]\((https:\/\/[^\s)]+)\)/gi,(texto,titulo,url)=>{
       try{
         const pos=r.fontes.findIndex(f=>new URL(f.url).href===new URL(url).href);
@@ -9762,7 +9821,7 @@
       esc(f.url) + '">' + esc(f.titulo || f.dominio) + (f.titulo ? '<small>' + esc(f.dominio) + '</small>' : '') + '</a></li>').join('');
     return '<article class="ia-web-turn"><div class="ia-eu"><p>' + esc(txt) + '</p></div>' +
       '<h3 class="ia-sub">Resposta da IA</h3><div class="ia-web-texto" dir="auto">' + esc(resposta) + '</div>' +
-      (ls ? '<h4 class="ia-sub">Fontes</h4><ol class="ia-web-fontes">' + ls + '</ol>' :
+      (trechos.length?'<h4 class="ia-sub">Trechos enviados à IA</h4>'+qcFonteHtml(trechos):ls ? '<h4 class="ia-sub">Fontes</h4><ol class="ia-web-fontes">' + ls + '</ol>' :
         '<p class="ia-nota">Nenhuma fonte web foi anexada a esta resposta.</p>') +
       '<p class="ia-nota">Confira os valores no espelho e as referências antes de apresentar ao cliente.</p></article>';
   }
@@ -9778,10 +9837,10 @@
   }
   ACOES_X['ia-web'] = el => {
     const origem = el.closest('#folha-un');
-    const p = origem ? S.byId.get(origem.dataset.pid) : iaProjeto();
+    const p = origem ? S.byId.get(origem.dataset.pid) : (el.dataset.p?S.byId.get(el.dataset.p):iaProjeto());
     if(origem && (!p || feAberto(p.id,origem.dataset.n))) return toast('Salve ou cancele a edição antes de consultar a IA.');
     const marcadas = p && S.ui.tabSel.get(p.id);
-    const n = origem ? origem.dataset.n : marcadas?.size === 1 ? [...marcadas][0] : null;
+    const n = origem ? origem.dataset.n : el.dataset.doc==='1'?null:marcadas?.size === 1 ? [...marcadas][0] : null;
     const contexto = iaWebContexto(p,n);
     if(!contexto) return toast('Confira se a unidade está disponível e reabra a ficha.');
     const txt = $('#ia-q')?.value || '';
@@ -9792,7 +9851,7 @@
       '<p class="ia-nota">A IA pode pesquisar na web. Cada envio é uma consulta independente e inclui a pergunta e os dados abaixo.</p>' +
       '<details><summary>Ver dados da consulta</summary>' + iaWebExibirContexto(contexto) + '</details>' +
       '<button class="pilula peq" type="button" id="ia-web-ex">' + esc(sugestao) + '</button></div>' +
-      '<div id="ia-web-log" role="log" aria-live="polite"></div>';
+      (p?qcAviso(p.id)+'<div id="qc-fontes"></div>':'')+'<div id="ia-web-log" role="log" aria-live="polite"></div>';
     const pe = '<form id="ia-web-form" autocomplete="off"><label class="campo" for="ia-web-q">Pergunta para a IA</label>' +
       '<textarea class="ia-web-q" id="ia-web-q" rows="2" maxlength="' + iaWebLim + '" required autocapitalize="sentences" spellcheck="false" aria-describedby="ia-web-aviso" placeholder="O que você quer analisar?"></textarea>' +
       '<p id="ia-web-aviso" class="ia-nota">Não envie nomes, contatos, dados pessoais ou códigos.</p>' +
@@ -9804,16 +9863,19 @@
     const d = $('#folha-ia-web'), q = $('#ia-web-q'), form = $('#ia-web-form'), botao = form.querySelector('button[type="submit"]');
     const estado = $('#ia-web-estado'), log = $('#ia-web-log');
     q.value = txt;
+    const leituras=qcDocumentos(p,d,q,el.dataset.doc==='1');
     let pendente = null;
     $('#ia-web-ex').addEventListener('click', () => {
       if(pendente) return;
-      q.value = sugestao; q.focus();
+      q.value = sugestao;if($('#qc-usar',d))$('#qc-usar',d).checked=false;leituras.mostrar?.();q.focus();
     });
     d.addEventListener('close', () => { if(pendente) pendente.abort(); },{once:true});
     form.addEventListener('submit', async ev => {
       ev.preventDefault();
       if(pendente) return;
       const pergunta = q.value.trim();
+      let trechos;
+      try{trechos=leituras.ler();}catch(e){estado.textContent=e.message;return;}
       if(!pergunta){ q.focus(); return; }
       if(navigator.onLine === false){ estado.textContent = 'Sem conexão. Use a busca comum ou o simulador.'; return; }
       const ctl = new AbortController(), cod = S.cod;
@@ -9822,11 +9884,11 @@
       botao.disabled = true; q.readOnly = true;
       estado.textContent = 'Consultando a IA…';
       try{
-        const r = await iaWebPedir(pergunta, contexto, ctl.signal);
+        const r = await iaWebPedir(pergunta, contexto, ctl.signal,trechos);
         if(!d.isConnected || S.cod !== cod) return;
         if(r.erro){ estado.textContent = r.erro; return; }
         q.value = '';
-        log.insertAdjacentHTML('beforeend',iaWebResposta(pergunta,r));
+        log.insertAdjacentHTML('beforeend',iaWebResposta(pergunta,r,trechos));leituras.mostrar?.();
         if(log.children.length > 5) log.firstElementChild.remove();
         log.lastElementChild.scrollIntoView({block:'start'});
         estado.textContent = r.restantes == null ? '' : 'Consultas restantes · ' + r.restantes;
@@ -10111,7 +10173,7 @@
     const numero=n=>n==null?'—':n.toLocaleString('pt-BR');
     const quando=ms=>new Date(ms).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
     const filtros={todos:'Todos os projetos',preco:'Sem preço',bolso:'Sem orçamento',dif:'Estoque divergente',livres:'Com unidades livres'};
-    const grupos={todos:'Todas as livres',revisao:'Com pendência',preco:'Sem preço',sembo:'Sem orçamento',sempl:'Sem planta',ref:'Só referência',alertapl:'Rever planta',semfx:'Sem fluxo',alertafx:'Rever fluxo',grade:'Grade divergente',indice:'Fora do índice'};
+    const grupos={todos:'Todas as livres',revisao:'Com pendência',preco:'Sem preço',sembo:'Sem orçamento',sempl:'Sem planta',ref:'Só referência',alertapl:'Rever planta',semfx:'Sem fluxo',notasfx:'Notas sem parcelas',precofx:'Só preço',alertafx:'Rever fluxo',grade:'Grade divergente',indice:'Fora do índice'};
     const temValor=x=>Number.isFinite(+x) && +x>0;
     const orcamento=b=>!!b && [b.e,b.m,b.r,b.fi].some(temValor);
     const limite=40;
@@ -10151,12 +10213,14 @@
         else if(!pl.exata)flags.push('ref');
         const modos=pc.map(campo=>{
           const k=campo.k, v=precoU(a,k), fx=fluxoDe(det,a,k);
-          const status=fx?.bloqueado?'Revisar':!v?'Sem preço':k==='pv'?'À vista':fx?.aprox?'Aproximado':!fx?.linhas?.length?'Sem fluxo':fx.src==='I'?'Simulação':'Tabela';
+          const estado=fxEstado(det,a,k,fx), status=estado.nome;
+          if(estado.notas) flags.push('notasfx');
+          if(estado.r==='Só preço') flags.push('precofx');
           if(fx?.bloqueado||fx?.aprox||fx?.juros||Math.abs(fx?.diferenca||0)>=.01||fx?.linhas?.some(l=>/^\d{4}-\d{2}/.test(l.d||'') && String(l.d).slice(0,7)<diaKey(Date.now()).slice(0,7))){
             flags.push('alertafx');if(fx.aviso)avisos.push((campo.label||k)+' · '+fx.aviso);
           }
           if(v && k!=='pv' && !fx?.linhas?.length && !fx?.bloqueado)flags.push('semfx');
-          return {k,rot:campo.label||k,v,status,soma:fx?.total,delta:fx?.diferenca,nota:fx?.aviso||''};
+          return {k,rot:campo.label||k,v,status,soma:fx?.total,delta:fx?.diferenca,nota:fx?.aviso||estado.nota||''};
         });
         if(!modos.some(m=>m.v))flags.push('preco');
         if(flags.length)flags.push('revisao');
@@ -10174,6 +10238,7 @@
     }
     function lista(){
       const box=$('#au-lista');if(!box||!liberado())return;
+      if(qcAtivo()){qcExibir();return;}
       const linhas=filtrar();
       box.innerHTML=botoes(filtros,'au-fil',st.f)+'<div class="au-top"><b aria-live="polite">'+plural(linhas.length,'projeto','projetos')+'</b><button class="btn btn-peq" data-acao="au-csv" data-v="carteira" '+(!linhas.length?'disabled':'')+'>Exportar CSV</button></div>'+
         (linhas.length?'<div class="au-linhas"><div class="au-row au-cab"><span>Empreendimento</span><span>Livres</span><span>Sem preço</span><span>Sem orçamento</span><span></span></div>'+
@@ -10186,13 +10251,13 @@
     function conferirTela(){
       const d=st.detalhe, contar=k=>d.linhas.filter(u=>u.flags.includes(k)).length;
       return '<div class="au-top"><button class="btn btn-peq" data-acao="au-voltar">Voltar à carteira</button><a class="btn btn-peq" href="#/tabelas/'+esc(d.id)+'">Abrir tabela</a></div>'+
-        '<h2 class="t-2">'+esc(d.nome)+'</h2><p class="nota">Detalhe de '+esc(quando(d.em))+'. Uma unidade pode ter várias pendências. O vínculo de planta é uma conferência do cadastro.</p>'+
+        qcAviso(d.id)+'<h2 class="t-2">'+esc(d.nome)+'</h2><button class="btn btn-peq" type="button" data-acao="q-mat" data-id="'+esc(d.id)+'" data-tab="pl">Conferir materiais</button><p class="nota">Detalhe de '+esc(quando(d.em))+'. Uma unidade pode ter várias pendências. O vínculo de planta é uma conferência do cadastro.</p>'+
         '<div class="au-numeros">'+col('Livres',d.linhas.length)+col('Sem preço',contar('preco'))+col('Sem planta',d.centralFalhou?null:contar('sempl'))+col('Sem fluxo',contar('semfx'))+col('Com pendência',contar('revisao'))+'</div>'+
         (st.semBolso?'<p class="aviso fino">Não foi possível consultar o índice de orçamento.</p>':'')+
         (d.centralFalhou?'<p class="aviso fino">Não foi possível validar a ficha da Central. Atualize antes de classificar as plantas.</p>':'')+
         (d.linhas.length!==d.esperado?'<p class="aviso fino">O resumo aponta '+numero(d.esperado)+' livres. O detalhe retornou '+numero(d.linhas.length)+'.</p>':'')+
         (d.faltantes.length?'<details><summary>'+numero(d.faltantes.length)+' no índice que não aparecem livres no detalhe</summary><p class="nota">'+esc(d.faltantes.join(', '))+'</p></details>':'')+
-        '<p class="nota">“Sem fluxo” considera modalidades com preço parcelado e sem composição utilizável. “Rever fluxo” sinaliza bloqueios, diferenças, aproximações, juros e datas anteriores ao mês atual.</p>'+
+        '<p class="nota">“Sem fluxo” inclui modalidades com preço e sem parcelas calculáveis. “Notas sem parcelas” indica uma orientação geral do projeto. “Só preço” indica que falta a série. “Rever fluxo” sinaliza bloqueios, diferenças, aproximações, juros e datas anteriores ao mês atual.</p>'+
         '<input class="au-q" aria-label="Buscar unidade" type="search" data-input="au-uq" placeholder="Número da unidade" value="'+esc(st.uq)+'"><div id="au-itens"></div>';
     }
     function listaUnidades(){
@@ -10215,7 +10280,7 @@
       if(st.aguarda){el.innerHTML='<p class="nota" role="status" aria-busy="true">'+esc(st.aguarda)+'</p>';return;}
       if(!liberado()||!st.linhas){el.innerHTML=av||'<p class="nota">Acesso reservado à administração.</p>';return;}
       if(st.detalhe){el.innerHTML=av+conferirTela();listaUnidades();return;}
-      el.innerHTML=av+topo()+'<input class="au-q" type="search" data-input="au-q" aria-label="Buscar projeto" placeholder="Projeto, construtora ou bairro" value="'+esc(st.q)+'"><div id="au-lista"></div>';
+      el.innerHTML=av+topo()+'<div id="qc-gestao">'+qcBloco()+'</div><input class="au-q" type="search" data-input="au-q" aria-label="Buscar projeto" placeholder="Projeto, construtora ou bairro" value="'+esc(st.q)+'"><div id="au-lista"></div>';
       lista();
     }
     function negar(){
@@ -10225,6 +10290,7 @@
     }
     async function abrir(pid=null,recarregar=false){
       if(!ativa()||st.aguarda)return;
+      st.qrun=false;if(recarregar){st.qmodo='materiais';st.qf='todos';st.qerro='';}
       const t=++versao, cod=S.cod;
       st.pode=false;st.aguarda='Confirmando acesso…';st.erro='';pintar();
       const ok=await ehAdmin(true);
@@ -10298,26 +10364,527 @@
     };
     ACOES_X['au-csv']=async el=>{
       if(!liberado())return;
-      const t=++versao,cod=S.cod;
+      st.qrun=false;const t=++versao,cod=S.cod;
       st.pode=false;st.aguarda='Confirmando acesso à exportação…';pintar();
       const ok=await ehAdmin(true);
       if(!atual(t)||cod!==S.cod)return;
       if(!ok){negar();return;}
-      st.pode=true;st.aguarda='';pintar();csv();
+      st.pode=true;st.aguarda='';pintar();if(el.dataset.v==='materiais'&&qcAtivo())qcCSV();else csv();
     };
+
+    // Centro de qualidade. A leitura em lotes é exclusiva da gestão, sem cache persistente.
+    const qcTipos={todos:'Todos',falta:'Sem vínculo',revisar:'Revisar planta',ref:'Com referência',semfx:'Fluxo pendente',sembook:'Sem book',semfoto:'Sem galeria',semdoc:'Sem doc. técnico',alerta:'Validar documentos',pronto:'Plantas exatas'};
+    function qcResumo(a,p,c){
+      const det=qcLimpar(a),us=det.dados.unidades;
+      promoNoDet(det.id,det);
+      const ls=us.filter(x=>x[6]==='disponivel'),campos=precosCampos(det);
+      const mat=qcMateriais(p,det,c);
+      const b=st.semBolso?null:S.B?.get(p.id);
+      const o={exa:0,ref:0,revisar:0,falta:0,semfx:st.semBolso?null:0,livres:ls.length,sempr:0,imagens:mat.pl.filter(qcUnit).length,sembook:!mat.bk?.arq,semfoto:!(det.galeria||c?.renders?.length||qcLista(det.info.material).some(x=>x.tipo==='foto'&&qcLink(x.u))),semdoc:!mat.tecnico,video:mat.video,alerta:!!qcAlertas.get(p.id)};
+      for(const u of ls){
+        const pl=plantaDaUnidade(det,c,u);
+        o[!pl?'falta':pl.duvida?'revisar':pl.exata?'exa':'ref']++;
+        if(!campos.some(x=>precoU(u,x.k)))o.sempr++;
+        if(!st.semBolso&&!b?.has(String(u[0])))o.semfx++;
+      }
+      o.pronto=o.livres>0&&o.exa===o.livres;
+      const itens=[o.imagens>0,!o.sembook,!o.semfoto,!o.semdoc&&!o.alerta];
+      o.nota=itens.filter(Boolean).length;
+      o.tarefa=o.alerta?'Conferir o documento sinalizado':!o.livres?'Sem estoque livre':o.falta?(o.imagens?'Vincular modelos por andar e final':'Solicitar plantas e mapa de finais'):o.revisar?'Validar plantas sugeridas':o.sempr?'Conferir a tabela de preços':o.semfx?'Solicitar condições de pagamento':o.ref?'Confirmar as referências':o.sembook?'Obter o book':o.semfoto?'Completar a galeria':o.semdoc?'Conferir documentação':'Acompanhar a próxima tabela';
+      return o;
+    }
+    function qcFiltradas(){
+      return st.linhas.filter(p=>p.qc&&p.q.includes(norm(st.q).trim())&&(!st.qf||st.qf==='todos'||!!p.qc[st.qf]))
+        .sort((a,b)=>b.qc.falta-a.qc.falta||b.qc.revisar-a.qc.revisar||b.qc.semfx-a.qc.semfx||a.nome.localeCompare(b.nome,'pt-BR'));
+    }
+    function qcBloco(){
+      const vistos=st.linhas.filter(p=>p.qc).length,tot=st.linhas.length,completo=vistos===tot;
+      const bt=st.qrun?'Pausar':completo?'Conferir novamente':vistos?'Continuar conferência':'Conferir materiais';
+      return '<section class="qc-centro"><div class="au-top"><div><h2 class="t-2">Materiais e cobertura</h2><p class="nota" role="status">'+numero(vistos)+' de '+numero(tot)+' projetos conferidos'+(st.qrun?' · Em andamento':completo?' · Concluído':vistos?' · Parcial':'')+'</p></div><button type="button" class="btn btn-peq" data-acao="qc-rodar">'+bt+'</button></div>'+
+        '<progress aria-label="Projetos conferidos" max="'+Math.max(1,tot)+'" value="'+vistos+'"></progress>'+
+        (st.qerro?'<p class="aviso fino">'+esc(st.qerro)+'</p>':'')+
+        (vistos?'<div class="qc-cols">'+[['materiais','Materiais'],['estoque','Estoque e preços']].map(([k,t])=>'<button type="button" data-acao="qc-modo" data-v="'+k+'" aria-pressed="'+((st.qmodo||'materiais')===k)+'">'+t+'</button>').join('')+'</div>':
+         '<p class="nota">Confira em lote a cobertura das plantas e dos fluxos, a galeria, o book e os documentos técnicos da carteira. A análise usa apenas os cadastros publicados.</p>')+'</section>';
+    }
+    function qcExibir(){
+      const box=$('#au-lista');if(!box||!liberado())return;
+      const ls=qcFiltradas(),total=k=>ls.reduce((n,x)=>n+(x.qc[k]||0),0);
+      box.innerHTML=botoes(qcTipos,'qc-tipo',st.qf||'todos')+'<div class="au-top"><b>'+numero(ls.length)+' projetos no filtro</b><button class="btn btn-peq" data-acao="au-csv" data-v="materiais" '+(ls.length?'':'disabled')+'>Exportar materiais</button></div>'+
+        '<div class="au-numeros">'+col('Exatas',total('exa'))+col('Referências',total('ref'))+col('A revisar',total('revisar'))+col('Sem vínculo',total('falta'))+col('Sem fluxo no índice',st.semBolso?null:total('semfx'))+'</div>'+
+        '<p class="nota">O percentual de materiais dá o mesmo peso à planta na ficha, à galeria, ao book em arquivo e à documentação técnica ou jurídica sem alerta cadastrado. A cobertura por unidade aparece separada. Confira o conteúdo antes de compartilhar.</p>'+
+        ls.slice(0,st.vis).map(p=>{const o=p.qc;
+          return '<button type="button" class="qc-proj" data-acao="au-proj" data-id="'+esc(p.id)+'"><span><b>'+esc(p.nome)+'</b><small>'+esc([p.c,p.bairro,numero(o.livres)+' livres'].filter(Boolean).join(' · '))+'</small><small class="qc-tarefa">'+esc(o.tarefa)+'</small></span>'+
+            '<span class="qc-itens"><b>'+o.nota*25+'% de materiais</b><span>'+[[o.imagens,'Planta'],[!o.semfoto,'Fotos'],[!o.sembook,'Book'],[!o.semdoc&&!o.alerta,'Docs']].map(([ok,t])=>'<em class="'+(ok?'qc-ok':'')+'">'+(ok?'✓ ':'– ')+t+'</em>').join('')+'</span></span>'+
+            '<span class="qc-itens"><b>'+numero(o.exa)+' exatas · '+numero(o.ref)+' referências</b><small>'+numero(o.revisar)+' a revisar · '+numero(o.falta)+' sem vínculo</small><small>'+numero(o.sempr)+' sem preço · '+numero(o.semfx)+' sem fluxo no índice</small></span></button>';
+        }).join('')+(ls.length>st.vis?'<button class="btn" data-acao="au-mais">Mostrar mais projetos</button>':'');
+    }
+    function qcCSV(){
+      const dados=[['Projeto','Incorporadora','Bairro','ID','Livres','Materiais (%)','Plantas na ficha','Galeria','Book em arquivo','Documento técnico ou jurídico','Alerta documental','Vídeo ou tour','Plantas exatas','Referências','Revisar','Sem vínculo','Sem preço','Sem fluxo no índice','Próxima ação']];
+      const sn=b=>b?'Sim':'Não';
+      for(const p of qcFiltradas()){const o=p.qc;dados.push([p.nome,p.c,p.bairro,p.id,o.livres,o.nota*25,o.imagens,sn(!o.semfoto),sn(!o.sembook),sn(!o.semdoc),qcAlertas.get(p.id)?.alerta||'',sn(o.video),o.exa,o.ref,o.revisar,o.falta,o.sempr,o.semfx??'Indisponível',o.tarefa]);}
+      const quoted=v=>'"'+String(v??'').replace(/^(\s*[=+\-@])/,"'$1").replace(/"/g,'""')+'"';
+      salvarBlob(new Blob(['\ufeff'+dados.map(r=>r.map(quoted).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}),'materiais-'+diaKey(Date.now())+'.csv');
+    }
+    const qcAtivo=()=>liberado()&&st.qmodo!=='estoque'&&st.linhas?.some(p=>p.qc);
+    ACOES_X['qc-tipo']=el=>{if(liberado()){st.qf=el.dataset.v;st.vis=limite;lista();}};
+    ACOES_X['qc-modo']=el=>{if(liberado()){st.qmodo=el.dataset.v;st.vis=limite;lista();}};
+    ACOES_X['qc-rodar']=async ()=>{
+      if(!liberado()||st.detalhe||st.aguarda)return;
+      if(st.qrun){versao++;st.qrun=false;pintar();return;}
+      const t=++versao,cod=S.cod,valida=()=>atual(t)&&cod===S.cod&&st.qrun&&liberado();
+      st.qrun=true;st.qmodo='materiais';st.qerro='';st.qf='todos';
+      if(st.linhas.every(p=>p.qc))for(const p of st.linhas)delete p.qc;
+      pintar();
+      try{
+        const idx=await mtIndiceCentral();if(!valida())return;
+        if(!idx)throw Error('central');
+        const lote=24,pendentes=st.linhas.filter(p=>!p.qc);
+        for(let i=0;i<pendentes.length;i+=lote){
+          if(!valida())return;
+          const bloco=pendentes.slice(i,i+lote),ids=bloco.map(p=>p.id);
+          const resp=await rpc('espelhos_qualidade',{p_codigo:cod,p_ids:ids},45000);
+          if(!valida())return;
+          if(resp?.erro==='so_admin'){negar();return;}
+          if(!Array.isArray(resp?.itens)||resp.itens.length!==ids.length)throw Error('lote');
+          const itens=new Map(resp.itens.map(a=>[a.id,a]));
+          for(const p of bloco){
+            if(!valida())return;
+            const a=itens.get(p.id);if(!a)throw Error('projeto');
+            if(idx.has(p.id)){S.central.delete(p.id);S.centralV.delete(p.id);}
+            const c=idx.has(p.id)?await fichaCentral(p.id):null;
+            if(!valida())return;
+            if(!c&&idx.has(p.id)){S.central.delete(p.id);throw Error('central');}
+            p.qc=qcResumo(a,S.byId.get(p.id)||p,c);
+          }
+          const painel=$('#qc-gestao');
+          if(painel)painel.innerHTML=qcBloco();
+          if(!$('#au-lista')?.contains(document.activeElement))lista();
+          await new Promise(resolve=>setTimeout(resolve,40));
+        }
+      }catch(e){if(valida())st.qerro='Leitura parcial. Verifique a conexão e continue para concluir. Se o estoque mudou, use Atualizar.';}
+      finally{if(valida()){st.qrun=false;pintar();}}
+    };
+
     const limpar=()=>{versao++;st=inicio();};
     window.addEventListener('hashchange',()=>{if(!ativa())limpar();});
     const sairAnterior=sair;
     sair=function(...args){limpar();return sairAnterior.apply(this,args);};
-    const revisar=()=>{if(ativa()&&!document.hidden&&!st.aguarda&&st.linhas&&Date.now()-st.em>300000)abrir(st.detalhe?.id,true);};
+    const revisar=()=>{if(ativa()&&!document.hidden&&!st.aguarda&&!st.qrun&&st.linhas&&!st.linhas.some(p=>p.qc)&&Date.now()-st.em>300000)abrir(st.detalhe?.id,true);};
     document.addEventListener('visibilitychange',revisar);
     setInterval(revisar,60000);
-    MAIS_X.push({aba:'auditoria',href:rota,rotulo:'Auditoria',desc:'Confira estoque, preços, plantas e fluxos',ico:IX.resumo,lateral:true,quando:()=>!!S.cod&&S.admin===true});
+    MAIS_X.push({aba:'auditoria',href:rota,rotulo:'Qualidade',desc:'Auditoria de materiais, estoque, plantas e fluxo',ico:IX.resumo,lateral:true,quando:()=>!!S.cod&&S.admin===true});
     ROTAS.push([/^#\/auditoria$/,'auditoria',()=>{
       pos.push(()=>{if(!st.aguarda&&!st.linhas&&!st.erro)abrir();else pintar();});
-      return '<header class="pg-cab"><div><h1 class="t-1">Auditoria</h1><p class="sub">Qualidade dos dados da carteira</p></div><button class="btn" data-acao="au-atualizar">Atualizar</button></header><section id="au-body"></section>';
+      return '<header class="pg-cab"><div><h1 class="t-1">Centro de qualidade</h1><p class="sub">Auditoria de estoque, plantas e condições de venda</p></div><button class="btn" data-acao="au-atualizar">Atualizar</button></header><section id="au-body"></section>';
     }]);
   })();
+
+  // Modelos da mesma tipologia. A consulta só complementa uma unidade sem vínculo.
+  (() => {
+    const anterior = plantaDaUnidade, corpo = unidadeCorpoHtml, chip = plCard, cache = new WeakMap();
+    // Não agrupar três e quatro dormitórios nem confundir uma suíte com um dormitório.
+    function perfil(s){
+      const t=norm(s);
+      if(/\b(?:loja|sala|comercial|conjunto|office|vaga|cobertura|duplex|triplex|flat|garden|pcd|adaptad|adaptavel|kitnet|mezanino|loft)\b/.test(t))return '';
+      const studio=/\bstudios?\b/.test(t), dorms=[...t.matchAll(/\b0?([1-9])\s*(?:dorm(?:s|itorios?)?|quartos?)\b/g)];
+      if(dorms.length>1 || (studio && dorms.length))return '';
+      return studio?'studio':dorms.length?dorms[0][1]:'';
+    }
+    function bloco(a){
+      const cat=norm(a[3]), n=norm(a[0]);
+      if(/^(smart|infinity)$/.test(cat))return cat;
+      return n.match(/^([a-z])-\d+$/)?.[1]||n.match(/^\d+([a-z])$/)?.[1]||'';
+    }
+    function torres(t){
+      if(!/\b(?:torres?|blocos?)\b/.test(t))return [];
+      const m=t.match(/\b(?:torres?|blocos?)\s+((?:smart|infinity|[a-z])\b(?:\s*(?:,|\be\b|\/)\s*[a-z]\b)*)/);
+      return m?m[1].split(/\s*(?:,|\be\b|\/)\s*/).filter(Boolean):null;
+    }
+    function tabela(det){
+      const modelos=[];
+      for(const x of plantasTodas(det,null)){
+        const t=norm(x.tt);
+        if(x.pav||x.opc||x.tec||!x.src||!/^https:\/\//i.test(x.src)||!/^planta\b/.test(t))continue;
+        if(/\b(?:implantacao|pavimento|preliminar|ilustrativ\w*|terreo|garden|lazer|pcd|adaptad\w*|acessivel|lojas?|estacionamento|loft|duplex|triplex|cobertura|escritorio|sala|comercial|fachada|conjunto|vagas?|casa|ampliad\w*|decorad\w*|mob[ií]lia|esquematic\w*)\b/.test(t))continue;
+        let destino;
+        try{destino=new URL(x.src);}catch{continue;}
+        if(destino.username||destino.password||destino.protocol!=='https:')continue;
+        if(x.as.length>1||/\b(?:a partir|ate)\b|\d\s+(?:a|ou|e)\s+\d+(?:[.,]\d+)?\s*(?:dorm|m[²2])|(?:\d\s*[-/]\s*\d)\s*(?:dorm|m[²2])/.test(t))continue;
+        if((/m[²2]\b|m²/.test(t)&&!x.as.length)||(/\bfina(?:l|is)\b/.test(t)&&!x.fins.length))continue;
+        const nominal=plAreaTit(x.tt);
+        if(nominal&&x.as.length&&Math.abs(nominal-x.as[0])>.05)continue;
+        const tr=torres(t); if(!tr)continue;
+        const tipo=perfil(x.tt);
+        if(tipo)modelos.push({x,tr,tipo});
+      }
+      return modelos;
+    }
+    function buscar(det,c,a,mem){
+      const ex=exDe(a), area=areaU(a), tipo=perfil(tipologiaU(det,a)), an=andarNum(a);
+      if(c?.plantas?.length||!tipo||!Number.isFinite(area)||area<=0||!(an>0)||ex.pcd||ex.gd)return null;
+      if(gradeDivergente(det,a))return null;
+      const torre=bloco(a), fim=plFinalU(det,a), n=String(a[0]||'').replace(/^[A-Za-z]-/,'').replace(/[A-Za-z]$/,'');
+      if(!/^\d+$/.test(n)||fim==null||!/^\d+$/.test(String(det.dados?.grade?.rotulos_colunas?.[+a[5]]??'')))return null;
+      if(!n.startsWith(String(an))||n.length!==String(an).length+2||+n.slice(-2)!==fim)return null;
+      if(!mem.modelos)mem.modelos=tabela(det);
+      const modelos=mem.modelos.filter(o=>{
+        const x=o.x;
+        if(o.tipo!==tipo||(o.tr.length&&!o.tr.includes(torre)))return false;
+        const titulo=plFinaisTit(x.tt);
+        if(x.fins.length&&!x.fins.includes(fim)||titulo.length&&!titulo.includes(fim))return false;
+        if(x.andares.length&&!x.andares.some(([de,ate])=>de<=an&&an<=ate))return false;
+        if(x.as.length&&Math.abs(x.as[0]-area)>Math.min(1,area*.03))return false;
+        return true;
+      });
+      if(!modelos.length)return null;
+      const td=fotosDaTorre(det,a);
+      const visiveis=td===det?null:new Set(plantasTodas(td,null).map(x=>x.src));
+      const todos=visiveis?modelos.filter(o=>visiveis.has(o.x.src)):modelos;
+      if(!todos.length)return null;
+      const lista=todos, x=lista[0].x;
+      const motivoTipo=tipo==='studio'?'studio':tipo==='1'?'1 dormitório':tipo+' dormitórios';
+      const duvida=lista.length>1||/\btipo\s+\w/i.test(x.tt);
+      const aviso=(lista.length>1?'Há '+lista.length+' modelos possíveis. ':'')+
+        (!x.as.length?'Imagem sem metragem informada. ':'')+
+        (duvida?'Confira a planta da unidade com a construtora antes do envio.':'Referência de '+motivoTipo+'. Confirme medidas, posição e layout com a construtora.');
+      const legenda=(i)=> (duvida?'Conferir':'Referência')+(lista.length>1?' · '+(i+1)+' de '+lista.length:'')+' · '+lista[i].x.tt;
+      return {src:x.src, t:legenda(0), sub:'', exata:false, duvida, estado:duvida?'revisar':'referencia',
+        origem:lista.length>1?'modelos':duvida?'conferir':x.as.length?'area':'tipologia',
+        motivo:aviso, modelos:lista.map((o,i)=>({src:o.x.src,t:legenda(i)}))};
+    }
+    // Fontes antigas também podiam sugerir a mesma área de outro final.
+    // Um arquivo pode servir a blocos diferentes, com metadados distintos.
+    function foraDoFinal(det,c,a,pl,m){
+      const fim=plFinalU(det,a);if(fim==null)return false;
+      const td=fotosDaTorre(det,a),grupo=td===det?'':String(a[0]).split('-')[0];
+      if(!m.fontes.has(grupo)){
+        const fontes=new Map();
+        for(const x of plantasTodas(td,null))fontes.set(x.src,{fins:x.fins,titulo:plFinaisTit(x.tt)});
+        for(const x of (Array.isArray(c?.plantas)?c.plantas:[]))fontes.set(imgCentral(c,x.id),{
+          fins:Array.isArray(x.finais)?x.finais.map(Number).filter(Number.isFinite):[],titulo:plFinaisTit(x.t)
+        });
+        m.fontes.set(grupo,fontes);
+      }
+      const x=m.fontes.get(grupo).get(pl.src), titulo=x?x.titulo:plFinaisTit(pl.t);
+      return !!((x?.fins.length&&!x.fins.includes(fim))||(titulo.length&&!titulo.includes(fim)));
+    }
+    plantaDaUnidade=function(det,c,a){
+      const atual=anterior(det,c,a);
+      if(!a||!det||atual?.anexo)return atual;
+      let m=cache.get(det);
+      if(!m||m.c!==c||m.fotos!==det.fotos||m.info!==det.info||m.us!==det.dados?.unidades){
+        m={c,fotos:det.fotos,info:det.info,us:det.dados?.unidades,un:new WeakMap(),fontes:new Map()};cache.set(det,m);
+      }
+      if(!m.un.has(a)){
+        let pl=atual;
+        if(pl&&!pl.exata&&foraDoFinal(det,c,a,pl,m)){
+          pl={...pl,exata:false,duvida:true,estado:'revisar',outroFinal:true,opcao:null,
+            t:'Outro final · Exemplo do projeto',sub:pl.t+(pl.sub?' · '+pl.sub:''),
+            motivo:'Esta planta é de outro final. Use apenas para consulta interna. Solicite a planta correta à construtora.'};
+        }
+        if(pl?.opcao&&foraDoFinal(det,c,a,pl.opcao,m))pl={...pl,opcao:null};
+        if(!pl&&!atual)pl=buscar(det,c,a,m);
+        m.un.set(a,pl);
+      }
+      return m.un.get(a);
+    };
+    plCard=function(p,det,a,modo,mobile){
+      const html=chip(p,det,a,modo,mobile);
+      const pl=plantaDaUnidade(det,S.centralV.get(p.id)||null,a);
+      if(!pl?.outroFinal)return html;
+      return html.replace(/<img[^>]*>/g,()=>'<span class="pl-vazia" aria-hidden="true">'+ICO.planta+'</span>')
+        .replace('Conferir planta','Outro final. Conferir planta').replace('<span>Revisar','<span>Outro final');
+    };
+    unidadeCorpoHtml=function(p,det,c,a){
+      const html=corpo(p,det,c,a), pl=plantaDaUnidade(det,c,a);
+      if(c===undefined&&!pl)return html;
+      const acao='<button type="button" class="btn btn-peq" data-acao="q-mat" data-id="'+esc(p.id)+'" data-tab="pl">Ver plantas e documentos</button>';
+      if(!pl)return html.replace(/<p class="nota pl-falta">[^<]*<\/p>/,m=>m+acao);
+      if(pl.outroFinal)return html.replace('</figcaption></figure>',()=>'<small>'+acao+'</small></figcaption></figure>');
+      if(!pl.modelos?.length)return html;
+      const opcoes=pl.modelos.slice(1),inicio=1;
+      const galeria=opcoes.length?html.replace(/(data-acao="luz-un" data-i=")(\d+)"/g,(_,pref,k)=>pref+(+k>0?+k+opcoes.length:0)+'"'):html;
+      S.unLuz.splice(inicio,0,...opcoes);
+      const mais=opcoes.length?'<button type="button" class="btn btn-peq" data-acao="luz-un" data-i="'+inicio+'">Ver outros modelos ('+opcoes.length+')</button>':'';
+      return galeria.replace('</figcaption></figure>',()=>'<small>'+mais+acao+'</small></figcaption></figure>');
+    };
+  })();
+
+  // Planta contratual em PDF, folha 01/01, rev. 01. Não há metragem total declarada.
+  // Oferece consulta manual. Não modifica classificação, impressão, planilha nem compartilhamento.
+  (()=>{
+    const antesCard = plCard, antesCorpo = unidadeCorpoHtml;
+    function referenciaPdf(p,det,a){
+      if(p?.id!=='vtc-on-maracatins' || (det?.id && det.id!==p.id) || !a || a[3]!=='NR') return '';
+      const u=/^A-([1-6])0[15]$/.exec(String(a[0]));
+      if(!u || +a[4]!==+u[1]) return '';
+      const dp=det?.docs?.projeto;
+      if(dp?.id!==p.id || !Array.isArray(dp.docs))return '';
+      const lista=dp.docs.filter(x=> x && x.c==='plantas' && x.x==='pdf' && !x.u &&
+        x.a==='Planta de Contrato (ON Maracatins).pdf' && x.t==='Planta de contrato' &&
+        x.d==='06/04/2024' && idDrive(x.id));
+      return lista.length===1?driveArq(lista[0].id):'';
+    }
+    plCard=function(p,det,a,modo,mobile){
+      const h=antesCard(p,det,a,modo,mobile);
+      if(!h.includes('pl-ausente') || !referenciaPdf(p,det,a))return h;
+      return h.replace('pl-ausente','pl-revisar')
+        .replace(/Sem planta vinculada|Buscando planta/g,'Planta em PDF para conferir')
+        .replace(/<span>(Sem planta|Buscando…)/,'<span>Ver PDF');
+    };
+    unidadeCorpoHtml=function(p,det,c,a){
+      const h=antesCorpo(p,det,c,a),link=referenciaPdf(p,det,a);
+      if(!link || c===undefined || !h.includes('nota pl-falta'))return h;
+      const texto='<p class="nota pl-falta"><b>Planta de contrato · Torre A</b><br>A folha 1 cita a unidade '+esc(a[0])+
+        ' entre as não residenciais dos finais 01 e 05, do 1º ao 6º andar. Confira a área e a orientação no PDF antes de enviar.</p>'+
+        '<a class="btn btn-peq" target="_blank" rel="noopener noreferrer" href="'+esc(link)+'">Abrir planta em PDF</a> ';
+      return h.replace(/<p class="nota pl-falta">[^<]*<\/p>/,()=>texto);
+    };
+  })();
+
+
+  // Materiais de atendimento, sempre vinculados ao projeto que está aberto.
+  const qcLista=v=>Array.isArray(v)?v:[];
+  const qcLink=u=>{try{const x=new URL(u);return x.protocol==='https:'&&!x.username&&!x.password?x.href:null;}catch{return null;}};
+  const qcNum=v=>Number.isFinite(v)?v.toLocaleString('pt-BR'):'—';
+  const qcUnit=pl=>!/(implantação|implantacao|pavimento|andar tipo|planta do andar)/i.test([pl.t,pl.sub].join(' '));
+  function qcMateriais(p,det,c){
+    const dp=det.docs?.projeto?.id===p.id?det.docs.projeto:null;
+    const bk=bookDe(det,c), docs=[],vistos=new Set(),info=det.info||{};
+    function add(u,t,sub,k){
+      u=qcLink(u);if(!u)return;
+      const id=/\/(?:file\/d|folders|d)\/([\w-]{10,})|[?&]id=([\w-]{10,})/.exec(u);
+      const chave=id?(id[1]||id[2]):u;
+      if(vistos.has(chave))return;
+      vistos.add(chave);docs.push({u,t:String(t||'Documento'),sub:String(sub||''),k});
+    }
+    if(bk)add(bk.u,bk.t,bk.s,'book');
+    for(const x of qcLista(dp?.docs)){
+      const key=x.c==='plantas'?'pl':x.c==='book'?'book':/^(video|tour)$/.test(x.c)?'vid':'doc';
+      const url=qcLink(x.u)||(idDrive(x.id)&&x.x!=='link'?driveArq(x.id):'');
+      add(url,x.t||x.a||x.c,[x.a,x.d].filter(Boolean).join(' · '),key);
+    }
+    for(const x of mtMaterialOficial(p,det,c)){
+      const t=norm([x.t,x.s,x.x].join(' '));
+      add(x.u,x.t,x.s,/video|tour|mp4|mov\b/.test(t)?'vid':/\bplanta[s]?\b|implantacao/.test(t)?'pl':/book|material tecnico/.test(t)&&!/reprint/.test(t)?'book':'doc');
+    }
+    for(const d of qcLista(dp?.pastas))if(idDrive(d.id))add(drivePasta(d.id),d.c,'Pasta do projeto',/planta/i.test(d.c)?'pl':'pasta');
+    for(const [k,v] of Object.entries(info.drive||{})){
+      if(!/^(book|fotos|plantas|videos|material|imagens|tour|pasta)$/.test(k)||!idPasta(v))continue;
+      add(v,'Pasta de '+k,'Google Drive',k==='plantas'?'pl':'pasta');
+    }
+    add(info.pagina||info.site,'Site da incorporadora','Página do projeto','pasta');
+    const pl=plantasDoProjeto(det,c,true).filter(x=>qcLink(x.src));
+    const video=docs.some(x=>x.k==='vid'&&!/\/folders\//.test(x.u))||qcLista(c?.plantas).some(x=>x.tour);
+    const tecnico=qcLista(dp?.docs).some(x=>/^(memorial|matricula|contrato|convencao|certidoes|condominio|prefeitura|scp|societario)$/.test(x.c)&&(qcLink(x.u)||idDrive(x.id)))||docs.some(x=>x.k==='doc'&&/memorial|matricula|convencao|minuta|ficha tecnica|portaria|decreto/.test(norm(x.t+' '+x.sub)));
+    return {bk,docs,pl,video,tecnico};
+  }
+  function qcFaixa(p,det,c){
+    const id=esc(p.id),op=(tab,t,icon)=>'<button type="button" data-acao="q-mat" data-id="'+id+'" data-tab="'+tab+'">'+(icon||'')+'<span>'+t+'</span></button>';
+    return '<div class="qc-faixa" role="group" aria-label="Atendimento do projeto">'+op('pl','Plantas',ICO.planta)+op('foto','Fotos',ICO.fotos)+op('doc','Materiais',ICO.livro)+op('fx','Fluxos',ICO.planilha)+'<button type="button" class="qc-ia" data-acao="ia-web" data-p="'+id+'" data-doc="1">Consultar IA</button></div>';
+  }
+  const qcTabBase=tabelaHtml, qcFichaBase=projetoHtml;
+  tabelaHtml=function(p,det){return qcTabBase(p,det).replace('<div class="tab-ctl">',()=>qcFaixa(p,det)+'<div class="tab-ctl">');};
+  projetoHtml=function(p,det,c){
+    const html=qcFichaBase(p,det,c);
+    return html.replace('<header class="cab-proj">',()=>qcFaixa(p,det,c)+qcAviso(p.id)+'<header class="cab-proj">');
+  };
+  const qcPainelMateriais=async el=>{
+    const id=el.dataset.id,p=S.byId.get(id),cod=S.cod;
+    if(!p||!cod)return;
+    if(S.fe&&$('#folha-un'))return toast('Salve ou cancele a edição antes de abrir os materiais.');
+    const origem=el.closest('#folha-un')?.dataset.n;
+    abrirFolha('materiais',p.nome,'<p class="nota" role="status">Conferindo os materiais do projeto…</p>','','folha-alta qc-folha');
+    const dlg=$('#folha-materiais'),box=$('.folha-corpo',dlg);
+    const ok=()=>dlg.isConnected&&S.cod===cod&&dlg.open;
+    try{
+      const [det,c,idx]=await Promise.all([detalhe(id),fichaCentral(id),mtIndiceCentral()]);
+      if(!ok())return;
+      const {pl,docs,bk}=qcMateriais(p,det,c),fotos=fotosDoProjeto(det,c),modo=modoTabela(p,det);
+      const livres=det.dados.unidades.filter(a=>a[6]==='disponivel');
+      const itensFx=livres.map(a=>{
+        const fx=fluxoDe(det,a,modo),v=precoU(a,modo),pad=modo==='pv'&&v;
+        const st=fxEstado(det,a,modo,fx).r;
+        return {a,st,v,consulta:!v||!pad&&(fx?.bloqueado||fx?.aprox||!fx?.linhas?.length||fx.src==='I')};
+      });
+      const fontes=docs.filter(x=>x.k==='pl'),arquivos=docs.filter(x=>x.k!=='pl');
+      const avisos=!c&&(!idx||idx.has(id))?'<p class="aviso fino">A Central não respondeu. A lista pode estar incompleta.</p>':'';
+      const abas={pl:'Plantas',foto:'Fotos',doc:'Materiais',fx:'Fluxos'};
+      let tab=abas[el.dataset.tab]?el.dataset.tab:'doc',busca='',lim=40,cond='todas',gal=[];
+      const bt=(a,t,v)=>'<button data-q="'+a+'" type="button" aria-pressed="'+(a===v)+'">'+esc(t)+'</button>';
+      const links=ls=>ls.map(x=>'<a class="qc-file" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" href="'+esc(x.u)+'"><span><b>'+esc(x.t)+'</b><small>'+esc(x.sub||'Arquivo do projeto')+'</small></span>'+ICO.seta+'</a>').join('');
+      const galFotos=ls=>'<div class="qc-imgs">'+ls.slice(0,lim).map((x,i)=>'<button type="button" data-i="'+i+'">'+imgTag(x.th||x.src,x.t||'Imagem do projeto','',{w:480,semSet:true})+'<b>'+esc(x.t||'Imagem '+(i+1))+'</b>'+(x.sub?'<small>'+esc(x.sub)+'</small>':'')+'</button>').join('')+'</div>';
+      function lista(){
+        const palavra=norm(busca).trim(),itens=$('.qc-miolo',box);if(!itens)return;
+        const bate=x=>norm([x.t,x.sub].join(' ')).includes(palavra);
+        let h='',n=0;
+        if(tab==='pl'||tab==='foto'){
+          gal=(tab==='pl'?pl:fotos).filter(bate);n=gal.length;
+          const docsPl=tab==='pl'?fontes.filter(bate):[];
+          if(tab==='pl')h+='<p class="nota">Acervo do projeto. Confira final, andar e área na unidade antes de compartilhar.</p>';
+          if(docsPl.length)h+=links(docsPl);
+          if(n)h+=galFotos(gal);
+          if(!n&&!docsPl.length)h+=busca?'<p class="nota">Nenhuma correspondência.</p>':'<p class="nota">Sem '+(tab==='pl'?'planta identificada':'foto cadastrada')+' nesta ficha. Consulte os documentos e as pastas do projeto.</p><button type="button" class="btn" data-q="doc">Ver materiais</button>';
+        }else if(tab==='doc'){
+          const itens=arquivos.filter(bate);
+          h+=['book','doc','vid','pasta'].map((k,i)=>{const ls=itens.filter(x=>x.k===k);return !ls.length?'':'<h3>'+['Book e apresentação','Documentos do projeto','Vídeos e tours','Pastas e site oficial'][i]+'</h3>'+links(ls)}).join('');
+          if(!h)h='<p class="nota">'+(palavra?'Nenhum arquivo nessa busca.':'Sem arquivo identificado nesta ficha. Verifique as opções de materiais gerais em Documentos.')+'</p>';
+          if(fontes.length)h+='<button class="btn btn-peq" type="button" data-q="pl">Arquivos de plantas ('+fontes.length+')</button>';
+          h+='<a class="btn btn-peq" href="#/docs/'+esc(id)+'">Consultar Documentos</a>';
+        }else{
+          const ls=itensFx.filter(x=>(cond==='todas'||(cond==='ver'?!x.consulta:x.consulta))&&norm([x.a[0],tipologiaU(det,x.a),x.st].join(' ')).includes(palavra));
+          n=ls.length;
+          h='<p class="nota">'+esc(precosCampos(det).find(x=>x.k===modo)?.label||modo)+' · '+qcNum(n)+' de '+qcNum(livres.length)+' livres. Abra a unidade para ver a composição.</p><div class="qc-cols">'+[['todas','Todas'],['ver','Com condição'],['pend','A conferir']].map(([v,t])=>bt(v,t,cond)).join('')+'</div>';
+          h+=ls.slice(0,lim).map(x=>'<button type="button" class="qc-file" data-un="'+esc(x.a[0])+'"><span><b>Un. '+esc(x.a[0])+'</b><small>'+esc([tipologiaU(det,x.a),areaU(x.a)?fmtM2(areaU(x.a)):''].filter(Boolean).join(' · '))+'</small></span><span class="qc-fx-v"><b>'+esc(x.v?fmtV(x.v):'—')+'</b><small class="'+(x.consulta?'au-alerta':'')+'">'+esc(x.st)+'</small></span></button>').join('')||'<p class="nota">Nenhuma unidade neste filtro.</p>';
+        }
+        itens.innerHTML=h+(n>lim?'<button type="button" class="btn btn-largo" data-q="mais">Ver mais '+Math.min(40,n-lim)+'</button>':'');
+      }
+      function renderMat(){
+        box.innerHTML='<div class="qc-cols qc-tabs">'+Object.entries(abas).map(([k,t],i)=>bt(k,t+' · '+[pl.length+fontes.length,fotos.length,arquivos.length,livres.length][i],tab)).join('')+'</div>'+qcAviso(p.id)+avisos+
+          '<input type="search" class="au-q" aria-label="Pesquisar nesta seção" placeholder="'+(tab==='fx'?'Unidade ou tipologia':tab==='pl'?'Metragem, final ou título':'Pesquisar por nome')+'"><div class="qc-miolo"></div>'+
+          '<div class="qc-cols qc-bottom"><button type="button" class="btn btn-peq" data-acao="ia-web" data-doc="1" data-p="'+esc(p.id)+'">Perguntar à IA sobre o projeto</button><button class="btn btn-peq" type="button" data-q="baixar">Baixar e enviar</button>'+(origem?'<button class="btn btn-peq" type="button" data-un="'+esc(origem)+'">Voltar à unidade</button>':'')+'</div>';
+        $('input',box).addEventListener('input',ev=>{busca=ev.target.value;lim=40;lista();});lista();box.scrollTop=0;
+      }
+      box.addEventListener('click',e=>{
+        const b=e.target.closest('button');if(!b||!ok())return;
+        const v=b.dataset.q;
+        if(Object.hasOwn(abas,v)){tab=v;lim=40;busca='';renderMat();}
+        else if(v==='mais'){lim+=40;lista();}
+        else if(['todas','ver','pend'].includes(v)){cond=v;lim=40;lista();}
+        else if(v==='baixar')abrirBaixar(id);
+        else if(b.dataset.i!=null)abrirLuz(gal,+b.dataset.i,p.nome);
+        else if(b.dataset.un!=null){
+          const unidade=b.dataset.un;
+          if(!iaUnica(det.dados.unidades,unidade))return toast('Identificação ambígua. Confira o espelho.');
+          if(location.hash==='#/tabelas/'+id)abrirUnidadeEsp(id,unidade);
+          else{S.abrirUnidade={pid:id,n:unidade};fecharFolhas();location.hash='#/tabelas/'+id;}
+        }
+      });
+      renderMat();
+    }catch(e){if(ok())box.innerHTML='<p class="aviso fino">Não foi possível carregar o material. Abra a ficha e tente de novo.</p><a class="btn" href="#/p/'+esc(id)+'">Abrir ficha</a>';}
+  };
+  ACOES_X['q-mat']=qcPainelMateriais;
+
+
+  // Trechos visíveis antes do envio. O modelo recebe somente texto e título, sem endereços de arquivos.
+  function qcTexto(v,max=1300){
+    const s=String(v||'').replace(/[\u0000-\u001f\u007f]+/g,' ').replace(/\s+/g,' ').trim();
+    if(!s||iaWebSensivel(s)||/https?:\/\/|www\.|@|(?:cpf|cnpj|cnh|celular|contratante|comprador|testemunha|assinatura digital|representante legal|dados pessoais|inscrito no|inscrita no|telefone|whatsapp|rg\b|senha|token|e-?mail)\b/i.test(s)||S.cod&&String(S.cod).length>=4&&s.toLowerCase().includes(String(S.cod).toLowerCase()))return '';
+    return s.slice(0,max);
+  }
+  function qcRelevantes(ls,pergunta){
+    const tokens=[...new Set(norm(pergunta).split(/[^a-z0-9]+/).filter(t=>t.length>=3&&!/^(que|das|dos|com|para|qual|quais|uma|tem|sobre|por|esse|esta|este|mostre|projeto|segundo|diz|como|meu|meus|minha|quando|pelo|pode|corretor|essa)$/.test(t)))];
+    const peso=x=>{const a=norm(x.fonte),b=norm(x.trecho);return (x.aviso?1000:0)+(x.mem?1:0)+tokens.reduce((s,t)=>s+(a.includes(t)?4:0)+(b.includes(t)?2:0),0);};
+    let custo=2;const r=[];
+    for(const s of ls.slice().sort((a,b)=>peso(b)-peso(a))){
+      if(r.length>=6)break;
+      if(!s.fonte||!s.trecho)continue;
+      const n=JSON.stringify({fonte:s.fonte,trecho:s.trecho}).length+1;
+      if(custo+n>5990)continue;
+      custo+=n;r.push(s);
+    }
+    return r;
+  }
+  const qcFonteHtml=ls=>ls.map((x,i)=>'<details class="qc-fonte"><summary>['+(i+1)+'] '+esc(x.fonte)+'</summary><p>'+esc(x.trecho)+'</p>'+(qcLink(x.u)?'<a class="link-mais" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" href="'+esc(qcLink(x.u))+'">Conferir original ↗</a>':'')+'</details>').join('');
+  async function qcPdfLer(bytes,rotulo){
+    if(!qcPdfCarregar||bytes.byteLength>25*1024*1024)throw Error('pdf');
+    const lib=await qcPdfCarregar(),task=lib.getDocument({data:new Uint8Array(bytes),isEvalSupported:false,disableFontFace:true,useSystemFonts:false,stopAtErrors:false,enableXfa:false});
+    task.onPassword=()=>{task.destroy().catch(()=>{});};
+    const itens=[];
+    try{
+      const doc=await task.promise;
+      if(doc.numPages>160)throw Error('paginas');
+      for(let i=1;i<=doc.numPages;i++){
+        const page=await doc.getPage(i);
+        const content=await page.getTextContent();
+        const s=content.items.map(t=>t.str||'').join(' ').replace(/\s+/g,' ').trim();
+        page.cleanup();
+        if(!qcTexto(s)||s.length<30)continue;
+        for(let j=0;j<s.length&&j<10000;j+=1100){
+          const trecho=qcTexto(s.slice(j,j+1100));
+          if(trecho.length>28)itens.push({fonte:rotulo+' · pág. '+i,trecho,local:true});
+        }
+      }
+      return itens;
+    }finally{await task.destroy().catch(()=>{});}
+  }
+  function qcDocumentos(p,d,q,iniciar){
+    const alvo=$('#qc-fontes',d),codigo=S.cod;
+    if(!p||!alvo)return {ler:()=>[]};
+    const estado={lista:[],local:[],pendente:true,falha:false,doc:false};
+    const ativo=()=>d.isConnected&&S.cod===codigo;
+    alvo.innerHTML='<label class="qc-check"><input type="checkbox" id="qc-usar" '+(iniciar?'checked':'')+'> Consultar a ficha e os documentos</label><div id="qc-leitura"><p class="ia-nota">Na consulta documental a pesquisa na web fica desligada. A IA recebe somente os trechos selecionados abaixo e os dados da consulta.</p><div class="qc-cols"><button class="btn btn-peq" type="button" id="qc-exemplo">O que consta no memorial?</button></div><div id="qc-estado" class="nota" role="status"></div><div id="qc-preview"></div><details class="qc-fonte"><summary>Consultar outro PDF comercial</summary><p class="nota">Use apenas material deste projeto autorizado para consulta. O PDF é lido neste aparelho. Confira cada trecho antes de marcar o envio. Não use contratos assinados nem documentos pessoais. Até 25 MB e 160 páginas com texto.</p><div id="qc-pdfs"></div><input class="au-q" id="qc-arq" type="file" accept=".pdf,application/pdf" aria-label="Escolher PDF comercial"><p id="qc-local" class="nota" role="status"></p></details></div>';
+    const on=$('#qc-usar',d),corpo=$('#qc-leitura',d),preview=$('#qc-preview',d),msg=$('#qc-estado',d),arquivo=$('#qc-arq',d),local=$('#qc-local',d);
+    function selecionados(){
+      if(!on.checked)return [];
+      return qcRelevantes(estado.local.length?[...estado.lista.filter(x=>x.aviso),...estado.local]:estado.lista,q.value);
+    }
+    function mostrar(){
+      corpo.hidden=!on.checked;
+      if(!on.checked)return;
+      const ls=selecionados(),n=estado.lista.filter(x=>x.mem&&!x.aviso).length;
+      msg.textContent=estado.pendente?'Consultando o material deste projeto…':estado.local.length?'PDF selecionado · '+ls.length+' trechos para conferir.':(estado.falha?'Catálogo de memoriais indisponível. ':n?n+' trechos de memorial disponíveis. ':'Sem memorial indexado para o projeto. ')+(ls.length?ls.length+' trechos selecionados conforme a pergunta.':'Nenhum trecho com texto disponível.');
+      preview.innerHTML=qcFonteHtml(ls)+(estado.local.length?'<label class="qc-check"><input type="checkbox" id="qc-confirmar"> Conferi os trechos e autorizo o envio à IA</label><button type="button" class="btn btn-peq" id="qc-retirar">Retirar PDF</button>':'');
+      const ret=$('#qc-retirar',d);if(ret)ret.onclick=()=>{estado.local=[];arquivo.value='';local.textContent='';mostrar();};
+    }
+    on.onchange=mostrar;q.addEventListener('input',mostrar);
+    $('#qc-exemplo',d).onclick=()=>{q.value='O que o memorial informa sobre os acabamentos e a infraestrutura da unidade? Cite as seções e o que preciso confirmar.';mostrar();q.focus();};
+    async function lerPdf(obter,nome){
+      if(estado.pendente||estado.doc)return;
+      estado.doc=true;estado.local=[];mostrar();local.textContent='Lendo o PDF no aparelho…';arquivo.disabled=true;
+      try{
+        const buf=await obter();if(!ativo())return;
+        const ls=await qcPdfLer(buf,nome);
+        if(!ativo())return;
+        estado.local=ls;
+        local.textContent=ls.length?'Texto disponível. Confira os trechos da pergunta.':'Sem texto utilizável. Confira o original ou use um PDF com texto selecionável.';
+      }catch{local.textContent='Não consegui ler este arquivo. Confira a permissão, o tamanho e se o PDF contém texto. Você pode escolher o arquivo baixado.';}
+      finally{estado.doc=false;arquivo.disabled=false;arquivo.value='';mostrar();}
+    }
+    arquivo.onchange=()=>{const f=arquivo.files[0];if(!f)return;
+      if(!/\.pdf$/i.test(f.name)||f.size>26214400){local.textContent='Selecione um PDF comercial de até 25 MB.';return;}
+      lerPdf(()=>f.arrayBuffer(),'PDF do aparelho, vínculo não confirmado');
+    };
+    mostrar();
+    (async()=>{
+      const [det,c,r]=await Promise.all([detalhe(p.id).catch(()=>null),fichaCentral(p.id).catch(()=>null),rpc('espelhos_leitura',{p_codigo:codigo,p_id:p.id}).catch(()=>null)]);
+      if(!ativo())return;
+      const projeto=r?.projeto===p.id;
+      estado.falha=!projeto||!Array.isArray(r?.trechos);
+      for(const x of projeto?qcLista(r.trechos):[]){
+        const trecho=qcTexto(x.texto),fonte=qcTexto([x.titulo,x.secao,x.pagina?'pág. '+x.pagina:''].filter(Boolean).join(' · '),184);
+        if(fonte&&trecho)estado.lista.push({fonte,trecho,mem:true,aviso:/confer.ncia necess.ria/i.test(x.secao),u:qcLink(x.url)||(idDrive(x.doc_id)?driveArq(x.doc_id):null)});
+      }
+      const alerta=qcAlertas.get(p.id);
+      if(alerta&&!estado.lista.some(x=>x.aviso))estado.lista.unshift({aviso:true,fonte:'Conferência necessária',trecho:alerta.alerta});
+      if(det?.dados&&det.id===p.id){
+        const linhas=qcLista(c?.fatos).length?c.fatos:fichaTecnicaAuto(p,det);
+        const pares=linhas.filter(a=>Array.isArray(a)&&a[0]&&a[1]!=null).map(a=>qcTexto(a[0]+' — '+a[1],200)).filter(Boolean);
+        for(let i=0;i<pares.length;i+=5)estado.lista.push({fonte:'Ficha do projeto · '+p.nome,trecho:pares.slice(i,i+5).join('. ')});
+        const {docs}=qcMateriais(p,det,c);
+        const publicos=docs.filter(x=>{
+          const u=new URL(x.u);
+          return (/\.pdf$/i.test(u.pathname)&&!u.search&&((u.origin===location.origin&&u.pathname.startsWith('/espelhos/'))||['hub.eztec.com.br','files.grupometrocasa.com'].includes(u.hostname))&&x.k==='book');
+        }).slice(0,5);
+        const arqs=$('#qc-pdfs',d);
+        publicos.forEach((x,i)=>{
+          const btn=document.createElement('button');btn.type='button';btn.className='btn btn-peq';btn.textContent='Ler '+x.t;
+          btn.onclick=()=>lerPdf(async()=>{const response=await fetch(x.u,{credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(20000)});
+            if(!response.ok||Number(response.headers.get('content-length'))>26214400)throw Error('arquivo');
+            return response.arrayBuffer();},'Book do projeto '+(i+1));
+          arqs.append(btn);
+        });
+      }
+    })().catch(()=>{estado.falha=true;}).finally(()=>{estado.pendente=false;if(ativo())mostrar();});
+    return {mostrar,ler:()=>{
+      if(!on.checked)return [];
+      if(estado.pendente||estado.doc)throw Error('Aguarde a leitura do material.');
+      if(estado.local.length&&!$('#qc-confirmar',d)?.checked)throw Error('Confira os trechos selecionados e autorize o envio à IA.');
+      const ls=selecionados();
+      if(!ls.some(x=>!x.aviso))throw Error('Nenhum texto disponível. Adicione um PDF comercial ou desmarque a consulta documental.');
+      return ls;
+    }};
+  }
 
   try{ matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { if((LS.get(K.tema) || 'escuro') === 'sistema') aplicarTema('sistema'); }); }catch(e){}
   if(S.cod){
