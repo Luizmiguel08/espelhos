@@ -26,7 +26,9 @@
     // A vírgula em “final 07, 2º ao 11º andar” separa dois critérios diferentes.
     const s=(unidade==='final'?frase.replace(/\d+\s*[º°ª]/g,'#'):frase.replace(/,\s*(?=\d+\s*[º°ª])/g,' · ')).replace(/[º°ª]/g,'');
     if(!s)return tabela;
-    const m=unidade==='final'?s.match(/\bfina(?:l|is)\s*[:.\-]?\s*((?:\d{1,3}\b(?:\s*(?:e|a|ao|ate|,|\/|-)\s*(?=\d))?)+)/):
+    // A área depois de um final não faz parte da lista, mesmo sem separador.
+    const semArea=s.replace(/\d+(?:[.,]\d+)?\s*m[²2]/g,'#');
+    const m=unidade==='final'?semArea.match(/\bfina(?:l|is)\s*[:.\-]?\s*((?:\d{1,3}\b(?:\s*(?:e|a|ao|ate|,|\/|-)\s*(?=\d))?)+)/):
       s.match(/((?:\b\d{1,2}(?:\s*(?:e|a|ao|ate|,|\/|-)\s*(?=\d))?)+)\s*(?:andar(?:es)?|pav(?:imentos?)?\b)/);
     if(!m)return tabela;
     for(const r of m[1].matchAll(/(\d+)(?:\s*(?:ao?|ate|-)\s*(\d+))?/g)){
@@ -54,7 +56,7 @@
     for(const f of arr(material||i?.material))if(f?.tipo==='planta'&&f.u)r.push(f);
     return r.filter(x=>!(id==='nex-estacao-eucaliptos'&&(/(?:^|\/)t?p24\.jpg(?:\?|$)/i.test(x.u)||/studio\s*24\s*m/i.test(x.t))));
   }
-  function opcoes(id,P,i,material,u){
+  function comparar(id,P,i,material,u,interno){
     const a=num(u.a), an=u.andar==='T'?0:/^\d+$/.test(String(u.andar))?+u.andar:null;
     const n=String(u.n), nu=n.toUpperCase().replace(/^[A-Z]{1,2}-/,'').replace(/[A-Z]$/,'').replace(/^0+(?=\d{3,}$)/,'');
     const fnum=an>0&&nu.startsWith(String(an))&&/^\d{1,2}$/.test(nu.slice(String(an).length))?+nu.slice(String(an).length):null;
@@ -112,6 +114,26 @@
       const das=arr(x.a).map(num).filter(v=>v>0), nominais=[...titulo.matchAll(/(\d+(?:[.,]\d+)?)\s*m[²2]/g)].map(v=>num(v[1]));
       const medidas=das.length?das:nominais;
       const semMedida=!medidas.length;
+      if(interno){
+        // Fotos do mesmo perfil, sem chave para seleção em proposta, link ou PDF.
+        if(!codRot||an==null||an<=0||!preferencia||preferencia==='comercial'||(classe&&!cat)||
+            /a partir|metragens diferentes|divergencia|pavimento do|preliminar|terreo|adaptad|duplex|triplex|cobertura|loft|kitnet|garden|acessivel|pcd|pne/.test(titulo)||
+            /loft|kitnet|garden|duplex|triplex|cobertura|acessivel|pcd|pne/.test(uu)||u.gd||u.pcd)continue;
+        if(x.areaEstrita||x.central||regra||id.startsWith('rev-'))continue;
+        if(/\b(?:subsolo|\d+ss|finalxx|penthouse|uphouse)\b|\d\s+a\s+\d/.test(titulo)||
+           (/\b(?:residencial|res)\b/.test(titulo)&&cat==='nr')||
+           (suites(titulo)&&!suites(uu)&&!plantaTipo)||
+           (/\b0?2\s+terracos/.test(titulo)&&!/\b0?2\s+terracos/.test(uu)))continue;
+        if(semMedida){
+          if(!plantaTipo||plantaTipo!==preferencia||an==null||fim!==fnum)continue;
+        }else{
+          if(!medidas.some(z=>Math.abs(z-a)<.005)||(nominais.length&&!nominais.some(z=>Math.abs(z-a)<.005)))continue;
+          if(!plantaTipo&&nominais.length!==1)continue;
+        }
+        const motivo=semMedida?'Tipologia semelhante. A planta não informa a área.':'A metragem coincide. Falta confirmar o modelo da unidade.';
+        lista.set(src,{src,t,motivo,interno:true,semMedida});
+        continue;
+      }
       if(semMedida&&!(torres && (fin.length||fins.length)&&plantaTipo&&preferencia===plantaTipo))continue;
       if(/a partir|metragens diferentes|pavimento do|divergencia/.test(titulo))continue;
       const faixaArea=titulo.match(/(\d+(?:[.,]\d+)?)\s*(?:m[²2]\s*)?(?:a|ate)\s*(\d+(?:[.,]\d+)?)\s*m[²2]/);
@@ -134,6 +156,26 @@
     if(itens.length>1)itens.forEach(o=>o.exata=false);
     return itens;
   }
+  const opcoes=(id,P,i,material,u)=>comparar(id,P,i,material,u,false);
+  function consulta(id,P,i,material,u){
+    const imagens=fontes(id,P,i,material).filter(x=>url(x.u));
+    const vazia=motivo=>({itens:[],motivo,acervo:!!imagens.length});
+    if(!(num(u.a)>0))return vazia('Falta a área da unidade no espelho.');
+    if(!imagens.length)return vazia('Sem desenho individual no acervo de imagens.');
+    const itens=comparar(id,P,i,material,u,true).sort((a,b)=>+a.semMedida-+b.semMedida);
+    if(itens.length)return {itens,motivo:itens[0].motivo,acervo:true};
+    const medidas=imagens.map(x=>({x,ms:arr(x.a).map(num).concat([...texto(x.t).matchAll(/(\d+(?:[.,]\d+)?)\s*m[²2]/g)].map(v=>num(v[1]))).filter(m=>m>0)}));
+    const iguais=medidas.filter(y=>y.ms.some(z=>Math.abs(z-num(u.a))<.005));
+    const rot=String(u.rot??'');
+    if(iguais.length){
+      if(/^\d{1,3}$/.test(rot)&&iguais.every(({x})=>{
+        const fs=arr(x.fin).map(Number),ft=faixa(x.t,'final');
+        return (fs.length&&!fs.includes(+rot))||(ft.length&&!ft.includes(+rot));
+      }))return vazia('O acervo tem a mesma área, mas os finais indicados são outros.');
+      return vazia('A área consta no acervo. Confira torre, final, andar e tipologia no documento.');
+    }
+    return vazia(medidas.some(y=>y.ms.length)?'Nenhum modelo com a metragem exata foi identificado.':'O acervo não informa a metragem exata por unidade.');
+  }
   const resolver=(lista,k)=>k?lista.find(x=>x.key===k)||null:lista.length===1&&lista[0].exata?lista[0]:null;
   function complementar(id,i,interno=false){
     if(!i)return i;
@@ -154,5 +196,5 @@
     return i;
   }
   function capa(id,atual,interno=false){return complementar(id,{capa:atual},interno).capa;}
-  window.FortalPlantas={opcoes,resolver,url,tipo,complementar,capa};
+  window.FortalPlantas={opcoes,consulta,resolver,url,tipo,complementar,capa};
 })();
