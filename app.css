@@ -2271,3 +2271,14 @@ dialog#folha-p3{max-width:1080px}
 .ef-op:has(:checked){border-color:var(--ouro)}.ef-op input{width:18px!important;height:18px;flex:0 0 18px;accent-color:var(--ouro)}
 .ef-op img{width:30%;max-width:130px;aspect-ratio:1/1;object-fit:contain;border-radius:7px;background:white}
 .ef-op span{min-width:0;overflow-wrap:anywhere}.ef-op b{font-size:14px}.ef-dados{break-inside:avoid}.ef-dados div{display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid #ddd;padding:5px 0}
+
+.p3-papel .ef-dados{break-inside:auto}
+.p3-papel .ef-dados div,.p3-papel .ef-mais li{break-inside:avoid}
+.p3-papel .ef-dados b{max-width:68%;text-align:right;overflow-wrap:anywhere}
+.p3-papel .ef-mais p{line-height:1.55}
+.p3-papel .ef-mais ul{columns:2;column-gap:2.2em;margin:.4em 0 .8em;padding-left:1.25em;color:#455f58}
+.p3-papel .ef-mais li{margin:.2em 0}
+@media(max-width:520px){#p3-prev .ef-mais ul{columns:1}}
+
+.ef-contrato{padding:16px;border:1px solid var(--linha);border-radius:15px;margin:14px 0}
+.ef-contrato p{font-size:14px;line-height:1.5;margin:6px 0 12px}

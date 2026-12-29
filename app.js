@@ -11,7 +11,7 @@
   const ESP = (NO_AR || LOCAL) ? '/espelhos/' : 'https://luizmiguel08.github.io/espelhos/';
   const FN_FOTO = CFG.url + '/functions/v1/corretor-foto';
   let qcPdfCarregar=null;
-  const VERSAO = '3.4.0, de 29/12/2026';
+  const VERSAO = '3.4.1, de 29/12/2026';
   const K = {cod: 'espelhos-codigo', cor: 'espelhos-corretor', dono: 'espelhos-dono', cache: 'corretor-resumo-v2', tema: 'corretor-tema', filtro: 'corretor-filtro-v2'};
   const TZ = 'America/Sao_Paulo';
   const MQ_LARGO = matchMedia('(min-width: 1024px)');
@@ -498,7 +498,7 @@
   }
   function sair(msg){
     S.cod = null; LS.del(K.cod); S.carregado = false; S.msgPortao = msg || ''; S.U = null; S.B=null; S.Bem=0;
-    S.det.clear(); S.sel.clear(); S.ui.tabSel.clear(); S.envio=null; S.promoEm=0;
+    S.det.clear(); S.sel.clear(); S.ui.tabSel.clear(); plantaRevista.clear(); S.envio=null; S.promoEm=0;
     fecharFolhas(); render();
   }
 
@@ -1654,11 +1654,11 @@
   function plantasDoProjeto(det, c){
     const out = [];
     if(c && Array.isArray(c.plantas)) for(const pl of c.plantas) out.push({src: imgCentral(c, pl.id), t: pl.t ? 'Planta ' + pl.t : 'Planta', sub: pl.andares ? pl.andares + (pl.finais && pl.finais.length ? ', finais ' + pl.finais.map(x => String(x).padStart(2, '0')).join(', ') : '') : ''});
-    if(!out.length && det.info && Array.isArray(det.info.plantas)) for(const pl of det.info.plantas){ const u = urlImg(pl && pl.u); if(u) out.push({src: u, t: pl.t || 'Planta', sub: pl.a || ''}); }
-    if(!out.length){ const pf = plantasFotos(det); for(const x of pf.filter(y => !y.pav).concat(pf.filter(y => y.pav))) out.push({src: x.src, t: x.t, sub: x.sub}); }
+    if(det.info && Array.isArray(det.info.plantas)) for(const pl of det.info.plantas){ const u = urlImg(pl && pl.u); if(u) out.push({src: u, t: pl.t || 'Planta', sub: [pl.galeria?'Só para consulta':pl.ilustrativa?'Ilustrativa':'',pl.fonte||''].filter(Boolean).join(' · ')}); }
+    { const pf = plantasFotos(det); for(const x of pf.filter(y => !y.pav).concat(pf.filter(y => y.pav))) out.push({src: x.src, t: x.t, sub: x.sub}); }
     const mat = det.info && Array.isArray(det.info.material) ? det.info.material : [];
     for(const m of mat) if(m && m.tipo === 'planta' && urlSegura(m.u)) out.push({src: m.u, t: m.t || 'Planta', sub: ''});
-    return out;
+    const vistos=new Set();return out.filter(x=>{const k=original(x.src);if(vistos.has(k))return false;vistos.add(k);return true;});
   }
   function telaProjeto(id){
     const p = S.byId.get(id);
@@ -1990,9 +1990,10 @@
     const pl=plantaDaUnidade(det,S.centralV.get(p.id)||null,a);
     const n=String(a[0]), pendente=!pl && !S.centralV.has(p.id);
     const fx=fluxoDe(det,a,modo);
-    const rot=pendente?'Buscando…':plRot(pl);
+    const contrato=!pl&&p.id==='ez-town-by-lindenberg'&&det.plantas_contratuais?.[n];
+    const rot=contrato?'Ver PDF':pendente?'Buscando…':plRot(pl);
     const cond=fxEstado(det,a,modo,fx).r;
-    const alt='Unidade '+n+' · '+(pendente?'Buscando planta':plDescricao(pl))+' · '+cond;
+    const alt='Unidade '+n+' · '+(contrato?'Planta contratual em PDF':pendente?'Buscando planta':plDescricao(pl))+' · '+cond;
     return '<button type="button" class="pl-chip pl-'+(pl?pl.estado:'ausente')+'" data-acao="esp-u" data-n="'+esc(n)+'" aria-label="'+esc(alt)+'" title="'+esc(pl?.motivo || alt)+'">'+
       (pl?.src ? imgTag(plThumb(pl),'','pl-thumb',{w:240,semSet:true,extra:' data-pl-mini="1"'}) : '<span class="pl-vazia" aria-hidden="true">'+ICO.planta+'</span>')+
       '<span>'+esc(rot)+(mobile?'<small>'+esc(cond)+'</small>':'')+'</span></button>';
@@ -2045,6 +2046,19 @@
       '<label class="campo">Seu WhatsApp<input id="env-tel" maxlength="20" inputmode="tel" autocomplete="tel" placeholder="(11) 90000-0000" value="' + esc(pf.tel || '') + '"></label></div></fieldset>';
   }
   // A prévia de envio e a proposta usam a mesma lista, recalculada no momento de gerar o link.
+  // A escolha só acompanha a mesma unidade e a mesma versão da imagem neste atendimento.
+  const plantaRevista=new Map();
+  const chaveRevista=(id,n)=>JSON.stringify([id,String(n)]);
+  function lembrarPlanta(id,n,valor){
+    const k=chaveRevista(id,n);
+    if(valor)plantaRevista.set(k,{valor,em:Date.now()});else plantaRevista.delete(k);
+  }
+  function escolhaRecente(id,n,op){
+    const k=chaveRevista(id,n),r=plantaRevista.get(k);
+    if(!r||Date.now()-r.em>1800000)return;
+    if(r.valor==='sem'||op.some(x=>x.key===r.valor))return r.valor;
+    return 'sem';
+  }
   function plantasEnvio(det,c,a){
     const e=exDe(a);
     return FortalPlantas.opcoes(det.id||det.dados.id,c,det.info,det.info?.material,{
@@ -2067,7 +2081,7 @@
     for(const item of grupo.itens){
       const a=det.dados.unidades.find(u=>String(u[0])===item.n);
       const op=plantasEnvio(det,c,a);
-      const escolha=st.escolhas.get(item.n);
+      const escolha=st.escolhas.get(item.n)??escolhaRecente(st.id,item.n,op);
       const selecionada=escolha!==undefined ? escolha : op.length===1&&op[0].exata ? op[0].key : 'sem';
       if(selecionada!=='sem'&&!op.some(p=>p.key===selecionada))falhaFx('A planta mudou. Reabra a unidade '+item.n+' e confira a imagem.');
       item.valores.planta=selecionada;
@@ -2100,12 +2114,12 @@
       return '<article class="ef-un"><div class="ef-top"><b>Unidade '+esc(n)+'</b><span>'+esc([dados[5],dados[1]?fmtM2(dados[1]):'',andarTxt(dados[3])].filter(Boolean).join(' · '))+'</span></div>'+
         '<div class="ef-fluxo"><span>'+esc(nome)+'</span><strong>'+esc(fmtV(v.total))+'</strong></div>'+
         '<details'+(pers?' open':'')+'><summary>Condições de pagamento</summary>'+v.linhas.map(l=>'<div class="ef-linha"><span>'+esc(l.t)+(l.s?'<small>'+esc(l.s)+'</small>':'')+'</span><b>'+esc(l.v)+'</b></div>').join('')+'</details>'+
-        '<fieldset><legend>'+label+'</legend>'+op.map(pl=>'<label class="ef-op"><input type="radio" name="ef-'+j+'" value="'+esc(pl.key)+'" data-ef="'+esc(n)+'" '+(v.planta===pl.key?'checked':'')+'><img referrerpolicy="no-referrer" loading="lazy" src="'+esc(pl.src)+'" alt=""><span><b>'+esc(pl.t)+'</b><small>'+esc(pl.exata?'Compatível com a unidade':'Ilustrativa · confirme a posição e as medidas')+'</small></span></label>').join('')+
-        (op.length?'<label class="ef-op"><input type="radio" name="ef-'+j+'" value="sem" data-ef="'+esc(n)+'" '+(v.planta==='sem'?'checked':'')+'>Enviar sem a imagem da planta</label>':'<p class="nota">Sem imagem compatível com os dados da unidade. A ficha indicará que a planta está em conferência.</p>')+'</fieldset></article>';
+        '<fieldset><legend>'+label+'</legend>'+(op.length&&!op.some(pl=>pl.exata)?'<p class="nota">Confira a imagem antes de enviar. As referências precisam da sua escolha.</p>':'')+op.map(pl=>'<label class="ef-op"><input type="radio" name="ef-'+j+'" value="'+esc(pl.key)+'" data-ef="'+esc(n)+'" '+(v.planta===pl.key?'checked':'')+'><img referrerpolicy="no-referrer" loading="lazy" src="'+esc(pl.src)+'" alt=""><span><b>'+esc(pl.t)+'</b><small>'+esc(pl.exata?'Compatível com a unidade':'Ilustrativa · confirme a posição e as medidas')+'</small></span></label>').join('')+
+        (op.length?'<label class="ef-op"><input type="radio" name="ef-'+j+'" value="sem" data-ef="'+esc(n)+'" '+(v.planta==='sem'&&(st.escolhas.has(n)||escolhaRecente(st.id,n,op)==='sem')?'checked':'')+'>Enviar sem a imagem da planta</label>':'<p class="nota">Sem imagem compatível com os dados da unidade. A ficha indicará que a planta está em conferência.</p>')+'</fieldset></article>';
     }).join('');
     box.onchange=e=>{
       const el=e.target;if(!el.dataset.ef)return;
-      st.escolhas.set(el.dataset.ef,el.value);
+      st.escolhas.set(el.dataset.ef,el.value);lembrarPlanta(st.id,el.dataset.ef,el.value);
       try{st.amostra=resumoEnvio(previaEnvio(st,st.detInicial,ns));}catch{st.amostra=null;}
     };
   }
@@ -2230,6 +2244,8 @@
         if(ns.join('|')!==$$('#env-us input:checked').map(i=>i.value).join('|')||amostraInicio!==st.amostra)falhaFx('A seleção mudou. Confira a prévia e tente de novo.');
         const vs=previaEnvio(st,det,ns);
         if(!st.amostra||resumoEnvio(vs)!==st.amostra)falhaFx('Os dados mudaram. Reabra a ficha e confira os valores e as imagens.');
+        const pendente=vs.itens.find(it=>it.op.length&&it.valores.planta==='sem'&&!st.escolhas.has(it.n)&&!escolhaRecente(st.id,it.n,it.op));
+        if(pendente)falhaFx('Unidade '+pendente.n+'. Marque a planta desejada ou confirme o envio sem imagem.');
         const selecionadas=vs.itens.filter(it=>it.valores.planta!=='sem');
         await Promise.all(selecionadas.map(async it=>{
           const im=new Image();im.referrerPolicy='no-referrer';im.src=it.op.find(o=>o.key===it.valores.planta).src;
@@ -2767,7 +2783,11 @@
     const luz = [];
     let mid = '';
     if(pl){ const ip = luz.push({src: pl.src, t: pl.t + (pl.sub ? ', ' + pl.sub : '')}) - 1; if(pl.opcao) luz.push(pl.opcao); mid += '<figure class="planta un-planta"><button type="button" class="mos-item" data-acao="luz-un" data-i="' + ip + '" aria-label="' + esc('Ampliar a ' + pl.t) + '">' + imgTag(pl.src, pl.t, '', {w: 900, semSet: true}) + '</button><figcaption>' + esc(plDescricao(pl) + ' · ' + pl.t) + (pl.sub ? '<small>' + esc(pl.sub) + '</small>' : '') + (pl.motivo ? '<small>' + esc(pl.motivo) + '</small>' : '') + (pl.opcao ? '<small>Tem opção de planta: amplie para ver.</small>' : '') + '</figcaption></figure>'; }
-    if(!pl && c!==undefined) h += '<p class="nota pl-falta">Sem planta vinculada a esta unidade. Consulte os documentos do projeto.</p>';
+    const refContrato=p.id==='ez-town-by-lindenberg'&&det.id===p.id&&det.plantas_contratuais?.[n];
+    if(typeof refContrato==='string'&&/^[a-zA-Z0-9_-]{12,}$/.test(refContrato)){
+      h+='<section class="ef-contrato"><strong>Planta de contrato · unidade '+esc(n)+'</strong><p>Final e pavimento conferidos. '+(ar?'Confira a área de '+esc(fmtM2(ar))+' no memorial.':'Metragem pendente no cadastro.')+' Consulta interna. O PDF não acompanha o link do cliente.</p><a class="btn btn-peq" target="_blank" rel="noopener noreferrer" href="'+esc(driveArq(refContrato))+'">Abrir planta de contrato</a></section>';
+    }
+    if(!pl && !refContrato && c!==undefined) h += '<p class="nota pl-falta">Sem planta vinculada a esta unidade. Consulte os documentos do projeto.</p>';
     const dv = decoradoDaUnidade(det, a);   // ao lado da planta
     if(dv){ const capa = urlSegura(dv.capa); mid += '<figure class="planta un-video"><video src="' + esc(dv.u + (capa ? '' : '#t=0.1')) + '"' + (capa ? ' poster="' + esc(capa) + '" preload="none"' : ' preload="metadata"') + ' controls playsinline aria-label="' + esc(dv.t) + '"></video><figcaption>' + esc(dv.t) + (dv.sub ? '<small>' + esc(dv.sub) + '</small>' : '') + '</figcaption></figure>'; }
     const pv = ad ? null : pavimentoDaUnidade(det, a);
@@ -3186,7 +3206,7 @@
     if(pz.erroFx) return pz.erroFx;
     if(pz.linhas.some(l=>!l || !String(l.nome||'').trim() || !Number.isSafeInteger(+l.q) || +l.q<1 || +l.q>480 || !fxReal(+l.valor) || +l.valor<=0 || fxCent(+l.valor)!==+l.valor)) return 'Confira os valores e quantidades da condição personalizada.';
     const total=totalDe(pz.linhas);
-    if(!fxReal(total) || total<=0 || (pz.alvo!=null && (!fxReal(+pz.alvo) || +pz.alvo<=0 || Math.abs(total-pz.alvo)>Math.max(0.01,0.005*pz.linhas[linhaFechamento(pz.linhas)].q+0.001)))) return 'A condição não fecha no total negociado. Edite o fluxo antes de enviar.';
+    if(!fxReal(total) || total<=0 || (pz.alvo!=null && (!fxReal(+pz.alvo) || +pz.alvo<=0 || Math.round(total*100)!==Math.round(+pz.alvo*100)))) return 'A condição não fecha no total negociado. Edite o fluxo antes de enviar.';
     return '';
   }
   function valoresPers(pz){
@@ -3213,14 +3233,14 @@
     const tb = linhasDaTabela(det, a); if(!(tb.total > 0)) return pz;
     if(erroPers(pz)) return pz;
     const ls = pz.linhas.map(l => Object.assign({}, l));
-    return fecharConta(ls, tb.total).resto > 0 ? Object.assign({}, pz, {linhas: ls}) : Object.assign({},pz,{erroFx:'O preço mudou e as parcelas ultrapassam o total. Edite a condição antes de enviar.'});
+    return fecharConta(ls, tb.total).resto > 0 ? Object.assign({}, pz, {linhas: ls,alvo:tb.total}) : Object.assign({},pz,{erroFx:'O preço mudou e as parcelas ultrapassam o total. Edite a condição antes de enviar.'});
   }
   // a condição montada numa unidade aplicada a outra: mesma entrada e parcelas, o financiamento fecha no valor dela
   function persDerivado(det, a, pz){
     if(erroPers(pz)) falhaFx(erroPers(pz));
     const tb = linhasDaTabela(det, a); if(!(tb.total > 0)) return null;
     const ls = pz.linhas.map(l => Object.assign({}, l)), r = fecharConta(ls, tb.total);
-    return r.resto > 0 ? {linhas: ls, em: pz.em} : null;
+    return r.resto > 0 ? {linhas: ls, em: pz.em, alvo:tb.total} : null;
   }
   // valores de cada unidade do envio: o fluxo dela, o derivado da primeira personalizada ou a tabela
   function valoresDoEnvio(det, pid, ns, formato, modo){
@@ -10496,6 +10516,7 @@
     const qcTipos={todos:'Todos',falta:'Sem vínculo',revisar:'Revisar planta',ref:'Com referência',semfx:'Fluxo pendente',sembook:'Sem book',semfoto:'Sem galeria',semdoc:'Sem doc. técnico',alerta:'Validar documentos',pronto:'Plantas exatas'};
     function qcResumo(a,p,c){
       const det=qcLimpar(a),us=det.dados.unidades;
+      FortalPlantas.complementar(det.id,det.info,true);
       promoNoDet(det.id,det);
       const ls=us.filter(x=>x[6]==='disponivel'),campos=precosCampos(det);
       const mat=qcMateriais(p,det,c);
@@ -11460,7 +11481,7 @@
       return h.replace('<dl class="un-fatos">',m=>botao+m);
     };
 
-    const dinheiro = v => esc(fmtV(Math.round(v*100)/100));
+    const dinheiro = v => esc(BRL2(Math.round(v*100)/100));
     const percentual = v => v.toLocaleString('pt-BR',{maximumFractionDigits:2})+'%';
     const ponto = a => a.filter(Boolean).join(' · ');
     const texto = v => typeof v==='string' ? v.trim() : '';
@@ -11475,7 +11496,7 @@
       const excluir=new Set([original(pl?.src)]);
       for(const f of qcLista(det.fotos))if(f?.k==='planta')excluir.add(original(urlImg(f.u)));
       for(const f of qcLista(c?.plantas))if(f?.id)excluir.add(original(imgCentral(c,f.id)));
-      const fotos=fotosDoProjeto(det,c).filter(f=>!(window.FortalAcervo?.capas?.[p.id]?.tipo==='portal'&&window.FortalAcervo.capas[p.id].u===f.src)&&qcLink(f.src) && !/\b(planta[s]?|pavimento|implantacao|tabela)\b/.test(norm(f.t || '')) && !excluir.has(original(f.src))).slice(0,2);
+      const fotos=fotosDoProjeto(det,c).filter(f=>!((window.FortalAcervo?.capas?.[p.id]?.tipo==='portal'||window.FortalAcervo?.capas?.[p.id]?.interna)&&window.FortalAcervo.capas[p.id].u===f.src)&&qcLink(f.src) && !/\b(planta[s]?|pavimento|implantacao|tabela)\b/.test(norm(f.t || '')) && !excluir.has(original(f.src))).slice(0,2);
       if(personalizado&&!erroPers(personalizado))precos.unshift({k:'pers',label:'Fluxo personalizado'});
       return {p,det,c,a,precos,planta,fotos,alternativas,personalizado};
     }
@@ -11520,7 +11541,7 @@
       const fx=condicoes(o,k), renda=aluguel(v.renda?{...v.renda,preco}:null);
       if(fx.erro||renda.erro)return {erro:fx.erro||renda.erro};
       const info=det.info||{},d=det.dados, ar=areaU(a);
-      const end=p.id==='raj-mendes'?'':texto(info.endereco)||texto(d.endereco)||texto(p.endereco);
+      const end=texto(c?.endereco)||texto(info.endereco)||texto(d.endereco)||texto(p.endereco);
       const local=ponto([end,p.bairro||info.bairro,p.cidade].reduce((a,x)=>{
         const v=texto(x),chave=norm(v);
         if(v&&!a.some(k=>norm(k).split(/\s*[·,|–—-]\s*/).includes(chave)))a.push(v);
@@ -11528,7 +11549,8 @@
       },[]))||'Localização a confirmar';
       const dataTabela=dataHora(d.tabela?.atualizado_em),dataEspelho=dataHora(d.atualizado_em);
       const tabela=ponto([d.tabela?.nome ? nomeTabela(d.tabela.nome) : '',dataTabela?'Tabela de '+dataTabela:'Data da tabela a confirmar',dataEspelho?'Espelho de '+dataEspelho:'']);
-      const ficha=ponto([andarTxt(a[4]),tipologiaU(det,a),ar>0?fmtM2(ar):'',a[3]?catNomeDe(det,a[3]):'']);
+      const final=String(d.grade?.rotulos_colunas?.[a[5]]??'').trim();
+      const ficha=ponto([andarTxt(a[4]),/^\d+$/.test(final)?'Final '+final:'',tipologiaU(det,a),ar>0?fmtM2(ar):'',a[3]?catNomeDe(det,a[3]):'']);
       const autor=ponto([v.cor,v.tel,v.creci?'CRECI '+v.creci:'']);
       const promo=f3Oferta(a,k,preco);
       const pl=v.planta && o.alternativas.find(x=>x.key===v.imagem), pics=v.fotos?fotos:[];
@@ -11544,9 +11566,25 @@
         (pics.length?'<div class="p3-fotos">'+pics.map(f=>imagem(f.src,1000,'Imagem ilustrativa do empreendimento')).join('')+'</div>':'')+'</div>';
       }
       if(!pl)h+='<p>Planta da unidade sob consulta.</p>';
-      const destaques=fichaTecnicaAuto(p,det).filter(([k])=>['Construtora','Incorporadora','Entrega','Torres','Pavimentos','Elevadores','Vagas','Vaga de garagem','Unidades','Terreno','Fase','Tipologias','Metragens','Arquitetura','Paisagismo'].includes(k));
-      if(destaques.length)h+='<section class="ef-dados"><h3>Sobre o empreendimento</h3>'+destaques.map(([k,v])=>'<div><span>'+esc(k)+'</span> <b>'+esc(v)+'</b></div>').join('')+'</section>';
+      const base=fichaTecnicaAuto(p,det).filter(([k])=>['Construtora','Incorporadora','Entrega','Torres','Pavimentos','Elevadores','Vagas','Vaga de garagem','Unidades','Terreno','Fase','Tipologias','Metragens','Arquitetura','Paisagismo','Interiores','Decoração','Lançamento','Região','Mobiliado','Unidades por andar'].includes(k));
+      const destaques=[], chaves=new Set(), valido=x=>typeof x==='string'&&x.trim()&&!/https?:|@|\[object|\b(?:interno|comiss[aã]o|repasse ao corretor)\b/i.test(x);
+      for(const [k,v] of [...qcLista(c?.fatos),...base]){
+        if(!valido(k)||!valido(String(v||'')))continue;
+        const chave=norm(k).trim().replace(/^torres?$/,'torre').replace(/^incorpora(cao|dora)$/,'incorporadora');
+        if(chaves.has(chave))continue;
+        chaves.add(chave);destaques.push([k,String(v)]);
+      }
+      const lista=qcLista(c?.lazer).flatMap(x=>qcLista(x?.itens)).concat(qcLista(info.lazer)).filter(valido);
+      const lazer=[...new Map(lista.map(x=>[norm(x.trim()),x.trim()])).values()];
+      const entorno=qcLista(c?.perto).filter(z=>valido(z?.nome)).map(z=>ponto([z.nome,z.m!=null?Number(z.m).toLocaleString('pt-BR')+' m':z.pe!=null?z.pe+' min a pé':z.carro!=null?z.carro+' min de carro':z.min!=null?z.min+' min':'']));
       h+='<section class="p3-fluxo">'+fx.h+'</section>'+renda.h;
+      if(destaques.length)h+='<section class="ef-dados"><h3>Sobre o empreendimento</h3>'+destaques.map(([k,v])=>'<div><span>'+esc(k)+'</span> <b>'+esc(v)+'</b></div>').join('')+'</section>';
+      if(lazer.length)h+='<section class="ef-mais"><h3>Lazer e comodidades</h3><p>'+esc(lazer.join(' · '))+'</p></section>';
+      for(const [titulo,itens] of [['Entregue na unidade',qcLista(c?.entregue)],['Diferenciais',qcLista(c?.diferenciais)]]){
+        const dados=itens.filter(valido);
+        if(dados.length)h+='<section class="ef-mais"><h3>'+titulo+'</h3><p>'+esc(dados.join(' · '))+'</p></section>';
+      }
+      if(entorno.length)h+='<section class="ef-mais"><h3>Nos arredores</h3><ul>'+entorno.map(z=>'<li>'+esc(z)+'</li>').join('')+'</ul></section>';
       if(v.obs)h+='<p class="p3-obs">'+esc(v.obs)+'</p>';
       h+='<footer><b>'+esc(autor||'Fortal Inteligência Imobiliária')+'</b><p>'+esc(tabela)+'. Preço e disponibilidade sujeitos à confirmação. Esta proposta não reserva a unidade.</p>'+
         (pics.length||pl?'<p>Imagens ilustrativas. '+esc(ponto([texto(c?.legal),pics.length && texto(info.capa_fonte)?'Fotos de '+texto(info.capa_fonte):'']))+'</p>':'')+'</footer></article>';
@@ -11595,7 +11633,7 @@
       const el3=k=>$('#p3-'+k,dlg), texto3=k=>el3(k).value.trim(), pdf=el3('pdf'), status=el3('status');
       const opcoes=(modo,inicio,ultima)=>{
         const campos=o.precos;
-        const sel=el3('imagem'), anterior=sel.value;
+        const sel=el3('imagem'), anterior=inicio?escolhaRecente(id,n,o.alternativas):sel.value;
         el3('modelo').hidden=!o.alternativas.length;
         sel.innerHTML=o.alternativas.map(x=>'<option value="'+esc(x.key)+'">'+esc(x.t+(x.exata?'':' · ilustrativa'))+'</option>').join('');
         if(o.alternativas.some(x=>x.key===anterior))sel.value=anterior;
@@ -11604,7 +11642,7 @@
         el3('modo').value=campos.some(m=>m.k===modo)?modo:(inicio && campos.length===1 ? campos[0].k : '');
         if(!el3('modo').value)el3('modo').insertAdjacentHTML('afterbegin','<option value="" selected>Escolha uma modalidade</option>');
         for(const [k,tem] of [['planta',!!o.planta],['fotos',!!o.fotos.length]]){
-          const x=el3(k); x.disabled=!tem; x.checked=tem&&(inicio? k==='fotos'||o.planta.exata:x.checked && (k==='fotos'||(ultima?.src===o.planta.src && ultima.exata===o.planta.exata)));
+          const x=el3(k); x.disabled=!tem; x.checked=tem&&(inicio? k==='fotos'||(anterior?anterior===o.planta.key:o.planta.exata):x.checked && (k==='fotos'||(ultima?.src===o.planta.src && ultima.exata===o.planta.exata)));
         }
         el3('nota').textContent=ponto([o.planta?o.planta.exata?'Planta da unidade':'Planta de referência. Inclua apenas como ilustração.':'Sem planta confirmada para envio',!o.fotos.length?'Sem fotos disponíveis':'',qcAlertas.get(id)?.alerta]);
       };
@@ -11630,7 +11668,13 @@
         pdf.disabled=!amostra;
       }
       opcoes(o.precos[0].k==='pers'?'pers':modoTabela(p,o.det),true);
-      el3('imagem').addEventListener('input',()=>{el3('planta').checked=true;});
+      const rever=()=>{
+        o.planta=o.alternativas.find(x=>x.key===el3('imagem').value)||null;
+        lembrarPlanta(id,n,el3('planta').checked?o.planta?.key:'sem');
+        el3('nota').textContent=ponto([!el3('planta').checked?'Proposta sem planta':o.planta?.exata?'Planta da unidade':'Referência ilustrativa. Confirme posição e medidas.',!o.fotos.length?'Sem fotos disponíveis':'',qcAlertas.get(id)?.alerta]);
+      };
+      el3('imagem').addEventListener('input',()=>{el3('planta').checked=true;rever();});
+      el3('planta').addEventListener('input',rever);
       el3('form').addEventListener('input',previa);
       el3('voltar').onclick=()=>abrirUnidadeEsp(id,n);
       previa();

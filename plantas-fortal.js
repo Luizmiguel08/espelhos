@@ -56,22 +56,39 @@
   }
   function opcoes(id,P,i,material,u){
     const a=num(u.a), an=u.andar==='T'?0:/^\d+$/.test(String(u.andar))?+u.andar:null;
-    const n=String(u.n), nu=n.toUpperCase().replace(/^[A-Z]{1,2}-/,'').replace(/[A-Z]$/,'');
+    const n=String(u.n), nu=n.toUpperCase().replace(/^[A-Z]{1,2}-/,'').replace(/[A-Z]$/,'').replace(/^0+(?=\d{3,}$)/,'');
     const fnum=an>0&&nu.startsWith(String(an))&&/^\d{1,2}$/.test(nu.slice(String(an).length))?+nu.slice(String(an).length):null;
     const rot=String(u.rot??'').trim(), fim=/^\d{1,3}$/.test(rot)?+rot:fnum;
     if(!(a>0)||P?.nota_planta_andar?.[String(an)]||(fnum!=null&&fim!==fnum))return [];
-    const torreProjeto=({'cy-lis-moema-t3':'3','cy-casa-senses-apartments':'2','cy-aero-t1':'1','cy-aero-t2':'2'})[id];
+    const torreProjeto=({'cy-lis-moema-t3':'3','cy-casa-senses-apartments':'2','cy-aero-t1':'1','cy-aero-t2':'2'})[id]||id.match(/-t([0-9]+)$/)?.[1];
     const tr=texto(n).match(/^([a-z])-|^\d+([a-z])$/), bloco=torreProjeto||tr?.[1]||tr?.[2]||(/^(smart|infinity)$/.test(texto(u.cat))?texto(u.cat):'');
     const preferencia=tipo(u.tl), lista=new Map();
-    for(const x of fontes(id,P,i,material)){
-      if(x.galeria)continue;
+    const categoria=s=>texto(s).replace(/\bhis\s+([12])\b/g,'his$1').match(/\b(his1|his2|his|hmp|r2v|nr)\b/)?.[1];
+    const cat=categoria(u.cat);
+    const codRot=/^[0-9]{1,3}$/.test(rot);
+    const casa=(a,b)=>a===b||a==='his'&&/^his[12]$/.test(b);
+    for(const registro of fontes(id,P,i,material)){
+      const regra=window.FortalAcervo?.ezRegras?.[id]?.[registro.u];
+      const x=regra?{...registro,...regra}:registro;
+      if(x.somenteProjeto||x.galeria)continue;
+      if(regra){
+        if(!codRot||an==null||an<1||!regra.fin?.includes(fim))continue;
+        if(regra.porFinal&&!regra.porFinal[fim]?.some(([de,ate,m])=>an>=de&&an<=ate&&Math.abs(a-m)<1e-6))continue;
+        if(regra.classeEZ==='residencial'&&!['his','his1','his2','hmp','r2v'].includes(cat))continue;
+        if(regra.classeEZ&&regra.classeEZ!=='residencial'&&!casa(regra.classeEZ,cat))continue;
+      }
+
       const src=url(x.u), t=String(x.t||'Planta').trim(), titulo=texto(t);
       if(!src||lista.has(src)||/\b(implantacao|pavimento tipo|planta do pavimento|andar tipo|planta do andar|lazer|estacionamento|garagem|terreo geral|fachada|decorado|implantacoes)\b/.test(titulo))continue;
       const fin=arr(x.fin).map(v=>/^\d{1,3}$/.test(String(v))?+v:NaN);
       const fins=faixa(t,'final'), andares=faixa(t,'andar'), plantaTipo=tipo(t);
       if(fin.some(v=>!Number.isFinite(v))||(/\bfina(?:l|is)\b/.test(titulo)&&!fins.length))continue;
       if((fin.length&&!fin.includes(fim))||(fins.length&&!fins.includes(fim)))continue;
-      if(x.bl&&!texto(n).startsWith(texto(x.bl)))continue;
+      if(x.bl && texto(x.bl).replace(/-$/,'')!==bloco)continue;
+      if(x.bl && !new RegExp('^[a-z0-9]+-?$').test(texto(x.bl)))continue;
+      const classe=categoria(titulo);
+      if(classe&&cat&&!casa(classe,cat))continue;
+      if(/\b(?:duplex|triplex|cobertura)\b/.test(texto(u.tl))&&!['duplex','triplex','cobertura'].some(k=>texto(u.tl).includes(k)&&titulo.includes(k)))continue;
       const torres=titulo.match(/\b(?:torres?|blocos?)\s+((?:smart|infinity|[a-z]|\d+)\b(?:\s*(?:,|\/|\be\b)\s*(?:[a-z]|\d+)\b)*)/);
       if(/\b(?:torres?|blocos?)\b/.test(titulo)&&(!torres||!bloco||!torres[1].split(/\s*(?:,|\/|\be\b)\s*/).includes(bloco)))continue;
       const ad=texto(x.andares), fa=faixa(ad+' andares','andar');
@@ -86,7 +103,7 @@
       if((u.pcd||acess.test(uu))&&!acess.test(titulo))continue;
       if(acess.test(titulo)&&!u.pcd&&!acess.test(uu))continue;
       if((u.gd||/garden/.test(uu))&&!/garden/.test(titulo))continue;
-      if(['garden','duplex','triplex','cobertura'].some(k=>titulo.includes(k)&&!uu.includes(k)))continue;
+      if(['garden','duplex','triplex','cobertura'].some(k=>titulo.includes(k)&&!uu.includes(k)&&!(k==='garden'&&u.gd)))continue;
       if(titulo.includes('terreo')&&an!==0)continue;
       if(/\bpavimento\b/.test(titulo)&&!andares.length)continue;
       const suites=t=>t.match(/\b(\d)\s*suites?\b/)?.[1];
@@ -101,12 +118,15 @@
       if(faixaArea&&(!preferencia||preferencia!==plantaTipo||a<num(faixaArea[1])||a>num(faixaArea[2])))continue;
       const delta=Math.min(...medidas.map(b=>Math.abs(a-b)));
       const vinculo=!!(fin.length||fins.length||arr(x.tipos).length);
+      if(x.areaEstrita&&(!preferencia||plantaTipo!==preferencia||semMedida||delta>1e-6||((fin.length||fins.length)&&!codRot)))continue;
+      // Metragens decimais distintas não se tornam iguais por proximidade.
+      if(!faixaArea&&!semMedida&&delta>=.005&&!medidas.some(v=>Number.isInteger(v)&&Math.abs(a-v)<1))continue;
       if(!vinculo&&(!preferencia||plantaTipo!==preferencia))continue;
       if(x.ilustrativa&&medidas.length&&medidas.every(m=>Math.abs(a-m)>.051)&&!vinculo)continue;
       if(/^rev-/.test(id)&&!rot&&fin.length)continue;
-      if(!faixaArea&&!semMedida&&delta>.051&&!medidas.some(v=>Number.isInteger(v)&&Math.abs(a-v)<1))continue;
-      if(!faixaArea&&nominais.length&&nominais.every(v=>Math.abs(v-a)>(Number.isInteger(v) ? .999 : .051)))continue;
-      const exata=!faixaArea&&!id.startsWith('rev-')&&vinculo&&(!bloco||!!torres||!!x.bl)&&!!rot&&an!=null&&delta<=.051&&!x.ilustrativa&&!/opcao|ampliad|referencia|ilustrativ/.test(titulo)&&medidas.length===1;
+      
+      if(!faixaArea&&nominais.length&&nominais.every(v=>Math.abs(v-a)>(Number.isInteger(v) ? .999 : .004999)))continue;
+      const exata=!faixaArea&&!id.startsWith('rev-')&&vinculo&&(!bloco||!!torres||!!x.bl)&&(codRot||(!fin.length&&!fins.length&&arr(x.tipos).length>0))&&an!=null&&delta<.005&&(!classe||!!cat)&&!x.ilustrativa&&!/opcao|ampliad|referencia|ilustrativ/.test(titulo)&&medidas.length===1&&(!nominais.length||nominais.some(v=>Math.abs(a-v)<.005));
       const key='p1_'+chave(JSON.stringify([id,n,a,String(u.andar??''),fim,src,t,fin,x.bl,x.de,x.ate]));
       lista.set(src,{key,src,t,exata,origem:semMedida?'Metragem não informada na planta':faixaArea?'Faixa de áreas da tipologia. Confira o desenho individual.':x.fonte||'',central:x.central?x:null,vinculo});
     }
@@ -114,7 +134,7 @@
     if(itens.length>1)itens.forEach(o=>o.exata=false);
     return itens;
   }
-  const resolver=(lista,k)=>k?lista.find(x=>x.key===k)||null:lista.length===1&&lista[0].vinculo?lista[0]:null;
+  const resolver=(lista,k)=>k?lista.find(x=>x.key===k)||null:lista.length===1&&lista[0].exata?lista[0]:null;
   function complementar(id,i,interno=false){
     if(!i)return i;
     if(!interno&&['perdizes','rev-edge-itaim'].includes(id)){
@@ -123,10 +143,10 @@
     }
     const m=window.FortalAcervo||{}, c=m.capas?.[id];
     if(id==='cy-casa-senses-apartments'&&Array.isArray(i.fotos))i.fotos=i.fotos.filter(f=>f?.k==='planta'||/fl[oó]rida|torre 2/i.test(f?.t||''));
-    if(c && (interno||c.tipo!=='portal')){
+    if(c && (interno||!(c.interna||c.tipo==='portal'))){
       i.capa=c.u;i.capa_fonte=c.fonte;i.capa_titulo=c.t;
     }else if(m.corrigir?.includes(id))i.capa=null;
-    const novas=arr(m.plantas?.[id]);
+    const novas=arr(m.plantas?.[id]).filter(x=>interno||!x.galeria);
     if(novas.length){
       const atuais=arr(i.plantas), chaves=new Set(atuais.map(x=>x?.u+'|'+x?.t));
       i.plantas=atuais.concat(novas.filter(x=>!chaves.has(x.u+'|'+x.t)));
