@@ -10,7 +10,7 @@
   const LOCAL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);   // teste local: espelho copiado em /espelhos/
   const ESP = (NO_AR || LOCAL) ? '/espelhos/' : 'https://luizmiguel08.github.io/espelhos/';
   const FN_FOTO = CFG.url + '/functions/v1/corretor-foto';
-  const VERSAO = '3.1.0, de 29/12/2026';
+  const VERSAO = '3.1.1, de 29/12/2026';
   const K = {cod: 'espelhos-codigo', cor: 'espelhos-corretor', dono: 'espelhos-dono', cache: 'corretor-resumo-v2', tema: 'corretor-tema', filtro: 'corretor-filtro-v2'};
   const TZ = 'America/Sao_Paulo';
   const MQ_LARGO = matchMedia('(min-width: 1024px)');
@@ -452,7 +452,7 @@
     if(v && S.carregado){
       const st = stats();
       v.innerHTML = '<p class="ao-vivo"><span class="ponto"><i class="pulso"></i><i></i></span>Ao vivo, ' + esc(hora(S.lidoEm)) + '</p>' +
-        '<p class="lat-n"><b class="num ouro">' + esc(BRLmi(st.vgv7)) + '</b><span>vendidos em 7 dias</span></p>' +
+        '<p class="lat-n"><b class="num ouro">' + esc(BRLmi(st.vgv7)) + '</b><span>VGV estimado em 7 dias</span></p>' +
         '<p class="lat-mini">' + esc(plural(st.vendHoje, 'venda', 'vendas') + ' e ' + plural(st.resHoje, 'reserva', 'reservas') + ' hoje') + '</p>';
     }
     if(pf){
@@ -1991,7 +1991,7 @@
     st.unidades = new Map(livres.map(a=>[String(a[0]),a]));
     const listaU = livres.filter((a, i) => i < 80 || sel.has(String(a[0]))).sort((x, y) => sel.has(String(y[0])) - sel.has(String(x[0]))).map(a => {
       const n = String(a[0]), v = precoU(a, st.modo);
-      return '<label class="u-opc"><input type="checkbox" data-input="env-u" value="' + esc(n) + '"' + (sel.has(n) ? ' checked' : '') + '><span class="u-opc-t"><b class="num">' + esc(n) + '</b><span>' + esc([tipologiaU(det, a), areaU(a) ? fmtM2(areaU(a)) : '', andarTxt(a[4])].filter(Boolean).join(', ')) + '</span><small class="pl-aviso" title="' + esc(plantaDaUnidade(det,c,a)?.motivo||'') + '">' + esc(plDescricao(plantaDaUnidade(det,c,a))) + '</small></span><span class="num ouro">' + (v ? esc(BRLc(v)) : 'Sem preço') + '</span></label>';
+      return '<label class="u-opc"><input type="checkbox" data-input="env-u" value="' + esc(n) + '"' + (sel.has(n) ? ' checked' : '') + '><span class="u-opc-t"><b class="num">' + esc(n) + '</b><span>' + esc([tipologiaU(det, a), areaU(a) ? fmtM2(areaU(a)) : '', andarTxt(a[4])].filter(Boolean).join(', ')) + '</span><small class="pl-aviso" title="' + esc(plantaDaUnidade(det,c,a)?.motivo||'') + '">' + esc(plDescricao(plantaDaUnidade(det,c,a))) + '</small></span><span class="num ouro">' + (v ? esc(fmtV(v)) : 'Sem preço') + '</span></label>';
     }).join('');
     corpoFolha(
       '<div class="env-proj">' + miniProj(p) + '<p><b>' + esc(p.nome) + '</b><span>O cliente recebe um link com fotos e os valores das unidades marcadas.</span></p></div>' +
@@ -2016,7 +2016,7 @@
     const porP = new Map(); for(const x of its){ if(!porP.has(x.p.id)) porP.set(x.p.id, []); porP.get(x.p.id).push(x); }
     S.envio = {multi: true, modo: S.f.modo, previas:its};
     const lista = [...porP.values()].map(g => '<div class="env-grupo"><p class="env-g-t">' + miniProj(g[0].p, 'peq') + '<b>' + esc(g[0].p.nome) + '</b><span>' + esc(plural(g.length, 'unidade', 'unidades')) + '</span></p>' +
-      g.map(x => '<p class="env-u" data-idx="' + its.indexOf(x) + '"><span class="num"><b>' + esc(x.n) + '</b></span><span>' + esc(x.u ? [tipoNome(x.u.k), x.u.a ? fmtM2(x.u.a) : '', andarCurto(x.u.at)].filter(Boolean).join(', ') : '') + '</span><span class="num ouro">' + (x.u && prU(x.u, S.f) ? esc(BRLc(prU(x.u, S.f))) : '') + '</span></p>').join('') + '</div>').join('');
+      g.map(x => '<p class="env-u" data-idx="' + its.indexOf(x) + '"><span class="num"><b>' + esc(x.n) + '</b></span><span>' + esc(x.u ? [tipoNome(x.u.k), x.u.a ? fmtM2(x.u.a) : '', andarCurto(x.u.at)].filter(Boolean).join(', ') : '') + '</span><span class="num ouro">' + (x.u && prU(x.u, S.f) ? esc(fmtV(prU(x.u, S.f))) : 'Sem preço') + '</span></p>').join('') + '</div>').join('');
     abrirFolha('envio', 'Mandar pro cliente',
       '<p class="texto-2">' + esc(plural(its.length, 'unidade', 'unidades') + ' de ' + plural(porP.size, 'projeto', 'projetos')) + '. O cliente recebe uma página com as fotos e os valores e pode abrir cada projeto.</p>' +
       '<label class="campo">Nome do cliente<input id="env-cli" maxlength="60" autocomplete="off" placeholder="Ex.: Maria" required></label>' +
@@ -2938,7 +2938,7 @@
     const o = cp.tipo === 'parecidos' && cp.inc && refIt ? refIt.m.p.id : (cp.tipo === 'escolha' && its[0] ? its[0].p : null);
     const texto = ('Comparativo: ' + (motivo && refIt ? (CP_INTRO[motivo] || CP_INTRO.parecido).replace('%s', refIt.m.p.nome) : its.map(x => x.nome).join(' x '))).slice(0, 200);
     S.envio = {multi: true, modo: cp.modo, itens: its.map(x => ({p: x.p, n: x.n})), texto, cmp: {o, u, m: motivo || 'escolha'}};
-    const lista = its.map(x => { const P = S.byId.get(x.p), it = (S.cpItens || []).find(i => i.m.p.id === x.p && i.m.n === x.n), pr = it && it.m.pr; return '<p class="env-u">' + (P ? miniProj(P, 'peq') : '') + '<span><b>' + esc(x.nome) + '</b><small>' + esc('unidade ' + x.n + (it && it.m.ar ? ', ' + fmtM2(it.m.ar) : '')) + '</small></span><span class="num ouro">' + (pr ? esc(BRLc(pr.v)) : '') + '</span></p>'; }).join('');
+    const lista = its.map(x => { const P = S.byId.get(x.p), it = (S.cpItens || []).find(i => i.m.p.id === x.p && i.m.n === x.n), pr = it && it.m.pr; return '<p class="env-u">' + (P ? miniProj(P, 'peq') : '') + '<span><b>' + esc(x.nome) + '</b><small>' + esc('unidade ' + x.n + (it && it.m.ar ? ', ' + fmtM2(it.m.ar) : '')) + '</small></span><span class="num ouro">' + (pr ? esc(fmtV(pr.v)) : 'Sem preço') + '</span></p>'; }).join('');
     abrirFolha('envio', 'Mandar pro cliente',
       '<p class="texto-2">O cliente recebe uma página com os ' + its.length + ' projetos lado a lado (valores, metragem e entrega) e as fichas de cada um.</p>' +
       '<label class="campo">Nome do cliente<input id="env-cli" maxlength="60" autocomplete="off" placeholder="Ex.: Maria" required></label>' +
@@ -4330,7 +4330,7 @@
     const box = $$('.mt-fu').find(b => b.dataset.fu === k); if(!box) return;
     const fotos = r && r.ok && Array.isArray(r.fotos) ? r.fotos.filter(f => f && f.id) : [];
     if(!fotos.length){ box.remove(); return; }
-    const lista = fotos.slice(0, 40).map((f, i) => ({src: mtFotoDrive(f.id), t: f.t || 'Unidade ' + n + ', foto ' + (i + 1)}));
+    const lista = fotos.slice(0, 40).map((f, i) => ({src: mtFotoDrive(f.id), t: f.k==='planta' ? 'Anexo da unidade para conferência' : f.t || 'Unidade ' + n + ', foto ' + (i + 1)}));
     S.mtFu = {k, lista};
     box.innerHTML = '<p class="rotulo">' + esc(plural(fotos.length, 'foto da unidade', 'fotos da unidade')) + '</p><div class="fotos-linha mt-fu-tira">' +
       lista.map((f, i) => '<button type="button" class="mos-item" data-acao="mt-fu-luz" data-i="' + i + '" aria-label="' + esc('Ver a foto ' + (i + 1) + ' da unidade') + '">' + imgTag(f.src, f.t, '', {w: 480, sizes: '160px'}) + '</button>').join('') + '</div>';
@@ -8853,7 +8853,13 @@
   };
   function plVinculo(det,c,a){
     const pl = plSugerir(det,c,a);
-    if(!pl || !pl.src) return null;
+    if(!pl || !pl.src){
+      const ref=det.plantas_anexas?.[String(a[0])];
+      if(typeof ref!=='string' || !/^[A-Za-z0-9_-]{10,}$/.test(ref))return null;
+      const src='https://lh3.googleusercontent.com/d/'+encodeURIComponent(ref);
+      return {src:src+'=w1600',mini:src+'=w360',t:'Possível planta da pasta da unidade',exata:false,
+        duvida:true,estado:'revisar',anexo:true,motivo:'Confira o arquivo, o final e a metragem com a construtora. A imagem fica fora do PDF e do Excel até a conferência.'};
+    }
     const fin = plFinalU(det,a), an = andarNum(a), ar = areaU(a), tipo = norm(String(a[1] || '')).trim();
     const tl = tipologiaU(det,a) || '', tk = tipoKDe(tl) || plTipoK(tl);
     const centrais = c && Array.isArray(c.plantas) ? c.plantas : [];
@@ -9737,11 +9743,17 @@
     return {resposta:data.resposta.trim().slice(0,24000), fontes:iaWebFontes(data.fontes), restantes:iaWebQtd(data.restantes)};
   }
   function iaWebResposta(txt,r){
+    const resposta=r.resposta.replace(/\[([^\]\n]{1,180})\]\((https:\/\/[^\s)]+)\)/gi,(texto,titulo,url)=>{
+      try{
+        const pos=r.fontes.findIndex(f=>new URL(f.url).href===new URL(url).href);
+        return pos<0?texto:titulo+' ['+(pos+1)+']';
+      }catch{return texto;}
+    });
     const ls = r.fontes.map(f => '<li><a target="_blank" rel="noopener noreferrer nofollow" referrerpolicy="no-referrer" href="' +
       esc(f.url) + '">' + esc(f.titulo || f.dominio) + (f.titulo ? '<small>' + esc(f.dominio) + '</small>' : '') + '</a></li>').join('');
     return '<article class="ia-web-turn"><div class="ia-eu"><p>' + esc(txt) + '</p></div>' +
-      '<h3 class="ia-sub">Resposta da IA</h3><div class="ia-web-texto" dir="auto">' + esc(r.resposta) + '</div>' +
-      (ls ? '<h4 class="ia-sub">Fontes</h4><ul class="ia-web-fontes">' + ls + '</ul>' :
+      '<h3 class="ia-sub">Resposta da IA</h3><div class="ia-web-texto" dir="auto">' + esc(resposta) + '</div>' +
+      (ls ? '<h4 class="ia-sub">Fontes</h4><ol class="ia-web-fontes">' + ls + '</ol>' :
         '<p class="ia-nota">Nenhuma fonte web foi anexada a esta resposta.</p>') +
       '<p class="ia-nota">Confira os valores no espelho e as referências antes de apresentar ao cliente.</p></article>';
   }
