@@ -2319,3 +2319,8 @@ dialog#folha-p3{max-width:1080px}
 .cf-atencao{font-size:13px;line-height:1.5;border-left:3px solid #bc9241;padding:8px 12px;background:rgba(190,150,70,.1);margin:0 0 10px}
 .cf-body .nota{margin:10px 0}
 .qc-miolo .qc-file{overflow-wrap:anywhere}.qc-miolo .qc-file small{display:block}
+
+#aviso-rede .aviso{border-color:var(--ouro);align-items:flex-start}
+#aviso-rede strong{color:var(--texto);font-weight:680}
+#aviso-rede .btn{display:inline-flex;margin-top:10px;min-height:38px}
+#aviso-rede .aviso svg{color:var(--ouro);margin-top:1px}

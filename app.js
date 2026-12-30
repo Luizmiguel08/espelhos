@@ -11,7 +11,7 @@
   const ESP = (NO_AR || LOCAL) ? '/espelhos/' : 'https://luizmiguel08.github.io/espelhos/';
   const FN_FOTO = CFG.url + '/functions/v1/corretor-foto';
   let qcPdfCarregar=null;
-  const VERSAO = '3.4.4, de 29/12/2026';
+  const VERSAO = '3.4.5, de 30/12/2026';
   const K = {cod: 'espelhos-codigo', cor: 'espelhos-corretor', dono: 'espelhos-dono', cache: 'corretor-resumo-v2', tema: 'corretor-tema', filtro: 'corretor-filtro-v2'};
   const TZ = 'America/Sao_Paulo';
   const MQ_LARGO = matchMedia('(min-width: 1024px)');
@@ -154,7 +154,7 @@
   // ================= estado =================
   const F0 = () => ({q: '', cons: [], fases: [], zonas: [], bairros: [], pmin: 0, pmax: 0, modo: 'pp', tipos: [], amin: 0, amax: 0, m2: 0, andar: 0, vaga: 0, ent: '', cats: [], semCats: [], extras: [], mov: '', perto: null, be: 0, bm: 0, bf: 0, livres: true, ordem: 'vendidos', ver: 'projetos', mostra: 12});
   const S = {
-    cod: LS.get(K.cod), carregado: false, offline: false, carregando: null, resumo: null, geradoEm: 0,
+    cod: LS.get(K.cod), carregado: false, offline: false, falhaRede: null, sincronizadoEm: 0, carregando: null, resumo: null, geradoEm: 0,
     P: [], byId: new Map(), M: [], dias7: [], hoje: '', U: null, Uem: 0, Ucarregando: null, Uerro: false,
     det: new Map(), central: new Map(), centralV: new Map(), sel: new Map(),
     f: Object.assign(F0(), SS.get(K.filtro) || {}),
@@ -226,21 +226,35 @@
     for(const [k, v] of S.sel){ if(!S.byId.has(v.p)) S.sel.delete(k); }
   }
 
+  function resumoValido(v){
+    return !!v && Array.isArray(v.campos_p) && v.campos_p.includes('id') && Array.isArray(v.p) &&
+      v.p.every(Array.isArray) && (v.m==null || (Array.isArray(v.m)&&v.m.every(Array.isArray)));
+  }
   async function carregar(motivo){
     if(!S.cod) return;
     if(S.carregando) return S.carregando;
     S.carregando = (async () => {
       const sessao=S.cod, antes = S.carregado ? assinatura() : null;
+      let recebido=false;
       try{
         const r = await rpc('corretor_resumo', {p_codigo: S.cod});
         if(sessao!==S.cod) return;
-        aplicarResumo(r); S.offline = false; S.cacheEm = 0; promoNoIndice(); carregarPromo();
+        if(!resumoValido(r))throw new Error('resumo_invalido');
+        const retomando=S.offline;
+        aplicarResumo(r);
+        S.offline=navigator.onLine===false; S.falhaRede=S.offline?'aparelho':null; S.cacheEm=0; S.sincronizadoEm=Date.now();
+        if(retomando){
+          for(const [id,d] of S.det){ if(d.v && !d.pr){ d.em=0; DD.sig.delete(id); } }
+        }
+        recebido=true;
+        sincronizarFaixa();
+        promoNoIndice(); carregarPromo();
         LS.set(K.cache, JSON.stringify({em: Date.now(), r}));
         const mudou = antes === null || assinatura() !== antes;
-        if(motivo === 'auto'){ if(mudou) refrescar(); }
-        else if(antes === null || rotaAtual === null) render();
+        if(antes===null||rotaAtual===null)render();
         else if(mudou) refrescar();
-        if(!S.U || mudou || S.Uerro || Date.now()-S.Uem>=300000){
+        if(S.offline){ if(!S.U)recuperarUnidadesSalvas(sessao); }
+        else if(!S.U || mudou || S.Uerro || Date.now()-S.Uem>=300000){
           setTimeout(() => { if(sessao===S.cod) carregarUnidades(!!S.U); }, S.U?0:900);
         }
         if(S.B && (mudou || Date.now()-S.Bem>=300000)){
@@ -249,18 +263,25 @@
         }
         if(!mudou && motivo==='auto') ddAoVivo();
       }catch(e){
+        if(sessao!==S.cod)return;
+        if(recebido){
+          console.error('Falha ao exibir o resumo recebido',e?.name);
+          toast('Falha ao atualizar esta tela. Abra a aba novamente.');
+          return;
+        }
         if(codigoInvalido(e)){ sair('Esse código não vale mais. Peça o código novo ao Luiz e digite de novo.'); return; }
-        const era = S.offline; S.offline = true;
+        S.offline=true; S.falhaRede=tipoFalha(e);
         if(!S.carregado){
           const c = cacheLido();
           if(c){ aplicarResumo(c.r); S.cacheEm = c.em; promoDoCache(); }
           render();
-        }else if(!era) refrescar();
+        }else sincronizarFaixa();
+        if(S.carregado&&!S.U) recuperarUnidadesSalvas(sessao);
       }finally{ S.carregando = null; }
     })();
     return S.carregando;
   }
-  function cacheLido(){ try{ const c = JSON.parse(LS.get(K.cache) || 'null'); return c && c.r ? c : null; }catch(e){ return null; } }
+  function cacheLido(){ try{ const c = JSON.parse(LS.get(K.cache) || 'null'); return c && resumoValido(c.r) ? c : null; }catch(e){ return null; } }
 
   // índice das unidades livres (texto compacto: unidades por ";" e campos por "|")
   function aplicarUnidades(r){
@@ -283,10 +304,17 @@
     if(!S.cod) return null;
     if(S.Ucarregando) return S.Ucarregando;
     if(S.U && !forcar && Date.now() - S.Uem < 120000) return S.U;
+    const sessao=S.cod;
     S.Ucarregando = (async () => {
-      try{ const sessao=S.cod, r = await rpc('corretor_unidades', {p_codigo: sessao}, 40000); if(sessao!==S.cod) return null; aplicarUnidades(r); promoNoIndice(); }
-      catch(e){ if(codigoInvalido(e)){ sair('Esse código não vale mais. Digite o código novo do time.'); return null; } S.Uerro = true; }
-      finally{ S.Ucarregando = null; }
+      try{
+        const r=await rpc('corretor_unidades',{p_codigo:sessao},40000);
+        if(sessao!==S.cod)return null;
+        if(!r?.u||typeof r.u!=='object'||Array.isArray(r.u))throw new Error('unidades_invalidas');
+        aplicarUnidades(r); promoNoIndice();
+      }
+      catch(e){ if(sessao!==S.cod)return null; if(codigoInvalido(e)){ sair('Esse código não vale mais. Digite o código novo do time.'); return null; } S.Uerro = true; }
+      finally{ S.Ucarregando = null; if(sessao===S.cod)sincronizarFaixa(); }
+      if(/^#\/comparar/.test(location.hash)&&$('#cp-sem-unidades')&&S.U)render();
       if(location.hash === '#/imoveis' && !document.querySelector('dialog[open]:not(#folha-filtros)')) atualizarImoveis();
       return S.U;
     })();
@@ -526,7 +554,7 @@
     document.body.classList.toggle('sem-casca', !S.cod || !S.carregado);
     if(!S.cod){ rotaAtual = null; app.innerHTML = telaPortao(); ligarPortao(); return; }
     if(!S.carregado){
-      if(S.offline) app.innerHTML = '<section class="portao"><img src="img/logo-fortal.png" alt="Fortal" width="160"><h1 class="t-1">Sem conexão</h1><p class="texto-2">Não consegui ler os espelhos e ainda não há nada salvo neste aparelho. Confira a internet e tente de novo.</p><button type="button" class="btn btn-pri btn-alto" data-acao="tentar">Tentar de novo</button></section>';
+      if(S.offline) app.innerHTML = '<section class="portao"><img src="img/logo-fortal.png" alt="Fortal" width="160"><h1 class="t-1">'+esc(tituloRede())+'</h1><p class="texto-2" role="status">Ainda não há uma cópia salva neste aparelho. O Espelhos tentará atualizar automaticamente.</p><button type="button" class="btn btn-pri btn-alto" data-acao="tentar">Tentar novamente</button></section>';
       return;
     }
     const h = location.hash || '#/';
@@ -545,7 +573,7 @@
     if(html == null) return;
     const ROLOS = '.bf-faixa,.faixa-cards,.pilulas.rola,.escolha-fotos,.miniaturas,.fotos-linha,#gal,.mosaico-movel';
     const lados = mesma ? $$(ROLOS, app).map(e => e.scrollLeft) : [];
-    app.innerHTML = (S.offline ? faixaOffline() : '') + '<div class="pagina pg-' + achou.aba + (mesma ? '' : ' vista') + '">' + html + '</div>';
+    app.innerHTML = faixaOffline() + '<div class="pagina pg-' + achou.aba + (mesma ? '' : ' vista') + '">' + html + '</div>';
     depoisDeRender();
     if(lados.length) $$(ROLOS, app).forEach((e, i) => { if(lados[i]) e.scrollLeft = lados[i]; });
     window.scrollTo(0, y);
@@ -565,9 +593,41 @@
   }
   const assinatura = () => JSON.stringify([S.offline, S.M.length, S.M[0]?.em, S.M[0]?.n,
     S.P.map(p=>[p.id,p.nome,p.livres,p.reservadas,p.processo,p.vendidas,p.preco,p.avista,p.tabelaEm,p.atualizadoEm])]);
+  function tipoFalha(e){
+    if(navigator.onLine===false)return 'aparelho';
+    if(e?.name==='AbortError'||[408,504,522,524].includes(e?.status))return 'demora';
+    return e?.status>=500?'servidor':'consulta';
+  }
+  function tituloRede(){
+    if(navigator.onLine===false)return 'Aparelho sem internet';
+    if(S.falhaRede==='demora')return 'O servidor demorou a responder';
+    if(S.falhaRede==='servidor')return 'Servidor temporariamente indisponível';
+    return 'Não foi possível atualizar os dados';
+  }
+  function subtituloImoveis(){
+    const n=plural(S.P.length,'projeto','projetos')+(S.U?', '+plural([...S.U.values()].reduce((s,a)=>s+a.length,0),'unidade livre','unidades livres'):'');
+    if(S.offline||S.Uerro)return n+' · última consulta';
+    return n+(S.cacheEm?' · atualizando':' nos espelhos, ao vivo');
+  }
   function faixaOffline(){
-    const em = S.cacheEm || S.geradoEm;
-    return '<div class="faixa-aviso"><div class="aviso" role="status">' + ICO.nuvem + '<p>Sem internet. Você está vendo o que ficou salvo neste aparelho' + (em ? ' às ' + hora(em) + (diaKey(em) !== S.hoje ? ' de ' + fDM.format(em) : '') : '') + '. Preço e unidades livres podem ter mudado.</p></div></div>';
+    if(!S.cod||!S.carregado||!(S.offline||S.Uerro||S.cacheEm))return '';
+    const conferindo=!S.offline&&!S.Uerro&&S.cacheEm;
+    const titulo=S.offline?tituloRede():S.Uerro?'Unidades sem atualização':'Atualizando o catálogo';
+    const em=S.sincronizadoEm||S.cacheEm||S.geradoEm;
+    const quando=em&&Number.isFinite(+em)?' em '+fDM.format(em)+' às '+hora(em):'';
+    const detalhe=S.offline||conferindo?'Consulta salva'+quando+'.':'A lista de unidades não foi atualizada.';
+    const botao=conferindo?'':'<button type="button" class="btn btn-peq" data-acao="tentar">Tentar novamente</button>';
+    return '<div class="faixa-aviso" id="aviso-rede"><div class="aviso">'+ICO.relogio+'<div><p role="status"><strong>'+esc(titulo)+'</strong><br>'+esc(detalhe)+' Preços e disponibilidade podem ter mudado.</p>'+botao+'</div></div></div>';
+  }
+  // Atualiza só a faixa, inclusive nas telas que preservam os filtros e a posição da lista.
+  function sincronizarFaixa(){
+    if(!S.cod||!S.carregado)return;
+    const app=$('#app'); if(!app)return;
+    const h=faixaOffline(),atual=$('#aviso-rede');
+    if(!h)atual?.remove();
+    else if(atual)atual.outerHTML=h;
+    else if(rotaAtual!==null)app.insertAdjacentHTML('afterbegin',h);
+    const sub=$('#imv-sub');if(sub)sub.textContent=subtituloImoveis();
   }
   const pos = [];   // ações a rodar depois de pintar a tela
   function depoisDeRender(){ const fs = pos.splice(0); fs.forEach(f => { try{ const r = f(); if(r && r.catch) r.catch(e => console.error(e)); }catch(e){ console.error(e); } }); }
@@ -612,20 +672,21 @@
       const b = $('#cod-ok'); b.disabled = true; b.textContent = 'Conferindo…'; $('#cod-erro').textContent = '';
       try{
         const r = await rpc('corretor_resumo', {p_codigo: c});
-        S.cod = c; LS.set(K.cod, c); S.msgPortao = ''; S.offline = false; S.cacheEm = 0;
+        if(!resumoValido(r))throw new Error('resumo_invalido');
+        S.cod=c; LS.set(K.cod,c); S.msgPortao=''; S.offline=false; S.cacheEm=0; S.falhaRede=null; S.sincronizadoEm=Date.now();
         aplicarResumo(r); LS.set(K.cache, JSON.stringify({em: Date.now(), r}));
         if(!location.hash) location.replace('#/');
         render();
         setTimeout(() => carregarUnidades(), 600);
       }catch(e){
         b.disabled = false; b.textContent = 'Entrar';
-        $('#cod-erro').textContent = codigoInvalido(e) ? 'Código errado. Confira com o Luiz e tente de novo.' : 'Sem conexão com o servidor agora. Confira a internet e tente de novo.';
+        $('#cod-erro').textContent = codigoInvalido(e) ? 'Código errado. Confira com o Luiz e tente de novo.' : navigator.onLine===false?'Aparelho sem internet. Reconecte para entrar.':'O servidor não confirmou o acesso agora. Tente novamente em instantes.';
       }
     });
   }
   function sair(msg){
     limparFotos();
-    S.cod = null; LS.del(K.cod); S.carregado = false; S.msgPortao = msg || ''; S.U = null; S.B=null; S.Bem=0;
+    S.offline=false; S.cacheEm=0; S.falhaRede=null; S.sincronizadoEm=0; S.Uerro=false; S.cod = null; LS.del(K.cod); S.carregado = false; S.msgPortao = msg || ''; S.U = null; S.B=null; S.Bem=0;
     S.det.clear(); S.sel.clear(); S.ui.tabSel.clear(); plantaRevista.clear(); S.envio=null; S.promoEm=0;
     fecharFolhas(); render();
   }
@@ -1353,7 +1414,7 @@
       if(S.abrirFiltros){ S.abrirFiltros = false; abrirFiltros(); }
     });
     const n = nFiltros(f);
-    return '<header class="pg-cab"><div><h1 class="t-1">Imóveis</h1><p class="sub" id="imv-sub">' + esc(plural(S.P.length, 'projeto', 'projetos') + ' nos espelhos, ao vivo') + '</p><div id="imv-fonte">' + fonteHtml('espelhos') + '</div></div>' +
+    return '<header class="pg-cab"><div><h1 class="t-1">Imóveis</h1><p class="sub" id="imv-sub">' + esc(subtituloImoveis()) + '</p><div id="imv-fonte">' + fonteHtml('espelhos') + '</div></div>' +
       '<div class="cab-acoes"><a class="btn btn-peq btn-fino" href="#/comparar">' + ICO.comparar + 'Comparar</a><div class="seg seg-ver" role="group" aria-label="Ver por">' + [['projetos', 'Projetos', ICO.grade], ['unidades', 'Unidades', ICO.lista]].map(x => '<button type="button" data-acao="f-ver" data-v="' + x[0] + '" aria-pressed="' + (f.ver === x[0]) + '">' + x[2] + x[1] + '</button>').join('') + '</div></div></header>' +
       '<div class="busca-linha"><label class="busca"><span class="sr">Buscar projeto, bairro, rua ou metrô</span>' + ICO.lupa +
       '<input id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="Projeto, bairro, rua ou metrô" value="' + esc(f.q) + '" data-input="q">' +
@@ -1380,7 +1441,7 @@
       ? '<b class="num">' + totU.toLocaleString('pt-BR') + '</b> ' + (totU === 1 ? 'unidade livre' : 'unidades livres') + ' em ' + esc(plural(res.length, 'projeto', 'projetos'))
       : '<b class="num">' + res.length.toLocaleString('pt-BR') + '</b> ' + (res.length === 1 ? 'projeto' : 'projetos') + (nU != null ? ', ' + esc(plural(nU, 'unidade livre', 'unidades livres')) + ' no filtro' : (f.livres ? ' com unidade livre' : ''));
     const sub = $('#imv-sub');
-    if(sub) sub.textContent = plural(S.P.length, 'projeto', 'projetos') + (S.U ? ', ' + plural([...S.U.values()].reduce((s, a) => s + a.length, 0), 'unidade livre', 'unidades livres') : '') + ' nos espelhos, ao vivo';
+    if(sub) sub.textContent = subtituloImoveis();
     const aviso = $('#imv-aviso');
     if(aviso) aviso.innerHTML = bolsoLigado(f) && S.Uerro ? '<p class="aviso fino" role="status">Sem atualização das unidades. Confira a conexão para filtrar por orçamento.</p>' : fu && !S.U ? '<p class="aviso fino" role="status">' + (S.Uerro ? 'Não consegui abrir as unidades agora. O filtro está usando o resumo de cada projeto.' : 'Carregando as unidades para filtrar uma por uma…') + '</p>' : bolsoLigado(f) && !S.B ? '<p class="aviso fino" role="status">' + (S.Berro ? 'Não consegui abrir o fluxo das unidades agora. A busca pelo bolso volta quando a conexão voltar.' : 'Carregando o fluxo de pagamento das unidades…') + '</p>' : '';
     const nf = nFiltros(f), bf = $('#btn-filtros');
@@ -3279,6 +3340,7 @@
     const cab = '<header class="pg-cab"><div><h1 class="t-1">Comparar</h1><p class="texto-2 ler">' + (cp.tipo === 'parecidos' ? 'O cliente não gostou de um projeto? Escolha o projeto e o motivo: o app separa até 4 opções parecidas por perto e mostra lado a lado, com valores, metragem, entrega e planta.' : 'Escolha de 2 a 5 projetos e a unidade de cada um para ver lado a lado.') + '</p></div>' +
       '<div class="seg seg-cp" role="group" aria-label="Como comparar"><button type="button" data-acao="cp-tipo" data-v="parecidos" aria-pressed="' + (cp.tipo === 'parecidos') + '">Opções parecidas</button><button type="button" data-acao="cp-tipo" data-v="escolha" aria-pressed="' + (cp.tipo === 'escolha') + '">Escolher</button></div></header>';
     if(!S.U){
+      if(S.offline||S.Uerro)return cab+'<p class="aviso" id="cp-sem-unidades">A comparação fica disponível quando a lista de unidades for recuperada.</p>';
       pos.push(async () => { await carregarUnidades(); if(/^#\/comparar/.test(location.hash)) render(); });
       return cab + '<div class="esqueleto" aria-busy="true"><div class="brilho" style="height:120px"></div><div class="brilho" style="height:320px"></div><p class="sub">' + (S.Uerro ? 'Não consegui abrir as unidades agora.' : 'Carregando as unidades livres…') + '</p></div>';
     }
@@ -4286,7 +4348,10 @@
       case 'feed': S.ui.feed = v; S.ui.feedMostra = 14; render(); break;
       case 'mais-feed': S.ui.feedMostra += 20; render(); break;
       case 'recarregar': render(); break;
-      case 'tentar': el.disabled = true; el.textContent = 'Tentando…'; carregar('inicio'); break;
+      case 'tentar':
+        el.disabled=true;el.textContent='Atualizando…';
+        carregar('inicio').finally(()=>{if(el.isConnected){el.disabled=false;el.textContent='Tentar novamente';}});
+        break;
       case 'voltar': if(history.length > 1 && S.veioDeDentro){ ev.preventDefault(); history.back(); } break;
       case 'fechar-folha': { const d = el.closest('dialog'); if(d) d.close(); break; }
       // ---- filtro
@@ -8926,7 +8991,18 @@
 
   // ---- detalhe do projeto: guarda o último, usa o guardado sem internet, junta as fotos do Drive
   const _detalheDD = detalhe;
-  detalhe = function(id, forcar){
+  detalhe = async function(id, forcar){
+    const sessao=S.cod;
+    // Em uma interrupção, abre a cópia local já disponível sem esperar o tempo limite.
+    if(sessao && S.offline && !forcar && !S.det.get(id)?.pr){
+      const salvo=S.det.get(id)?.v || await ddLer('p-'+id);
+      if(sessao!==S.cod)throw new Error('sessao_alterada');
+      if(S.offline && salvo?.id===id && salvo.dados){
+        qcLimpar(salvo); FortalPlantas.complementar(id,salvo.info,true);
+        promoNoDet(id,salvo); S.det.set(id,{v:salvo,em:0});DD.sig.delete(id);
+        return salvo;
+      }
+    }
     const r = _detalheDD(id, forcar);
     if(!r || typeof r.then !== 'function') return r;   // já estava na memória
     return r.then(v => {
@@ -8940,7 +9016,7 @@
     }, async e => {
       if(forcar || codigoInvalido(e)) throw e;
       const v = await ddLer('p-' + id);
-      if(v && v.dados){ qcLimpar(v);FortalPlantas.complementar(id,v.info,true);promoNoDet(id, v); S.det.set(id, {v, em: Date.now() - 50000}); return v; }
+      if(sessao===S.cod&&v?.id===id&&v.dados){ qcLimpar(v);FortalPlantas.complementar(id,v.info,true);promoNoDet(id, v); S.det.set(id, {v, em: Date.now() - 50000}); return v; }
       throw e;
     });
   };
@@ -8966,12 +9042,25 @@
     const g = DD.gravado.get('u');
     if(!g || g.v !== r.versao || Date.now() - g.em > 10 * 60e3){ DD.gravado.set('u', {v: r.versao, em: Date.now()}); ddGuardar('u', r); }
   };
+  async function recuperarUnidadesSalvas(sessao){
+    if(!sessao||S.U||!S.carregado)return;
+    const c=await ddLer('u');
+    if(sessao!==S.cod||S.U||!(S.offline||S.Uerro)||!c?.u||typeof c.u!=='object')return;
+    _aplicarUnidadesDD(c); S.Uerro=true; S.Uem=0;
+    sincronizarFaixa();
+    if(/^#\/comparar/.test(location.hash)&&$('#cp-sem-unidades'))render();
+    if(location.hash==='#/imoveis'&&!document.querySelector('dialog[open]:not(#folha-filtros)'))atualizarImoveis();
+  }
   const _carregarUnidadesDD = carregarUnidades;
   carregarUnidades = async function(forcar){
-    const r = await _carregarUnidadesDD(forcar);
-    if(S.U || !S.Uerro) return r;
-    const c = await ddLer('u');
-    if(c && c.u){ _aplicarUnidadesDD(c); S.Uerro = true; if(location.hash === '#/imoveis' && !document.querySelector('dialog[open]:not(#folha-filtros)')) atualizarImoveis(); }
+    const sessao=S.cod;
+    if(sessao&&S.offline&&!forcar){
+      await recuperarUnidadesSalvas(sessao);
+      return sessao===S.cod?S.U:null;
+    }
+    const r=await _carregarUnidadesDD(forcar);
+    if(sessao!==S.cod||S.U||!S.Uerro)return r;
+    await recuperarUnidadesSalvas(sessao);
     return S.U;
   };
 
@@ -9027,6 +9116,7 @@
     return DD.roboPr;
   }
   function ddFrescor(id, det){
+    if(S.offline||S.cacheEm)return {txt:'Últimos dados salvos. Confirme antes de enviar.',vivo:false,aviso:''};
     const r = DD.robo && DD.robo[id], d = (det && det.dados) || {}, mm = d.manual && typeof d.manual === 'object' ? d.manual : null;
     if(r){
       // ao vivo: o robô respondeu nos últimos minutos e o projeto entrou no rodízio dele (a ONE relê cada projeto a cada meia hora)
@@ -9946,7 +10036,7 @@
     const c = d.querySelector('.folha-corpo');
     c.scrollTop = voltar ? (IA.rolo || 0) : IA.msgs.length ? c.scrollHeight : 0;
     if(!voltar){ const i = $('#ia-q'); if(i){ try{ i.focus({preventScroll: true}); }catch(e){ i.focus(); } } }
-    if(!S.U) Promise.resolve(carregarUnidades()).then(() => { if(IA.msgs.length) iaPintar(null, true); }).catch(() => {});
+    if(!S.U&&!S.Uerro&&!S.offline) Promise.resolve(carregarUnidades()).then(() => { if(IA.msgs.length&&S.U) iaPintar(null, true); }).catch(() => {});
     if(iaMk() && !iaMk().temIdx()) iaMk().carregar().then(() => { if(IA.msgs.length) iaPintar(null, true); }).catch(() => {});
   }
   function iaPrevia(txt){
@@ -12346,12 +12436,26 @@
   if(S.cod){
     carregarPromo();
     const c = cacheLido();
-    if(c && Date.now() - c.em < 6 * 3600e3){ aplicarResumo(c.r); S.cacheEm = c.em; render(); }
+    if(c && Date.now() - c.em < 6 * 3600e3){ aplicarResumo(c.r); S.cacheEm = c.em; S.offline=navigator.onLine===false; render(); }
     carregar('inicio');
   }else render();
   setInterval(() => { if(document.visibilityState === 'visible' && S.cod && navigator.onLine !== false) carregar('auto'); }, 60000);
   document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible' && S.cod && Date.now() - (S.geradoEm || 0) > 45000) carregar('auto'); });
-  window.addEventListener('online', () => { if(S.cod) carregar('auto'); });
+  window.addEventListener('offline',()=>{
+    if(!S.cod)return;
+    S.offline=true;S.falhaRede='aparelho';
+    if(S.carregado){sincronizarFaixa();if(!S.U)recuperarUnidadesSalvas(S.cod);}
+    else render();
+  });
+  window.addEventListener('online',()=>{
+    if(!S.cod)return;
+    if(S.offline){S.falhaRede='consulta';sincronizarFaixa();}
+    const sessao=S.cod,pendente=S.carregando;
+    if(!pendente){carregar('auto');return;}
+    pendente.then(()=>{
+      if(sessao===S.cod&&navigator.onLine!==false&&S.offline&&!S.carregando)carregar('auto');
+    });
+  });
 
   if('serviceWorker' in navigator && location.protocol === 'https:'){
     navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
