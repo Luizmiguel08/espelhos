@@ -1,0 +1,319 @@
+// Integração do app real com DOM, cache, relógio de rede e RPCs simulados.
+// node --test test/rede.test.cjs — não há chamadas externas ou dados de usuários.
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
+const P = 'pp-jardim-das-origens-parque-naia', NOME = 'Jardim das Origens · Parque Náia';
+const chave = 'espelhos-codigo', cache = 'corretor-resumo-v2';
+const ler = nome => fs.readFileSync(path.join(__dirname, '..', nome), 'utf8');
+const resumo = (cod, preco = 209184) => ({
+  campos_p: ['id','nome','construtora','bairro','zona','livres','total','preco','tipos','area_min','area_max','fase','entrega'],
+  p: [[P, cod === 'ALFA' ? NOME : 'Residencial Beta', 'Teste', 'Jardim Helena', 'Leste', 1, 5, preco, '2', 32, 35, 'lancamento', '2030-04-01']],
+  m: [], campos_m: [], gerado_em: new Date().toISOString()
+});
+const descanse = () => new Promise(resolve => setImmediate(resolve));
+const resposta = (json, status=200) => ({ ok: status>=200 && status<300, status, text:async()=>JSON.stringify(json), json:async()=>json });
+const nada = () => {};
+function memoria() {
+  const m = new Map();
+  return { getItem:k=>m.get(k) ?? null, setItem:(k,v)=>m.set(k,String(v)), removeItem:k=>m.delete(k) };
+}
+
+function ambiente(opt={}) {
+  const ls=opt.ls || memoria(), eventos={}, nos={}, erros=[], fotos=[], chamadas=[], timers=[];
+  if (!opt.semLogin) ls.setItem(chave,'ALFA');
+  function no(id) {
+    const eventos={};
+    return {id, eventos, classList:{add:nada, remove:nada, toggle:nada, contains:()=>false}, dataset:{}, style:{}, value:'',
+      innerHTML:'', textContent:'', setAttribute:nada, removeAttribute:nada, getAttribute:()=>null, focus:nada, append:nada, appendChild:nada,
+      querySelector:()=>null, querySelectorAll:()=>[], remove(){delete nos[id]}, addEventListener(k,fn){eventos[k]=fn},
+      insertAdjacentHTML(p,h){ if(h.includes('aviso-rede')) Object.assign(nos['aviso-rede']=no('aviso-rede'), {outerHTML:h}); } };
+  }
+  for(const id of ['app','lat-vivo','imv-sub','imv-res','imv-chips','imv-n','imv-aviso','cod','cod-ok','cod-erro','f-portao']) nos[id]=no(id);
+  const doc={body:no('body'),head:no('head'),documentElement:no('html'), visibilityState:'visible',
+    querySelector:s=>s[0]==='#'?nos[s.slice(1)]||null:null, querySelectorAll:()=>[], getElementById:id=>nos[id]||null,
+    addEventListener:nada,createElement:tag=>no(tag)};
+  const st={nos,ls,erros,fotos,chamadas,estado:opt.estado,preco:209184};
+  const ctx={
+    document:doc, navigator:{onLine:true,userAgent:'test'},location:new URL('http://localhost/espelhos/#/imoveis'),
+    matchMedia:q=>({matches:opt.largo && q.includes('1024'),addEventListener:nada}), localStorage:ls, sessionStorage:memoria(),
+    URL, URLSearchParams, crypto, btoa, atob, AbortController, TextDecoder, TextEncoder, Blob, performance,
+    scrollY:0,scrollTo:nada,requestAnimationFrame:nada,clearTimeout:nada,setInterval:nada,clearInterval:nada,
+    setTimeout(fn,ms){timers.push({fn,ms});return timers.length;},
+    addEventListener(k,fn){(eventos[k]??=[]).push(fn);}, MutationObserver:class {observe(){}},
+    console:{warn:nada,log:nada,error:(...e)=>erros.push(e.map(x=>x?.stack||String(x)).join(' ').slice(0,350))},
+    Image:class { set src(u){fotos.push(u); this.naturalWidth=480;this.naturalHeight=360;queueMicrotask(()=>this.onload?.());} },
+    fetch:async(url,opt={})=>{
+      const fn=new URL(url).pathname.split('/').pop(), cod=JSON.parse(opt.body||'{}').p_codigo;
+      chamadas.push([fn,cod]);
+      if(fn===st.atrasar && cod==='ALFA') return new Promise(resolve=>st.liberar=resolve);
+      if(fn==='corretor_resumo'){
+        if(st.estado==='falha')throw new TypeError('fetch');
+        if(st.estado==='ruim')return resposta({p:'invalido'});
+        if(st.estado==='revogado')return resposta({msg:'codigo_invalido'},401);
+        if(typeof st.estado==='number')return resposta({},st.estado);
+        return resposta(resumo(cod,st.preco));
+      }
+      if(fn==='corretor_unidades')return st.estado==='sem unidades'?resposta({},503):resposta({u:{[P]:'101|2|32|1|209184||HIS2|0|1'},versao:'v'});
+      if(fn==='corretor_promocoes')return resposta({itens:[]});
+      return resposta({});
+    }
+  };
+  ctx.window=ctx;vm.createContext(ctx);
+  const scripts=[...ler('index.html').matchAll(/<script[^>]*src="([\w.-]+\.js)/g)].map(x=>x[1]);
+  for(const rel of scripts){
+    let js=ler(rel);
+    // Somente no VM, expõe os pontos de entrada sem substituir a lógica do aplicativo.
+    if(rel==='app.js') js=js.replace("ACOES_X['p3-abrir']=abrir;", "window.pdfTeste={documento,dados};ACOES_X['p3-abrir']=abrir;")
+      .replace("async function conversao(t,periodo){","window.testarConversao=(t,n)=>{estado=t;dias=n;return conversao(t,n)};async function conversao(t,periodo){")
+      .replace("function qcResumo(a,p,c){","window.testarQC=qcResumo;function qcResumo(a,p,c){")
+      .replace(/\}\)\(\);\s*$/, 'window.qa={S,carregar,carregarUnidades,carregarBolso,detalhe,sair,render,salvarCapa,faixaOffline,plantasEnvio,projetoHtml,conferirEnvio,fluxoDe,valoresTabela,unidadeCorpoHtml};})();');
+    vm.runInContext(js,ctx,{filename:rel});
+  }
+  st.ctx=ctx;
+  Object.assign(st,ctx.qa);
+  st.evento=async k=>{ctx.navigator.onLine=k==='online';for(const fn of eventos[k]||[])fn();await st.drenar();};
+  st.drenar=async()=>{
+    for(let n=0;n<3;n++){
+      await descanse();
+      for(const t of timers.splice(0))if([0,600,900].includes(t.ms))t.fn();
+    }
+    assert.deepEqual(erros,[]);
+  };
+  st.entrar=async cod=>{nos.cod.value=cod;await nos['f-portao'].eventos.submit({preventDefault:nada});await st.drenar();};
+  return st;
+}
+
+test('carrega Imóveis e usa somente a reserva do mesmo empreendimento',async()=>{
+  const a=ambiente();await a.drenar();
+  assert.match(a.nos['imv-res'].innerHTML,/Jardim das Origens · Parque Náia/);
+  assert.match(a.nos['imv-sub'].textContent,/1 unidade livre/);
+  assert.equal(a.faixaOffline(),'');
+  const p=a.S.byId.get(P), capa=a.ctx.FortalAcervo.capas[P];
+  assert.equal(p.capa,capa.u);
+  const src=await a.salvarCapa(p,p.capa);
+  assert.equal(src,capa.reservas[0]);
+  assert.deepEqual(a.fotos,[src]);
+});
+
+test('queda do aparelho, falha HTTP e recuperação preservam filtro e preço salvo',async()=>{
+  const a=ambiente({largo:true}); await a.drenar();
+  a.S.f.q='Jardim';
+  await a.evento('offline');
+  assert.match(a.faixaOffline(),/Aparelho sem internet/);
+  assert.match(a.faixaOffline(),/Consulta salva em/);
+  assert.match(a.nos['imv-sub'].textContent,/última consulta/);
+  const salvo=a.ls.getItem(cache);
+  a.estado=503;
+  await a.evento('online');
+  assert.match(a.faixaOffline(),/Servidor temporariamente indisponível/);
+  assert.doesNotMatch(a.faixaOffline(),/sem internet/);
+  assert.equal(a.ls.getItem(cache),salvo);
+  assert.match(a.nos['imv-res'].innerHTML,/209\.184/);
+  a.estado=null; a.preco=214500;
+  await a.carregar('inicio'); await a.drenar();
+  assert.equal(a.faixaOffline(),'');
+  assert.match(a.nos['imv-sub'].textContent,/ao vivo/);
+  assert.match(a.nos['imv-res'].innerHTML,/214\.500/);
+  assert.equal(a.S.f.q,'Jardim');
+});
+
+test('não apresenta ao vivo na lateral do computador com conexão indisponível',async()=>{
+  const a=ambiente({largo:true});await a.drenar();
+  await a.evento('offline');
+  assert.doesNotMatch(a.nos['lat-vivo'].innerHTML,/>Ao vivo/i);
+  await a.evento('online');
+  assert.match(a.nos['lat-vivo'].innerHTML,/Ao vivo/i);
+});
+
+test('timeout HTTP, resposta malformada e erro de transporte mantêm dados sem alegar perda de internet',async()=>{
+  const a=ambiente();await a.drenar();
+  for(const estado of [504,'ruim','falha']){
+    a.estado=estado;
+    await a.carregar('inicio');await a.drenar();
+    assert.match(a.faixaOffline(),estado===504?/demorou a responder/:/Não foi possível atualizar/);
+    assert.doesNotMatch(a.faixaOffline(),/sem internet/);
+    assert.match(a.nos['imv-sub'].textContent,/última consulta/);
+    assert.match(a.nos['imv-res'].innerHTML,/209\.184/);
+  }
+});
+
+test('início sem cópia disponível exibe falha do servidor e se recupera',async()=>{
+  const a=ambiente({estado:503});await a.drenar();
+  assert.match(a.nos.app.innerHTML,/Servidor temporariamente indisponível/);
+  assert.match(a.nos.app.innerHTML,/Tentar novamente/);
+  assert.match(a.nos.app.innerHTML,/não há uma cópia salva/);
+  a.estado=null;await a.carregar('inicio');await a.drenar();
+  assert.equal(a.S.carregado,true);
+  assert.match(a.nos['imv-res'].innerHTML,/209\.184/);
+});
+
+test('reabrir com cache preserva preço e marca o horário anterior quando o servidor falha',async()=>{
+  const ls=memoria(), quando=Date.now()-60*60000;
+  ls.setItem(cache,JSON.stringify({em:quando,r:resumo('ALFA',224400)}));
+  const a=ambiente({ls,estado:503});await a.drenar();
+  assert.equal(a.S.cacheEm,quando);
+  assert.match(a.nos['imv-res'].innerHTML,/224\.400/);
+  assert.match(a.faixaOffline(),/Servidor temporariamente indisponível/);
+  assert.match(a.faixaOffline(),/Consulta salva em/);
+  assert.doesNotMatch(a.nos['imv-sub'].textContent,/ao vivo/);
+});
+
+test('falha só nas unidades não apaga o índice e desaparece após nova consulta',async()=>{
+  const a=ambiente();await a.drenar();
+  a.estado='sem unidades';await a.carregarUnidades(true);await a.drenar();
+  assert.match(a.faixaOffline(),/Unidades sem atualização/);
+  assert.equal(a.S.U.get(P)[0].n,'101');
+  assert.match(a.nos['imv-sub'].textContent,/última consulta/);
+  a.estado=null;await a.carregar('inicio');await a.drenar();
+  assert.equal(a.faixaOffline(),'');
+  assert.match(a.nos['imv-sub'].textContent,/ao vivo/);
+});
+
+test('código efetivamente revogado elimina resumo salvo e pede acesso novo',async()=>{
+  const a=ambiente();await a.drenar();
+  a.estado='revogado';await a.carregar('inicio');await a.drenar();
+  assert.equal(a.ls.getItem(cache),null);
+  assert.equal(a.ls.getItem(chave),null);
+  assert.match(a.nos.app.innerHTML,/Esse código não vale mais/);
+});
+
+test('reconexão durante uma resposta pendente repete a leitura após falha',async()=>{
+  const a=ambiente();await a.drenar();
+  a.atrasar='corretor_resumo';
+  const antes=a.chamadas.length, pendente=a.carregar('auto');
+  await a.evento('offline');await a.evento('online');
+  a.atrasar=null;
+  a.liberar(resposta({},503));
+  await pendente;await a.drenar();
+  assert.equal(a.chamadas.slice(antes).filter(([fn])=>fn==='corretor_resumo').length,2);
+  assert.equal(a.faixaOffline(),'');
+});
+
+for(const rpc of ['corretor_resumo','corretor_unidades','corretor_bolso']){
+  for(const status of [200,401]){
+    test('resposta atrasada de '+rpc+' ('+status+') não interfere na nova sessão',async()=>{
+      const a=ambiente();await a.drenar();
+      a.atrasar=rpc;
+      const anterior=rpc==='corretor_resumo'?a.carregar('auto'):rpc==='corretor_unidades'?a.carregarUnidades(true):a.carregarBolso(true);
+      assert.equal(typeof a.liberar,'function');
+      a.sair('');
+      await a.entrar('BETA');
+      assert.equal(a.S.cod,'BETA');
+      const salvo=a.ls.getItem(cache);
+      a.liberar(status===401?resposta({message:'codigo_invalido'},401):resposta(
+        rpc==='corretor_resumo'?resumo('ALFA'):{u:{[P]:'999|2|35|1|999999'},versao:'antiga'}));
+      await anterior;await a.drenar();
+      assert.equal(a.S.cod,'BETA');
+      assert.equal(a.ls.getItem(cache),salvo);
+      assert.equal(a.S.U.get(P)[0].n,'101');
+      assert.equal(a.S.B,null);
+      assert.equal(a.faixaOffline(),'');
+      assert.match(a.nos['imv-res'].innerHTML,/Residencial Beta/);
+    });
+  }
+}
+
+for(const status of [200,401]){
+  test('uma ficha antiga não substitui dados depois de nova entrada com o mesmo código ('+status+')',async()=>{
+    const a=ambiente();await a.drenar();
+    a.atrasar='corretor_projeto';
+    const consulta=a.detalhe(P,true);
+    const verificar=assert.rejects(consulta,/leitura_superada|sessao_alterada/);
+    a.sair('');await a.entrar('ALFA');
+    a.liberar(status===401?resposta({message:'codigo_invalido'},401):resposta({id:P,dados:{unidades:[]},info:{}}));
+    await verificar;await a.drenar();
+    assert.equal(a.S.cod,'ALFA');
+    assert.equal(a.S.det.has(P),false);
+  });
+}
+
+test('sem rede na entrada e servidor fora do ar têm mensagens diferentes', async()=>{
+  const a=ambiente({semLogin:true,estado:503});await a.drenar();
+  await a.entrar('ALFA');
+  assert.match(a.nos['cod-erro'].textContent,/servidor não confirmou/);
+  await a.evento('offline');
+  await a.entrar('ALFA');
+  assert.match(a.nos['cod-erro'].textContent,/Aparelho sem internet/);
+  assert.equal(a.ls.getItem(chave),null);
+  a.estado=null;
+  await a.evento('online');await a.entrar('ALFA');
+  assert.equal(a.S.cod,'ALFA');
+  assert.match(a.nos['imv-res'].innerHTML,/209\.184/);
+});
+
+test('arquivos versionados do HTML constam do cache offline da mesma versão',()=>{
+  const html=ler('index.html'),sw=ler('sw.js');
+  const scripts=[...html.matchAll(/(?:src|href)="([\w.-]+\.(?:js|css)\?v=[\w-]+)"/g)].map(x=>x[1]);
+  assert.ok(scripts.length>=5);
+  for(const s of scripts){
+    assert.ok(fs.existsSync(path.join(__dirname,'..',s.split('?')[0])),s);
+    assert.ok(sw.includes(s),'Falta na versão offline: '+s);
+  }
+  const ordem=scripts.filter(s=>s.includes('.js?')).map(s=>s.split('?')[0]);
+  for(const dep of ['plantas-fortal.js','acervo-fortal.js','guel.js','equipe.js']){
+    assert.ok(ordem.includes(dep)&&ordem.indexOf(dep)<ordem.indexOf('app.js'),dep);
+  }
+});
+function exemplo(){
+  const p={id:'exemplo',nome:'Residencial Teste',construtora:'Teste',bairro:'Centro',livres:1,total:1};
+  const a=['101','A',32.45,'HIS2',1,0,'disponivel',{a:32.45,tl:'2 dorms',pp:210000,fs:['F',10000,2000,160000]}];
+  const cols=[{t:'ato'},{t:'mensal',n:20,d:'2032-01'},{t:'fin'}];
+  const det={id:p.id,dados:{id:p.id,nome:p.nome,grade:{rotulos_colunas:['01'],andares:[1],colunas:1},unidades:[a],precos_campos:[{k:'pp',label:'Tabela'}],tabela:{fluxos:{F:{cols}}}},
+    info:{endereco:'Rua de Teste',plantas:[{u:'https://example.org/planta.jpg',t:'Planta 2 dorms 32,45 m²',a:[32.45],fin:[1]}]},fotos:[]};
+  return {p,det,a,cols};
+}
+test('proposta inclui planta compatível, dados da unidade e fluxo escolhido sem informação interna',async()=>{
+  const st=ambiente();await st.drenar();const {p,det,a}=exemplo();
+  const o=st.ctx.pdfTeste.dados(p,det,{fatos:[['Comissão','secreto'],['Torres','Uma']]},a[0]);
+  assert.equal(o.alternativas.length,1);
+  assert.ok(o.alternativas[0].exata);
+  o.personalizado={alvo:210000,linhas:[{nome:'Ato',q:1,valor:10000},{nome:'Reforço',q:2,valor:100000}]};
+  o.precos.push({k:'pers',label:'Fluxo personalizado'});
+  const {h,erro}=st.ctx.pdfTeste.documento(o,{modo:'pers',planta:true,imagem:o.alternativas[0].key,cli:'<script>'});
+  assert.ok(!erro,erro);assert.match(h,/planta\.jpg/);assert.match(h,/Unidade 101/);
+  assert.match(h,/Reforço/);assert.match(h,/210\.000,00/);assert.doesNotMatch(h,/secreto|Comissão|<script>/);
+});
+test('metragem, final e andar impedem troca indevida de planta',async()=>{
+  const st=ambiente();await st.drenar();const {det,a}=exemplo();
+  const pl=det.info.plantas[0];
+  for(const mudanca of [{fin:[2]},{a:[32.46],t:'Planta 2 dorms 32,46 m²'},{de:2,ate:4},{bl:'B'}]){
+    det.info.plantas=[{...pl,...mudanca}];assert.equal(st.plantasEnvio(det,null,a).length,0,JSON.stringify(mudanca));
+  }
+});
+test('proposta bloqueia vencimento passado, soma incorreta e planta retirada',async()=>{
+  const st=ambiente();await st.drenar();const {p,det,a,cols}=exemplo();
+  const {dados,documento}=st.ctx.pdfTeste;const o=dados(p,det,null,a[0]);
+  assert.match(documento(o,{modo:'pp',imagem:'removida',planta:true}).erro,/planta/);
+  assert.match(documento(o,{modo:'pp'}).h,/Total das parcelas/);
+  cols[1].d='2020-01';
+  assert.match(documento(o,{modo:'pp'}).erro,/vencimentos/);assert.throws(()=>st.valoresTabela(det,a,'pp'));
+  cols[1].d='2032-01'; a[7].fs[1]=5;
+  assert.ok(st.fluxoDe(det,a,'pp').bloqueado);assert.match(documento(o,{modo:'pp'}).erro,/divergência/);
+});
+test('proposta bloqueia duplicidade e unidade indisponível antes da montagem',async()=>{
+  const st=ambiente();await st.drenar();const {p,det,a}=exemplo();
+  det.dados.unidades.push(a);assert.equal(st.ctx.pdfTeste.dados(p,det,null,a[0]),null);
+  det.dados.unidades.pop();a[6]='vendida';assert.equal(st.ctx.pdfTeste.dados(p,det,null,a[0]),null);
+});
+test('abre a ficha com botões de visita e favorito e concilia o resumo',async()=>{
+  const st=ambiente();await st.drenar();const {p,det,a}=exemplo();
+  st.S.byId.set(p.id,p);st.S.U.set(p.id,[{n:'101',p:210000,a:32.5}]);
+  const h=st.projetoHtml(p,det,null);assert.match(h,/f35-visita/);assert.match(h,/f35-fav/);
+  const qc=st.ctx.testarQC(det,p,null);assert.equal(qc.ofertas,1);assert.equal(qc.extras,0);assert.equal(qc.pendentes,0);
+  assert.match(st.unidadeCorpoHtml(p,det,null,a),/f35-visita/);
+});
+test('Gestão separa baixa de venda e não carrega indicadores sem perfil de gestor',async()=>{
+  const st=ambiente();await st.drenar();st.ctx.location.hash='#/gestao';
+  const alvo={isConnected:true},box={isConnected:true,querySelector:()=>alvo};let chamadas=0;
+  st.ctx.fetch=async (url,opt)=>{chamadas++;const dias=JSON.parse(opt.body).p_dias;return resposta({total:dias,visitas:1,presenca_venda:1,nao_identificados:1,propostas:1,vendas:1,itens:[{id:'exemplo',vendas:1,baixas:8,agendadas:2}]})};
+  const t={box,cod:st.S.cod,base:[{id:'exemplo',nome:'Residencial Teste'}]};st.S.admin=false;
+  await st.ctx.testarConversao(t,7);assert.equal(chamadas,0);
+  st.S.admin=true;
+  for(const n of [1,7,30,90]){
+    await st.ctx.testarConversao(t,n);
+    assert.match(alvo.innerHTML,/Residencial Teste/);assert.match(alvo.innerHTML,/<td>1<\/td><td>8<\/td>/);
+    assert.ok(alvo.innerHTML.includes('<strong>'+n+'</strong>'));
+  }
+});

@@ -1,0 +1,26 @@
+/* Simulador da unidade • usa os dois temas da folha */
+.guel{min-width:0;border:1px solid var(--linha);border-radius:var(--r2);padding:14px;display:grid;gap:10px;overflow-wrap:anywhere;font-size:14px;line-height:1.45}
+.guel[hidden],.guel [hidden]{display:none}
+.guel h3,.guel p,.guel dl,.guel dd{margin:0}
+.guel h3,.guel summary{font-size:15px;font-weight:650;color:var(--texto)}
+.guel summary{cursor:pointer;padding:11px 0}
+.guel dl>div{display:flex;gap:4px 14px;justify-content:space-between;flex-wrap:wrap;padding:6px 0;border-bottom:1px solid var(--linha)}
+.guel dt{color:var(--apoio2)}
+.guel dd,.guel td{font-variant-numeric:tabular-nums;font-weight:600;text-align:right}
+.guel dl + p,.guel p + p,.guel details + p,.guel table + p{margin-top:10px}
+.guel .gu-alerta{color:var(--alerta);font-weight:600}
+.guel .ia-nota{line-height:1.45}
+.guel select,.guel .campo,.guel .btn{max-width:100%;min-width:0;width:100%;white-space:normal}
+.guel .btn{height:auto;min-height:44px;padding:10px}
+.guel .campo select{white-space:nowrap;text-overflow:ellipsis}
+.guel.gu-comp{display:block;padding-block:4px}
+.gu-comp>summary,#gu-saldo h3,.guel caption{color:var(--ouro)}
+.gu-comp[open]{padding-bottom:14px}
+.gu-comp[open]>:not(summary):not(:empty),#gu-b>:not(:empty){margin-top:12px}
+.gu-comp table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:13px}
+.gu-comp caption{text-align:left;font-size:16px;font-weight:650;padding:10px 0}
+.gu-comp td,.gu-comp th{padding:8px 4px;border-bottom:1px solid var(--linha);vertical-align:top}
+.gu-comp th{text-align:left;font-weight:500;color:var(--apoio2)}
+.gu-comp thead th:not(:first-child){text-align:right;font-weight:650;color:var(--texto)}
+.gu-comp tbody tr:nth-child(7){background:var(--sup2);color:var(--ouro)}
+@media(max-width:400px){.guel{padding-inline:10px}.gu-comp td,.gu-comp th{padding-inline:2px;font-size:12px}}

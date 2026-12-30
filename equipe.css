@@ -1,0 +1,29 @@
+/* Painéis comerciais, temas claro e escuro */
+.e35-bloco,.e35-hist{background:var(--sup);border:1px solid var(--linha);border-radius:var(--r3);margin:16px 0;padding:clamp(14px,2vw,22px);overflow-wrap:anywhere;color:var(--texto)}
+.e35-bloco .nota,.e35-hist p{color:var(--apoio2);font-size:.88rem;line-height:1.55;margin:8px 0}
+.e35-bloco summary,.e35-hist summary{cursor:pointer;color:var(--ouro);font-weight:650;padding:4px 0}
+.e35-cab,.e35-barra,.e35-lista>li{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+.e35-barra{justify-content:flex-start;margin:12px 0}
+.e35-estrela[aria-pressed=true]{border-color:var(--ouro);color:var(--ouro);background:var(--promo-fundo)}
+.e35-lista{padding:0;margin:8px 0;list-style:none}
+.e35-lista>li{padding:16px 0;border-top:1px solid var(--linha)}
+.e35-lista>li>div:first-child{flex:1 1 245px;display:grid;gap:4px;overflow-wrap:anywhere}
+.e35-lista>li>div>span{color:var(--apoio2);font-size:.93rem}
+.e35-lista>li small,.e35-lista a,.e35-cartao a{color:var(--ouro);font-weight:600}
+.e35-lista .e35-barra{margin:0}
+.e35-tabela{overflow:auto;max-height:60vh}
+.e35-tabela table{width:100%;font-size:.9rem;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.e35-tabela :is(th,td){text-align:right;padding:10px 12px;border-bottom:1px solid var(--linha)}
+.e35-tabela th:first-child{text-align:left;min-width:168px}
+.e35-tabela thead th{position:sticky;top:0;background:var(--sup2)}
+dialog.folha.e35-visita{width:min(1100px,100vw);max-width:100vw;background:var(--fundo)}
+.e35-grade{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:16px}
+.e35-cartao{overflow:hidden;border:1px solid var(--linha);border-radius:var(--r3);background:var(--sup);display:flex;flex-direction:column}
+.e35-cartao>div{padding:18px}
+.e35-cartao h3,.e35-cartao p{margin:6px 0 12px}
+.e35-cartao small{color:var(--apoio2)}
+.e35-cartao strong{color:var(--ouro);font-size:clamp(1.25rem,2.5vw,1.8rem);font-variant-numeric:tabular-nums}
+.e35-capa,.e35-planta{display:block;width:100%;height:clamp(150px,28vh,290px);object-fit:cover}
+.e35-planta{object-fit:contain;background:#fff;order:1}
+.e35-cartao>img.img-falhou{display:none}
+@media(min-width:920px){.e35-grade:has(:nth-child(4)){grid-template-columns:repeat(2,1fr)}}

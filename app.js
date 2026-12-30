@@ -11,7 +11,7 @@
   const ESP = (NO_AR || LOCAL) ? '/espelhos/' : 'https://luizmiguel08.github.io/espelhos/';
   const FN_FOTO = CFG.url + '/functions/v1/corretor-foto';
   let qcPdfCarregar=null;
-  const VERSAO = '3.4.5, de 30/12/2026';
+  const VERSAO = '3.5.0, de 30/12/2026';
   const K = {cod: 'espelhos-codigo', cor: 'espelhos-corretor', dono: 'espelhos-dono', cache: 'corretor-resumo-v2', tema: 'corretor-tema', filtro: 'corretor-filtro-v2'};
   const TZ = 'America/Sao_Paulo';
   const MQ_LARGO = matchMedia('(min-width: 1024px)');
@@ -154,7 +154,7 @@
   // ================= estado =================
   const F0 = () => ({q: '', cons: [], fases: [], zonas: [], bairros: [], pmin: 0, pmax: 0, modo: 'pp', tipos: [], amin: 0, amax: 0, m2: 0, andar: 0, vaga: 0, ent: '', cats: [], semCats: [], extras: [], mov: '', perto: null, be: 0, bm: 0, bf: 0, livres: true, ordem: 'vendidos', ver: 'projetos', mostra: 12});
   const S = {
-    cod: LS.get(K.cod), carregado: false, offline: false, falhaRede: null, sincronizadoEm: 0, carregando: null, resumo: null, geradoEm: 0,
+    geracao:0, cod: LS.get(K.cod), carregado: false, offline: false, falhaRede: null, sincronizadoEm: 0, carregando: null, resumo: null, geradoEm: 0,
     P: [], byId: new Map(), M: [], dias7: [], hoje: '', U: null, Uem: 0, Ucarregando: null, Uerro: false,
     det: new Map(), central: new Map(), centralV: new Map(), sel: new Map(),
     f: Object.assign(F0(), SS.get(K.filtro) || {}),
@@ -234,11 +234,11 @@
     if(!S.cod) return;
     if(S.carregando) return S.carregando;
     S.carregando = (async () => {
-      const sessao=S.cod, antes = S.carregado ? assinatura() : null;
+      const geracao=S.geracao,sessao=S.cod, antes = S.carregado ? assinatura() : null;
       let recebido=false;
       try{
         const r = await rpc('corretor_resumo', {p_codigo: S.cod});
-        if(sessao!==S.cod) return;
+        if(geracao!==S.geracao||sessao!==S.cod) return;
         if(!resumoValido(r))throw new Error('resumo_invalido');
         const retomando=S.offline;
         aplicarResumo(r);
@@ -255,7 +255,7 @@
         else if(mudou) refrescar();
         if(S.offline){ if(!S.U)recuperarUnidadesSalvas(sessao); }
         else if(!S.U || mudou || S.Uerro || Date.now()-S.Uem>=300000){
-          setTimeout(() => { if(sessao===S.cod) carregarUnidades(!!S.U); }, S.U?0:900);
+          setTimeout(() => { if(geracao===S.geracao&&sessao===S.cod) carregarUnidades(!!S.U); }, S.U?0:900);
         }
         if(S.B && (mudou || Date.now()-S.Bem>=300000)){
           S.B=null; S.Bem=0;
@@ -263,7 +263,7 @@
         }
         if(!mudou && motivo==='auto') ddAoVivo();
       }catch(e){
-        if(sessao!==S.cod)return;
+        if(geracao!==S.geracao||sessao!==S.cod)return;
         if(recebido){
           console.error('Falha ao exibir o resumo recebido',e?.name);
           toast('Falha ao atualizar esta tela. Abra a aba novamente.');
@@ -277,7 +277,7 @@
           render();
         }else sincronizarFaixa();
         if(S.carregado&&!S.U) recuperarUnidadesSalvas(sessao);
-      }finally{ S.carregando = null; }
+      }finally{ if(geracao===S.geracao)S.carregando = null; }
     })();
     return S.carregando;
   }
@@ -298,22 +298,22 @@
       }
       mapa.set(pid, arr);
     }
-    S.U = mapa; S.Uem = Date.now(); S.Uversao = r.versao; S.Uerro = false;
+    S.U = mapa; S.UcacheEm=0; S.Uem = Date.now(); S.Uversao = r.versao; S.Uerro = false;
   }
   async function carregarUnidades(forcar){
     if(!S.cod) return null;
     if(S.Ucarregando) return S.Ucarregando;
     if(S.U && !forcar && Date.now() - S.Uem < 120000) return S.U;
-    const sessao=S.cod;
+    const geracao=S.geracao,sessao=S.cod;
     S.Ucarregando = (async () => {
       try{
         const r=await rpc('corretor_unidades',{p_codigo:sessao},40000);
-        if(sessao!==S.cod)return null;
+        if(geracao!==S.geracao||sessao!==S.cod)return null;
         if(!r?.u||typeof r.u!=='object'||Array.isArray(r.u))throw new Error('unidades_invalidas');
         aplicarUnidades(r); promoNoIndice();
       }
-      catch(e){ if(sessao!==S.cod)return null; if(codigoInvalido(e)){ sair('Esse código não vale mais. Digite o código novo do time.'); return null; } S.Uerro = true; }
-      finally{ S.Ucarregando = null; if(sessao===S.cod)sincronizarFaixa(); }
+      catch(e){ if(geracao!==S.geracao||sessao!==S.cod)return null; if(codigoInvalido(e)){ sair('Esse código não vale mais. Digite o código novo do time.'); return null; } S.Uerro = true; }
+      finally{ if(geracao===S.geracao)S.Ucarregando = null; if(geracao===S.geracao&&sessao===S.cod)sincronizarFaixa(); }
       if(/^#\/comparar/.test(location.hash)&&$('#cp-sem-unidades')&&S.U)render();
       if(location.hash === '#/imoveis' && !document.querySelector('dialog[open]:not(#folha-filtros)')) atualizarImoveis();
       return S.U;
@@ -324,8 +324,17 @@
   async function detalhe(id, forcar){
     const c = S.det.get(id);
     if(c && !forcar && (c.pr || Date.now() - c.em < 60000)) return c.pr || c.v;
-    const pr = rpc('corretor_projeto', {p_codigo: S.cod, p_id: id}).then(v => { qcLimpar(v);FortalPlantas.complementar(id,v.info,true);if(window.FortalAcervo?.separarFase?.includes(id))v.fotos=[];if(window.FortalAcervo?.retiradas?.[id]&&Array.isArray(v.fotos))v.fotos=v.fotos.filter(x=>!FortalPlantas.retirada(id,x?.u));if(id==='cy-casa-senses-apartments')v.fotos=v.info.fotos||[];promoNoDet(id, v); S.det.set(id, {v, em: Date.now()}); return v; })
-      .catch(e => { if(c && c.v){ S.det.set(id, c); if(forcar) throw e; return c.v; } S.det.delete(id); throw e; });
+    const geracao=S.geracao, vigente=()=>geracao===S.geracao&&S.det.get(id)?.pr===pr;
+    const pr = rpc('corretor_projeto', {p_codigo: S.cod, p_id: id}).then(v => {
+      if(!vigente())throw Error('leitura_superada');
+      if(v?.id!==id||!Array.isArray(v?.dados?.unidades)||!v.info)throw Error('ficha_invalida');
+      qcLimpar(v);FortalPlantas.complementar(id,v.info,true);if(window.FortalAcervo?.separarFase?.includes(id))v.fotos=[];if(window.FortalAcervo?.retiradas?.[id]&&Array.isArray(v.fotos))v.fotos=v.fotos.filter(x=>!FortalPlantas.retirada(id,x?.u));if(id==='cy-casa-senses-apartments')v.fotos=v.info.fotos||[];promoNoDet(id, v); S.det.set(id, {v, em: Date.now()}); return v; })
+      .catch(e => {
+        if(!vigente())throw Error('leitura_superada');
+        if(c?.v&&!codigoInvalido(e)){S.det.set(id,{v:c.v,em:0,salvo:true});if(!forcar)return c.v;}
+        else S.det.delete(id);
+        throw e;
+      });
     S.det.set(id, {pr, v: c && c.v, em: c ? c.em : 0});
     return pr;
   }
@@ -399,7 +408,11 @@
   const capaVazia = (p, cls) => '<span class="capa-vazia' + (cls ? ' ' + cls : '') + '" aria-hidden="true"><b>' + esc(siglaDe(p)) + '</b><small>Foto não cadastrada</small></span>';
   function capaProj(p, o){   // foto do projeto com a moldura e a reserva para quando não abre
     o = o || {};
-    if(!p.capa) return capaVazia(p, o.cls);
+    if(!p.capa){
+      const src=resultadoCapa(p)?.src;
+      if(src)return imgTag(src,p.nome,o.cls||'',{pid:p.id,sigla:siglaDe(p),semSet:true});
+      return '<span class="capa-vazia '+esc(o.cls||'')+'" data-repor="'+esc(p.id)+'"><b>'+esc(siglaDe(p))+'</b><small>Consultando a galeria…</small></span>';
+    }
     return imgTag(p.capa, o.alt != null ? o.alt : 'Foto do ' + p.nome, o.cls || '', {w: o.w || 800, sizes: o.sizes, prioridade: o.prioridade, pid:p.id, sigla: siglaDe(p)});
   }
   // Cada resultado pertence ao projeto e à versão da sua foto nesta sessão.
@@ -435,12 +448,12 @@
   async function salvarCapa(p,ruim,checagem=false){
     const sessao=S.cod,base=p.capa,id=p.id;
     if(!sessao)return null;
-    const key=id+'|'+base;
+    const geracao=S.geracao,key=geracao+'|'+id+'|'+base;
     const usado=resultadoCapa(p);
     if(usado?.src&&usado.src!==ruim&&!checagem)return usado.src;
     if(capaEspera.has(key))return capaEspera.get(key);
     const busca=limitarFoto(async()=>{
-      const ativo=()=>sessao===S.cod&&S.byId.get(id)?.capa===base;
+      const ativo=()=>geracao===S.geracao&&sessao===S.cod&&S.byId.get(id)?.capa===base;
       if(!ativo())return null;
       const testadas=new Set([ruim]);
       const tentar=async(u,st='Recuperada')=>{
@@ -450,8 +463,8 @@
         return null;
       };
       let foto;
-      if(checagem&&(foto=await tentar(tamImg(base,720),'Aberta')))return foto;
-      if(temTamanhos(base)&&(foto=await tentar(tamImg(base,640))))return foto;
+      if(checagem&&base&&(foto=await tentar(tamImg(base,720),'Aberta')))return foto;
+      if(base&&temTamanhos(base)&&(foto=await tentar(tamImg(base,640))))return foto;
       if((foto=await tentar(base)))return foto;
       const a=window.FortalAcervo?.capas?.[id];
       if(a&&a.u===base&&Array.isArray(a.reservas))for(const u of a.reservas)if((foto=await tentar(urlImg(u))))return foto;
@@ -492,16 +505,33 @@
     }).finally(()=>{if(capaEspera.get(key)===busca)capaEspera.delete(key);});
     capaEspera.set(key,busca);return busca;
   }
+  function reporCapas(reconectou=false){
+    if(reconectou)for(const d of $$('[data-falha-foto]'))d.dataset.repor=d.dataset.falhaFoto;
+    for(const d of $$('[data-repor]')){
+      const p=S.byId.get(d.dataset.repor);delete d.dataset.repor;
+      if(!p||!S.cod)continue;
+      const foto=document.createElement('img');foto.dataset.capaId=p.id;
+      foto.dataset.sigla=siglaDe(p);foto.alt=p.nome;foto.referrerPolicy='no-referrer';
+      foto.className=d.className.replace('capa-vazia','').trim();
+      salvarCapa(p,null).then(src=>{
+        if(!d.isConnected)return;
+        if(!src){d.replaceWith(foto);mostrarFalhaFoto(foto,p);return;}
+        foto.dataset.reserva='1';d.replaceWith(foto);foto.src=src;
+      }).catch(()=>{if(d.isConnected){d.replaceWith(foto);mostrarFalhaFoto(foto,p);}});
+    }
+  }
   function mostrarFalhaFoto(t,p){
     if(!t.isConnected)return;
     const d=document.createElement('span');d.className='capa-vazia '+(t.className||'');
     d.innerHTML='<b>'+esc(t.dataset.sigla)+'</b><small>'+(p?'Tentar carregar a foto':'Imagem indisponível')+'</small>';
     if(p){
+      d.dataset.falhaFoto=p.id;
       d.setAttribute('role','button');d.setAttribute('aria-label','Recarregar foto de '+p.nome);d.tabIndex=0;
       const repetir=ev=>{
         if(ev.type==='keydown'&&![' ','Enter'].includes(ev.key))return;
         ev.preventDefault();ev.stopPropagation();
         t.removeAttribute('data-falhou');t.removeAttribute('data-reserva');t.removeAttribute('data-rebusca');t.removeAttribute('srcset');
+        if(!p.capa){d.dataset.repor=p.id;reporCapas();return;}
         d.replaceWith(t);t.src=tamImg(p.capa,720);
       };
       d.addEventListener('click',repetir);d.addEventListener('keydown',repetir);
@@ -592,7 +622,7 @@
     render();
   }
   const assinatura = () => JSON.stringify([S.offline, S.M.length, S.M[0]?.em, S.M[0]?.n,
-    S.P.map(p=>[p.id,p.nome,p.livres,p.reservadas,p.processo,p.vendidas,p.preco,p.avista,p.tabelaEm,p.atualizadoEm])]);
+    S.P.map(p=>[p.id,p.nome,p.capa,p.livres,p.reservadas,p.processo,p.vendidas,p.preco,p.avista,p.tabelaEm,p.atualizadoEm])]);
   function tipoFalha(e){
     if(navigator.onLine===false)return 'aparelho';
     if(e?.name==='AbortError'||[408,504,522,524].includes(e?.status))return 'demora';
@@ -613,9 +643,9 @@
     if(!S.cod||!S.carregado||!(S.offline||S.Uerro||S.cacheEm))return '';
     const conferindo=!S.offline&&!S.Uerro&&S.cacheEm;
     const titulo=S.offline?tituloRede():S.Uerro?'Unidades sem atualização':'Atualizando o catálogo';
-    const em=S.sincronizadoEm||S.cacheEm||S.geradoEm;
+    const em=S.Uerro?(S.UcacheEm||S.Uem):(S.sincronizadoEm||S.cacheEm||S.geradoEm);
     const quando=em&&Number.isFinite(+em)?' em '+fDM.format(em)+' às '+hora(em):'';
-    const detalhe=S.offline||conferindo?'Consulta salva'+quando+'.':'A lista de unidades não foi atualizada.';
+    const detalhe=S.Uerro?(em?'Unidades consultadas'+quando+'.':'Unidades sem atualização confirmada.'):'Consulta salva'+quando+'.';
     const botao=conferindo?'':'<button type="button" class="btn btn-peq" data-acao="tentar">Tentar novamente</button>';
     return '<div class="faixa-aviso" id="aviso-rede"><div class="aviso">'+ICO.relogio+'<div><p role="status"><strong>'+esc(titulo)+'</strong><br>'+esc(detalhe)+' Preços e disponibilidade podem ter mudado.</p>'+botao+'</div></div></div>';
   }
@@ -623,6 +653,7 @@
   function sincronizarFaixa(){
     if(!S.cod||!S.carregado)return;
     const app=$('#app'); if(!app)return;
+    atualizarLateral();
     const h=faixaOffline(),atual=$('#aviso-rede');
     if(!h)atual?.remove();
     else if(atual)atual.outerHTML=h;
@@ -640,7 +671,8 @@
     const v = $('#lat-vivo'), pf = $('#lat-perfil');
     if(v && S.carregado){
       const st = stats();
-      v.innerHTML = '<p class="ao-vivo"><span class="ponto"><i class="pulso"></i><i></i></span>Ao vivo, ' + esc(hora(S.lidoEm)) + '</p>' +
+      const salvo=S.offline||S.Uerro||S.cacheEm;
+      v.innerHTML = '<p class="ao-vivo">'+(salvo?'Última leitura, ':'<span class="ponto"><i class="pulso"></i><i></i></span>Ao vivo, ') + esc(hora(S.lidoEm)) + '</p>' +
         '<p class="lat-n"><b class="num ouro">' + esc(BRLmi(st.vgv7)) + '</b><span>VGV estimado em 7 dias</span></p>' +
         '<p class="lat-mini">' + esc(plural(st.vendHoje, 'venda', 'vendas') + ' e ' + plural(st.resHoje, 'reserva', 'reservas') + ' hoje') + '</p>';
     }
@@ -686,6 +718,14 @@
   }
   function sair(msg){
     limparFotos();
+    S.geracao++;equipe35.limpar();
+    S.carregando=S.Ucarregando=S.promoCarregando=S.Bcarregando=null;
+    S.Uem=S.UcacheEm=0; S.promo=null; S.cp=null; S.cpItens=[];
+    S.admin=false; adminP=null; LS.del(K.cache); LS.del(K_PROMO);
+    DD.gravado.clear(); DD.sig.clear(); DD.fotosPedidas.clear();
+    LS.del('espelhos-dados-idx');
+    EN.vit=[]; EN.carregando=null; EN.confirmado=null; AV.carregando=null;
+    if('caches' in window)caches.delete(DD_CACHE).catch(()=>{});
     S.offline=false; S.cacheEm=0; S.falhaRede=null; S.sincronizadoEm=0; S.Uerro=false; S.cod = null; LS.del(K.cod); S.carregado = false; S.msgPortao = msg || ''; S.U = null; S.B=null; S.Bem=0;
     S.det.clear(); S.sel.clear(); S.ui.tabSel.clear(); plantaRevista.clear(); S.envio=null; S.promoEm=0;
     fecharFolhas(); render();
@@ -808,17 +848,17 @@
     if(!S.cod) return;
     if(S.promoCarregando) return S.promoCarregando;
     if(S.promoEm && Date.now() - S.promoEm < 300000) return;
-    const sessao=S.cod;
+    const geracao=S.geracao,sessao=S.cod;
     S.promoCarregando=(async()=>{
     try{
       const r = await rpc('corretor_promocoes', {p_codigo:sessao});
-      if(sessao!==S.cod || !Array.isArray(r?.itens))return;
+      if(geracao!==S.geracao||sessao!==S.cod || !Array.isArray(r?.itens))return;
       S.promoEm = Date.now(); aplicarPromo(r); LS.set(K_PROMO, JSON.stringify({em: Date.now(), r}));
       if(document.querySelector('dialog[open]')) return;
       const h = location.hash || '#/';
       if(/^#\/tabelas\//.test(h)) atualizarTabela(); else if(/^#\/p\//.test(h)) render(); else if(h === '#/' || h === '#') refrescar();
-    }catch(e){ promoDoCache(); }
-    finally{ S.promoCarregando = null; }
+    }catch(e){ if(geracao===S.geracao)promoDoCache(); }
+    finally{ if(geracao===S.geracao)S.promoCarregando = null; }
     })();
     return S.promoCarregando;
   }
@@ -1415,7 +1455,7 @@
     });
     const n = nFiltros(f);
     return '<header class="pg-cab"><div><h1 class="t-1">Imóveis</h1><p class="sub" id="imv-sub">' + esc(subtituloImoveis()) + '</p><div id="imv-fonte">' + fonteHtml('espelhos') + '</div></div>' +
-      '<div class="cab-acoes"><a class="btn btn-peq btn-fino" href="#/comparar">' + ICO.comparar + 'Comparar</a><div class="seg seg-ver" role="group" aria-label="Ver por">' + [['projetos', 'Projetos', ICO.grade], ['unidades', 'Unidades', ICO.lista]].map(x => '<button type="button" data-acao="f-ver" data-v="' + x[0] + '" aria-pressed="' + (f.ver === x[0]) + '">' + x[2] + x[1] + '</button>').join('') + '</div></div></header>' +
+      '<div class="cab-acoes"><button type="button" class="btn btn-peq btn-fino" data-acao="f35-favs">★ Favoritos</button><a class="btn btn-peq btn-fino" href="#/comparar">' + ICO.comparar + 'Comparar</a><div class="seg seg-ver" role="group" aria-label="Ver por">' + [['projetos', 'Projetos', ICO.grade], ['unidades', 'Unidades', ICO.lista]].map(x => '<button type="button" data-acao="f-ver" data-v="' + x[0] + '" aria-pressed="' + (f.ver === x[0]) + '">' + x[2] + x[1] + '</button>').join('') + '</div></div></header>' +
       '<div class="busca-linha"><label class="busca"><span class="sr">Buscar projeto, bairro, rua ou metrô</span>' + ICO.lupa +
       '<input id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="Projeto, bairro, rua ou metrô" value="' + esc(f.q) + '" data-input="q">' +
       '<button type="button" class="limpar" data-acao="limpar-q" aria-label="Limpar a busca"' + (f.q ? '' : ' hidden') + '>' + ICO.fechar + '</button></label>' +
@@ -1738,6 +1778,7 @@
   const CORES_FLUXO = ['#C8A24A', '#B08E42', '#9C7F3A', '#85703C', '#6E5F3A', '#5E5236'];
   function fluxoHtml(det, a, modo){
     const fx = fluxoDe(det, a, modo);
+    if(fx?.linhas?.some(l=>EspelhosEquipe.vencida(l,diaKey(Date.now()))))return '<p class="aviso erro" role="alert">Há vencimentos passados. Confira as condições atuais com a incorporadora.</p>';
     if(fx && fx.bloqueado) return '<p class="aviso erro" role="alert">' + esc(fx.aviso) + '</p>';
     if(!fx && modo==='pv' && precoU(a,'pv')) return '<p class="nota">Pagamento à vista de ' + esc(fmtV(precoU(a,'pv'))) + '.</p>';
     const corr = (det.info && det.info.fluxo && det.info.fluxo.correcao) || (det.dados.tabela && det.dados.tabela.correcao) || '';
@@ -1892,13 +1933,13 @@
     S.vistoProj = det && c !== undefined ? id + ':' + det.gerado_em + ':' + (c ? 1 : 0) : null;
     pos.push(() => carregarProjeto(id));
     if(!det || c === undefined) return migalha(p) + galeriaHtml(p, p.capa ? [{src: p.capa, t: window.FortalAcervo?.capas?.[p.id]?.t||'Imagem do empreendimento',interno:!!cfComum(p.id)}] : []) + '<div class="esqueleto" aria-busy="true"><div class="brilho" style="height:54px;width:70%"></div><div class="brilho" style="height:8px"></div><div class="brilho" style="height:180px"></div><p class="sub">Buscando os preços de hoje no espelho…</p></div>';
-    return projetoHtml(p, det, c);
+    return (cache.salvo?'<p class="aviso fino" role="status">Ficha salva no aparelho. Atualize a tabela antes de apresentar preços.</p>':'')+projetoHtml(p, det, c);
   }
   async function carregarProjeto(id){
     const alvo = '#/p/' + id;
     try{
       const [det, c] = await Promise.all([detalhe(id), fichaCentral(id)]);
-      if(location.hash !== alvo) return;
+      if(location.hash !== alvo||!S.cod||S.det.get(id)?.v!==det) return;
       if(S.vistoProj !== id + ':' + det.gerado_em + ':' + (c ? 1 : 0)) render();
     }catch(e){
       if(codigoInvalido(e)){ sair('Esse código não vale mais. Digite o código novo do time.'); return; }
@@ -1976,7 +2017,8 @@
       '<li><small>Entrega</small><b>' + esc(info.fase === 'pronto' ? 'Pronto para morar' : (mesAno(info.entrega) ? maiusc1(mesAno(info.entrega)) : (d.fase || 'A definir'))) + '</b></li>' +
       (info.vagas && info.vagas.r && info.vagas.r !== '?' ? '<li><small>Vaga</small><b>' + esc({todas: 'Todas com vaga', algumas: 'Algumas unidades', nenhuma: 'Sem vaga'}[info.vagas.r] || '') + '</b></li>' : '') +
       '<li><small>Livres</small><b class="num">' + esc(p.livres + ' de ' + p.total) + '</b></li></ul>';
-    let corpo = '';
+    const valores35=us.filter(a=>a[6]==='disponivel').map(a=>precoU(a,chave)).filter(v=>v>0);
+    let corpo = equipe35.acesso(p,null,chave,valores35.length?Math.min(...valores35):null);
     if(tipos.length){
       corpo += '<section class="sec" aria-labelledby="tip-t"><div class="sec-cab"><h2 class="t-2" id="tip-t">Unidades livres por tipologia</h2><a class="link-mais" href="#/tabelas/' + esc(p.id) + '">Ver todas ' + ICO.seta + '</a></div>' +
         '<div class="tab-tipos" role="table"><div class="tt-lin cab" role="row"><span role="columnheader">Tipologia</span><span role="columnheader">Livres</span><span role="columnheader">Metragem</span><span role="columnheader" class="dir">A partir de</span></div>' +
@@ -2502,7 +2544,9 @@
     const consulta=async id=>{
       const det=await detalhe(id,true);
       for(const it of itens.filter(x=>x.p===id)){
-        const a=(det?.dados?.unidades||[]).find(u=>String(u[0])===String(it.n));
+        const candidatas=(det?.dados?.unidades||[]).filter(u=>String(u[0])===String(it.n));
+        if(candidatas.length>1)falhaFx('Número de unidade duplicado. Confira a torre antes de enviar.');
+        const a=candidatas[0];
         const quem=(S.byId.get(id)?.nome||id)+' · '+it.n;
         if(!a || a[6]!=='disponivel') falhaFx(quem+' saiu da lista de disponíveis. Revise a seleção.');
         if(emConferencia(det,a))falhaFx(avisoArea);
@@ -3379,7 +3423,8 @@
     const cards = itens.length ? '<div class="cp-cards" style="--n:' + itens.length + '">' + itens.map((it, k) => cpCardHtml(it.m, ref, it.rot, it.x, cp, k)).join('') + '</div>' : '';
     const noEnvio = cpItensEnvio(cp);
     const barra = itens.length > 1 && noEnvio.length ? '<div class="barra-envio"><p><span><b class="num">' + noEnvio.length + '</b> ' + (noEnvio.length === 1 ? 'projeto' : 'projetos') + '</span><small>no envio, lado a lado</small></p><button type="button" class="btn btn-pri" data-acao="cp-mandar">' + ICO.enviar + '<span>Mandar<span class="so-largo"> pro cliente</span></span></button></div>' : '';
-    return cab + ctl + aviso + cards + barra;
+    const apresentar=noEnvio.length>=2&&noEnvio.length<=4?'<div class="e35-barra"><button type="button" class="btn btn-pri" data-acao="f35-comparar">Apresentar '+noEnvio.length+' opções</button></div>':'';
+    return cab + ctl + aviso + apresentar + cards + barra;
   }
   function cpItensEnvio(cp){
     const its = S.cpItens || [];
@@ -3539,6 +3584,7 @@
     const tab = det.dados.tabela || {}, corr = (det.info && det.info.fluxo && det.info.fluxo.correcao) || tab.correcao || '';
     const nota = corta([tab.regra_curta, corr].filter(Boolean).join(' ') || NOTA_VALOR, 400), rot = tab.nome ? nomeTabela(tab.nome) : '';
     const k = modo || chaveBase(det), tb = linhasDaTabela(det,a,k), fx=tb.fx;
+    if(fx?.linhas?.some(l=>EspelhosEquipe.vencida(l,diaKey(Date.now()))))falhaFx('Fluxo com vencimento passado. Confirme a condição vigente antes de compartilhar.');
     if(fx && fx.bloqueado) falhaFx('Unidade ' + a[0] + '. ' + fx.aviso + ' Para enviar só o preço, escolha “Só as unidades”.');
     if(tb.fluxo) return {base:'tabela',rotulo:corta(fx.rotulo+(rot ? ' · '+rot : ''),90),total:tb.total,linhas:linhasDe(tb.ls),nota:corta([fx.aviso,nota].filter(Boolean).join(' '),400)};
     const v = precoU(a,k);
@@ -4350,7 +4396,7 @@
       case 'recarregar': render(); break;
       case 'tentar':
         el.disabled=true;el.textContent='Atualizando…';
-        carregar('inicio').finally(()=>{if(el.isConnected){el.disabled=false;el.textContent='Tentar novamente';}});
+        reporCapas(true);carregar('inicio').finally(()=>{if(el.isConnected){el.disabled=false;el.textContent='Tentar novamente';}});
         break;
       case 'voltar': if(history.length > 1 && S.veioDeDentro){ ev.preventDefault(); history.back(); } break;
       case 'fechar-folha': { const d = el.closest('dialog'); if(d) d.close(); break; }
@@ -5235,21 +5281,25 @@
     if(!S.cod) return Promise.resolve(null);
     if(AV.carregando) return AV.carregando;
     if(!forcar && AV.buscas && Date.now() - AV.buscasEm < 30000) return Promise.resolve(AV.buscas);
+    const geracao=S.geracao;
     AV.carregando = (async () => {
       try{
         const ep = (await avEndpoint()) || LS.get(AV_K.ep) || null;
+        if(geracao!==S.geracao)return null;
         AV.ep = ep;
         if(!ep){ AV.buscas = []; AV.resumo8 = null; }
         else{
           const r = await rpc('meus_avisos', {p_codigo: S.cod, p_endpoint: ep});
+          if(geracao!==S.geracao)return null;
           AV.buscas = r && Array.isArray(r.buscas) ? r.buscas.filter(b => b && b.id != null) : [];
           AV.resumo8 = !!(r && r.resumo);
         }
         AV.buscasEm = Date.now(); AV.erroBuscas = false; AV.memo = null;
       }catch(e){
+        if(geracao!==S.geracao)return null;
         if(codigoInvalido(e)){ sair(AV_CODIGO); return null; }
         AV.erroBuscas = true;
-      }finally{ AV.carregando = null; }
+      }finally{ if(geracao===S.geracao)AV.carregando = null; }
       avContador();
       return AV.buscas;
     })();
@@ -5789,9 +5839,10 @@
   ROTAS.push([/^#\/enviadas$/, 'enviadas', () => enTela()]);
   function enTela(){
     EN.excluir = null;
-    pos.push(() => enCarregar());
+    pos.push(() => enCarregar());pos.push(equipe35.retomar);
     return '<header class="pg-cab"><div><h1 class="t-1">Enviadas</h1><p class="sub">O que você mandou deste aparelho e quem abriu.</p></div>' +
       '<button type="button" class="btn btn-peq btn-pri" data-acao="vit-abrir">' + ICO.enviar + 'Mandar a vitrine</button></header>' +
+      '<section class="e35-bloco" id="retomar35" aria-label="Retomar hoje"></section>'+
       '<div id="en-push"></div><div id="en-genio">' + enGenioHtml() + '</div>' +
       '<div class="busca-linha" id="en-busca"' + (enItens().length > 5 || EN.q ? '' : ' hidden') + '><label class="busca"><span class="sr">Buscar cliente ou projeto</span>' + ICO.lupa +
       '<input id="en-q" type="search" autocomplete="off" placeholder="Cliente ou projeto" value="' + esc(EN.q) + '" data-input="en-q"></label></div>' +
@@ -5801,6 +5852,7 @@
     enAvisoPush();
     if(EN.em){ enPintar(); if(!forcar && Date.now() - EN.em < 20000){ enConferirGenio().then(() => { if(avNaTela('#/enviadas')) enPintarGenio(); }); return Promise.resolve(); } }
     if(EN.carregando) return EN.carregando;
+    const g=S.geracao;
     EN.carregando = (async () => {
       try{
         const ep = await avAte(avEndpoint(), 1600), d = dono();
@@ -5808,6 +5860,7 @@
           rpc('meus_links', {p_codigo: S.cod, p_dono: d, p_endpoint: ep || null}).catch(() => null),
           rpc('meus_links_mercado', {p_codigo: S.cod, p_dono: d}).catch(() => null),
           rpc('minhas_vitrines', {p_codigo: S.cod, p_dono: d, p_endpoint: ep || null}).catch(() => null)]);
+        if(g!==S.geracao||d!==dono())return;
         if(Array.isArray(vt)) EN.vit = vt;
         EN.sel = Array.isArray(s) ? s : []; if(Array.isArray(l)) EN.fic = l; if(Array.isArray(m)) EN.mer = m;
         EN.em = Date.now(); EN.erro = false;
@@ -5816,10 +5869,11 @@
         const pids = [...new Set(EN.fic.map(x => x && x.projeto).filter(id => id && !S.centralV.has(id)))];
         if(pids.length) await avAte(Promise.all(pids.map(id => fichaCentral(id))), 2500);
       }catch(e){
+        if(g!==S.geracao)return;
         if(codigoInvalido(e)){ sair(AV_CODIGO); return; }
         EN.erro = true;
-      }finally{ EN.carregando = null; }
-      if(!avNaTela('#/enviadas')) return;
+      }finally{ if(g===S.geracao)EN.carregando = null; }
+      if(g!==S.geracao||!avNaTela('#/enviadas')) return;
       enPintar();
       await enConferirGenio();
       if(avNaTela('#/enviadas')) enPintarGenio();
@@ -5977,8 +6031,9 @@
   // passam a aparecer aqui. Sem a função no servidor (404), o quadro fica escondido.
   async function enConferirGenio(){
     if(EN.genio !== null || !S.cod) return;
-    try{ await rpc('vinculo_status', {p_codigo: S.cod, p_dono: dono(), p_vinculo: '-'}); EN.genio = true; }
-    catch(e){ if(e && e.status) EN.genio = e.status !== 404; }
+    const g=S.geracao;
+    try{ await rpc('vinculo_status', {p_codigo: S.cod, p_dono: dono(), p_vinculo: '-'}); if(g===S.geracao)EN.genio = true; }
+    catch(e){ if(g===S.geracao&&e && e.status) EN.genio = e.status !== 404; }
   }
   function enPintarGenio(){ const box = $('#en-genio'); if(box) box.innerHTML = enGenioHtml(); }
   function enGenioHtml(){
@@ -5991,20 +6046,24 @@
         '<button type="button" class="btn" data-acao="en-gcopiar">' + ICO.copiar + 'Copiar</button></div><p class="nota" role="status">Esperando o Gênio confirmar…</p></section>';
     }
     if(EN.genio !== true) return '';
-    if(LS.get(AV_K.genio) === '1') return '<div class="aviso av-aviso en-genio">' + ICO.ok + '<div><p>Ligado ao Gênio: o que ele manda para você no WhatsApp aparece aqui, com a marca <span class="en-tag">Gênio</span>.</p>' +
+    if(LS.get(AV_K.genio) === '1') return '<div class="aviso av-aviso en-genio">' + ICO.ok + '<div><p>Vínculo registrado neste aparelho. Consulte o Gênio para confirmar. Links recebidos aparecem com a marca <span class="en-tag">Gênio</span>.</p>' +
       '<button type="button" class="link-mais" data-acao="en-genio">Ligar de novo</button></div></div>';
     return '<section class="caixa en-genio" aria-labelledby="en-g-t"><h2 class="t-3" id="en-g-t">Gênio no WhatsApp</h2><p class="texto-2">Os links que o Gênio manda no WhatsApp também podem aparecer aqui, com o aviso de quando o cliente abre.</p>' +
       '<button type="button" class="btn" data-acao="en-genio">Ligar ao Gênio</button></section>';
   }
   ACOES_X['en-genio'] = async el => {
+    const g=S.geracao;
     el.disabled = true;
     try{
       const ep = await avAte(avEndpoint(), 1600);
+      if(g!==S.geracao)return;
       const r = await rpc('vinculo_criar', {p_codigo: S.cod, p_dono: dono(), p_endpoint: ep || null});
+      if(g!==S.geracao)return;
       if(!r || !r.codigo) throw new Error('vinculo sem código');
       EN.vinc = {codigo: String(r.codigo), ate: Date.now() + 15 * 60e3, n: 0, fim: false, wa: avGenioWa(CFG.genio) || avGenioWa(r.whats || r.wa || r.numero)};
       enPintarGenio(); enEsperarGenio(EN.vinc);
     }catch(e){
+      if(g!==S.geracao)return;
       el.disabled = false;
       if(codigoInvalido(e)){ sair(AV_CODIGO); return; }
       if(e && e.status === 404){ EN.genio = false; enPintarGenio(); toast('A ligação com o Gênio ainda não está ativa.'); return; }
@@ -6018,11 +6077,12 @@
       if(EN.vinc !== v || !S.cod) return;
       try{
         const r = await rpc('vinculo_status', {p_codigo: S.cod, p_dono: dono(), p_vinculo: v.codigo});
+        if(EN.vinc!==v||!S.cod)return;
         if(r && r.usado){
           v.fim = true; EN.vinc = null; EN.em = 0; LS.set(AV_K.genio, '1');
           const k = +r.movidos || 0;
           toast('Pronto: o Gênio está ligado a este aparelho' + (k ? ' e ' + (k === 1 ? '1 link dele veio' : k + ' links dele vieram') + ' para cá.' : '.'), 5500);
-          if(avNaTela('#/enviadas')){ enPintarGenio(); enCarregar(true); }
+          if(avNaTela('#/enviadas')){ enPintarGenio(); enCarregar(true); equipe35.retomar(); }
           return;
         }
       }catch(e){}
@@ -8877,10 +8937,11 @@
     if(!S.cod) return null;
     if(S.Bcarregando) return S.Bcarregando;
     if(S.B && !forcar && Date.now() - S.Bem < 300000) return S.B;
+    const geracao=S.geracao;
     S.Bcarregando = (async () => {
       try{
         const sessao=S.cod, r = await rpc('corretor_bolso', {p_codigo:sessao},40000), mapa=new Map();
-        if(S.cod!==sessao) return null;
+        if(geracao!==S.geracao||S.cod!==sessao) return null;
         for(const pid in (r.u || {})){
           const m = new Map();
           for(const lin of String(r.u[pid]).split(';')){
@@ -8891,8 +8952,8 @@
           mapa.set(pid, m);
         }
         S.B = mapa; S.Bem = Date.now(); S.Berro = false; pendurarBolso();
-      }catch(e){ if(codigoInvalido(e)){ sair('Esse código não vale mais. Digite o código novo do time.'); return null; } S.B=null; S.Berro = true; S.Bfalhou = Date.now(); }
-      finally{ S.Bcarregando = null; }
+      }catch(e){ if(geracao!==S.geracao)return null; if(codigoInvalido(e)){ sair('Esse código não vale mais. Digite o código novo do time.'); return null; } S.B=null; S.Berro = true; S.Bfalhou = Date.now(); }
+      finally{ if(geracao===S.geracao)S.Bcarregando = null; }
       if(location.hash === '#/imoveis' && !document.querySelector('dialog[open]:not(#folha-filtros)')) atualizarImoveis();
       return S.B;
     })();
@@ -8971,10 +9032,13 @@
   const DD_MAX = 20;
   const ddReq = k => new Request(ESP + '__dados__/' + encodeURIComponent(k));
   async function ddGuardar(k, v){
+    const geracao=S.geracao;
     try{
       if(!('caches' in window)) return;
       const c = await caches.open(DD_CACHE);
+      if(geracao!==S.geracao)return;
       await c.put(ddReq(k), new Response(JSON.stringify(v,(key,x)=>key==='previa'&&typeof x==='string'&&x.startsWith('/9j/')?undefined:x), {headers: {'content-type': 'application/json'}}));
+      if(geracao!==S.geracao)return;
       let idx = []; try{ idx = JSON.parse(LS.get('espelhos-dados-idx') || '[]'); }catch(e){}
       idx = idx.filter(x => x && x.k !== k); idx.push({k, em: Date.now()});
       const proj = idx.filter(x => /^p-/.test(x.k));
@@ -8999,14 +9063,16 @@
       if(sessao!==S.cod)throw new Error('sessao_alterada');
       if(S.offline && salvo?.id===id && salvo.dados){
         qcLimpar(salvo); FortalPlantas.complementar(id,salvo.info,true);
-        promoNoDet(id,salvo); S.det.set(id,{v:salvo,em:0});DD.sig.delete(id);
+        promoNoDet(id,salvo); S.det.set(id,{v:salvo,em:0,salvo:true});DD.sig.delete(id);
         return salvo;
       }
     }
+    const geracao=S.geracao;
     const r = _detalheDD(id, forcar);
     if(!r || typeof r.then !== 'function') return r;   // já estava na memória
     return r.then(v => {
-      if(v && v.dados){
+      if(geracao!==S.geracao||S.det.get(id)?.v!==v)throw Error('leitura_superada');
+      if(v && v.dados && !S.det.get(id).salvo && S.det.get(id).em>0){
         DD.sig.set(id, ddSig(id));
         const us = ddUnSig(v), g = DD.gravado.get(id);
         if(!g || g.us !== us || Date.now() - g.em > 5 * 60e3){ DD.gravado.set(id, {us, em: Date.now()}); ddGuardar('p-' + id, v); }
@@ -9014,9 +9080,9 @@
       }
       return v;
     }, async e => {
-      if(forcar || codigoInvalido(e)) throw e;
+      if(forcar || codigoInvalido(e)||e.message==='leitura_superada'||geracao!==S.geracao) throw e;
       const v = await ddLer('p-' + id);
-      if(sessao===S.cod&&v?.id===id&&v.dados){ qcLimpar(v);FortalPlantas.complementar(id,v.info,true);promoNoDet(id, v); S.det.set(id, {v, em: Date.now() - 50000}); return v; }
+      if(sessao===S.cod&&geracao===S.geracao&&!S.det.has(id)&&v?.id===id&&v.dados){ qcLimpar(v);FortalPlantas.complementar(id,v.info,true);promoNoDet(id, v); S.det.set(id, {v, em:0,salvo:true}); return v; }
       throw e;
     });
   };
@@ -9025,6 +9091,7 @@
     if(DD.fotosPedidas.has(id) || !(i.drive && i.drive.fotos) || !Array.isArray(i.fotos) || i.fotos.length < 6 || !S.cod) return;
     DD.fotosPedidas.add(id);
     rpc('projeto_fotos', {p_codigo: S.cod, p_id: id}).then(r => {
+      if(S.det.get(id)?.v!==v)return;
       const novas = r && Array.isArray(r.fotos) ? r.fotos.filter(f => f && urlImg(f.u)) : [];
       const ch = S.det.get(id), alvo = ch && ch.v; if(!alvo || !novas.length) return;
       const tem = new Set((alvo.fotos || []).map(f => f && original(urlImg(f.u) || '')));
@@ -9040,13 +9107,14 @@
   aplicarUnidades = function(r){
     _aplicarUnidadesDD(r);
     const g = DD.gravado.get('u');
-    if(!g || g.v !== r.versao || Date.now() - g.em > 10 * 60e3){ DD.gravado.set('u', {v: r.versao, em: Date.now()}); ddGuardar('u', r); }
+    if(!g || g.v !== r.versao || Date.now() - g.em > 10 * 60e3){ DD.gravado.set('u', {v: r.versao, em: Date.now()}); ddGuardar('u',{...r,salvoEm:S.Uem}); }
   };
   async function recuperarUnidadesSalvas(sessao){
+    const geracao=S.geracao;
     if(!sessao||S.U||!S.carregado)return;
     const c=await ddLer('u');
-    if(sessao!==S.cod||S.U||!(S.offline||S.Uerro)||!c?.u||typeof c.u!=='object')return;
-    _aplicarUnidadesDD(c); S.Uerro=true; S.Uem=0;
+    if(geracao!==S.geracao||sessao!==S.cod||S.U||!(S.offline||S.Uerro)||!c?.u||typeof c.u!=='object')return;
+    _aplicarUnidadesDD(c); S.UcacheEm=Number(c.salvoEm)||0; S.Uerro=true; S.Uem=0;
     sincronizarFaixa();
     if(/^#\/comparar/.test(location.hash)&&$('#cp-sem-unidades'))render();
     if(location.hash==='#/imoveis'&&!document.querySelector('dialog[open]:not(#folha-filtros)'))atualizarImoveis();
@@ -10189,6 +10257,7 @@
       calcular();
     });
     carregar(); calcular();
+    window.FortalGuel?.iniciar({d,p,det,el,unidade,modoTabela,precosCampos,precoU,fluxoDe,fxQuando,ROT_FLUXO,persAtual,persDe,erroPers,iaNumero,iaRendimento,gradeDivergente,emConferencia,feAberto,detalhe,projetos:S.byId,calcular,esc});
   }
   ACOES_X['ia-sim'] = el => iaAtender('', {acao:'sim', id:el.dataset.p, n:el.dataset.n}, el.closest('#folha-un'));
   ACOES_X['ia-sim-voltar'] = el => abrirUnidadeEsp(el.dataset.p, el.dataset.n);
@@ -10703,6 +10772,9 @@
         if(noIndice && !st.semBolso && !orcamento(S.B?.get(p.id)?.get(n))){
           flags.push('sembo');avisos.push('Sem condição para busca por orçamento.');
         }
+        if(noIndice)for(const nota of EspelhosEquipe.comparar(noIndice,areaU(a),exDe(a))){
+          flags.push('indice');avisos.push(nota+' na lista de busca.');
+        }
         const planta=centralFalhou?'Central indisponível':plDescricao(pl);
         if(centralFalhou||pl?.duvida){flags.push('alertapl');if(pl?.motivo)avisos.push(pl.motivo);}
         else if(!pl){flags.push('sempl');avisos.push(plConsulta(det,c,a).motivo);}
@@ -10869,7 +10941,7 @@
     };
 
     // Centro de qualidade. A leitura em lotes é exclusiva da gestão, sem cache persistente.
-    const qcTipos={todos:'Todos',semplanta:'Sem imagem de planta',sempreco:'Sem preço',falta:'Sem vínculo',revisar:'Revisar planta',ref:'Com referência',semfx:'Fluxo pendente',sembook:'Sem book',semficha:'Sem ficha em arquivo',semmemorial:'Sem memorial',semregistro:'Sem matrícula ou RI',semconvencao:'Sem convenção',semfoto:'Sem galeria',semdoc:'Sem doc. técnico',alerta:'Validar documentos',paginas:'PDF por página',conflitos:'Divergência no PDF',pronto:'Plantas exatas'};
+    const qcTipos={todos:'Todos',div35:'Conciliação pendente',semarea:'Sem área',semplanta:'Sem imagem de planta',sempreco:'Sem preço',falta:'Sem vínculo',revisar:'Revisar planta',ref:'Com referência',semfx:'Fluxo pendente',sembook:'Sem book',semficha:'Sem ficha em arquivo',semmemorial:'Sem memorial',semregistro:'Sem matrícula ou RI',semconvencao:'Sem convenção',semfoto:'Sem galeria',semdoc:'Sem doc. técnico',alerta:'Validar documentos',paginas:'PDF por página',conflitos:'Divergência no PDF',pronto:'Plantas exatas'};
     function qcResumo(a,p,c){
       const det=qcLimpar(a),us=det.dados.unidades;
       FortalPlantas.complementar(det.id,det.info,true);
@@ -10891,7 +10963,10 @@
       o.semplanta=!o.imagens&&!o.previas;o.sempreco=o.sempr>0;
       o.conflitos=ls.filter(a=>indice.some(r=>r.alerta&&confereFonte(det,r,a[0]))).length;
       if(o.conflitos){o.alerta=true;o.avisos.push('Divergência no PDF em '+plural(o.conflitos,'unidade livre','unidades livres'));}
-      o.pronto=!o.alerta&&o.livres>0&&o.exa===o.livres;
+      const conc=EspelhosEquipe.reconciliar(det,S.U?.get(p.id)||[],{areaU,exDe,precosCampos,precoU,fluxoDe,gradeDivergente,emConferencia,hoje:diaKey(Date.now())});
+      o.semarea=ls.filter(a=>!(areaU(a)>0)).length;o.ofertas=conc.ofertas;o.pendentes=conc.pendentes;o.extras=conc.extras;o.linhas35=conc.linhas;
+      o.div35=o.extras+o.pendentes>0||o.livres!==p.livres;
+      o.pronto=!o.alerta&&!o.div35&&o.livres>0&&o.exa===o.livres;
       const itens=[o.imagens>0||o.previas>0,!o.sembook,!o.semfoto,!o.semdoc&&!o.alerta];
       o.nota=itens.filter(Boolean).length;
       o.tarefa=o.conflitos?'Conferir divergências em '+plural(o.conflitos,'unidade livre','unidades livres'):o.alerta?'Conferir o documento sinalizado':!o.livres?'Sem estoque livre':o.falta?(o.imagens?'Vincular modelos por andar e final':'Solicitar plantas e mapa de finais'):o.revisar?'Validar plantas sugeridas':o.sempr?'Conferir a tabela de preços':o.semfx?'Solicitar condições de pagamento':o.ref?'Confirmar as referências':o.sembook?'Obter o book':o.semfoto?'Completar a galeria':o.semdoc?'Conferir documentação':'Acompanhar a próxima tabela';
@@ -10949,7 +11024,7 @@
     function qcExibir(){
       const box=$('#au-lista');if(!box||!liberado())return;
       const ls=qcFiltradas(),total=k=>ls.reduce((n,x)=>n+(x.qc[k]||0),0);
-      box.innerHTML=botoes(qcTipos,'qc-tipo',st.qf||'todos')+'<div class="au-top"><b>'+numero(ls.length)+' projetos no filtro</b><button class="btn btn-peq" data-acao="au-csv" data-v="materiais" '+(ls.length?'':'disabled')+'>Exportar materiais</button></div>'+
+      box.innerHTML='<section class="e35-bloco"><h3 class="t-3">Conciliação das unidades livres</h3><div class="au-numeros">'+col('Sem área',total('semarea'))+col('Sem preço',total('sempr'))+col('Modalidades com preço',total('ofertas'))+col('Unidades a revisar',total('pendentes'))+col('Só no índice',total('extras'))+'</div><p class="nota">Compara estoque, área e preço com a lista de busca. Revisa os totais e os vencimentos de cada modalidade. A cobertura documental é avaliada separadamente.</p><button class="btn btn-peq" data-acao="qc-csv35">Exportar divergências por unidade</button></section>'+botoes(qcTipos,'qc-tipo',st.qf||'todos')+'<div class="au-top"><b>'+numero(ls.length)+' projetos no filtro</b><button class="btn btn-peq" data-acao="au-csv" data-v="materiais" '+(ls.length?'':'disabled')+'>Exportar materiais</button></div>'+
         '<div class="au-numeros">'+col('Compatíveis',total('exa'))+col('Referências',total('ref'))+col('A revisar',total('revisar'))+col('Sem vínculo',total('falta'))+col('Sem fluxo no índice',st.semBolso?null:total('semfx'))+'</div>'+
         '<p class="nota">Os quatro grupos são plantas, fotos, book e documentos sem alerta. Um arquivo listado pode estar desatualizado. Confira a unidade e a versão antes de compartilhar. Os filtros indicam itens a localizar conforme a fase do projeto.</p>'+
         ls.slice(0,st.vis).map(p=>{const o=p.qc;
@@ -10958,10 +11033,20 @@
             '<span class="qc-itens"><b>'+numero(o.exa)+' compatíveis · '+numero(o.ref)+' referências</b><small>'+numero(o.revisar)+' a revisar · '+numero(o.falta)+' sem vínculo</small><small>'+numero(o.sempr)+' sem preço · '+numero(o.semfx)+' sem fluxo no índice</small></span></button>';
         }).join('')+(ls.length>st.vis?'<button class="btn" data-acao="au-mais">Mostrar mais projetos</button>':'');
     }
+    ACOES_X['qc-csv35']=async()=>{
+      if(!liberado()||!await ehAdmin(true)||!liberado())return;
+      const linhas=[['Projeto','Unidade','Conferir']];
+      for(const p of qcFiltradas()){
+        if(p.qc.livres!==p.livres)linhas.push([p.nome,'','Contagem de livres diferente do resumo']);
+        for(const l of p.qc.linhas35)linhas.push([p.nome,l.n,l.notas.join(' · ')]);
+      }
+      const cel=v=>'"'+String(v??'').replace(/^(\s*[=+@-])/,"'$1").replace(/"/g,'""')+'"';
+      salvarBlob(new Blob(['\ufeff'+linhas.map(l=>l.map(cel).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}),'conciliacao-'+diaKey(Date.now())+'.csv');
+    };
     function qcCSV(){
-      const dados=[['Projeto','Incorporadora','Bairro','ID','Livres','Grupos com material (de 4)','Plantas na ficha','Galeria','Book em arquivo','Documento técnico ou jurídico','Ficha técnica em arquivo','Memorial','Matrícula ou RI','Convenção','Alerta documental','Vídeo ou tour','Plantas compatíveis','Referências','Revisar','Sem vínculo','Sem preço','Sem fluxo no índice','Referências por página','Prévias internas','Livres com divergência documental','Próxima ação']];
+      const dados=[['Projeto','Incorporadora','Bairro','ID','Livres','Grupos com material (de 4)','Plantas na ficha','Galeria','Book em arquivo','Documento técnico ou jurídico','Ficha técnica em arquivo','Memorial','Matrícula ou RI','Convenção','Alerta documental','Vídeo ou tour','Plantas compatíveis','Referências','Revisar','Sem vínculo','Sem preço','Sem fluxo no índice','Referências por página','Prévias internas','Livres com divergência documental','Sem área','Modalidades com preço','Unidades a revisar','Só no índice','Próxima ação']];
       const sn=b=>b?'Sim':'Não';
-      for(const p of qcFiltradas()){const o=p.qc;dados.push([p.nome,p.c,p.bairro,p.id,o.livres,o.nota,o.imagens,sn(!o.semfoto),sn(!o.sembook),sn(!o.semdoc),sn(!o.semficha),sn(!o.semmemorial),sn(!o.semregistro),sn(!o.semconvencao),o.avisos.join(' · '),sn(o.video),o.exa,o.ref,o.revisar,o.falta,o.sempr,o.semfx??'Indisponível',o.paginas,o.previas,o.conflitos,o.tarefa]);}
+      for(const p of qcFiltradas()){const o=p.qc;dados.push([p.nome,p.c,p.bairro,p.id,o.livres,o.nota,o.imagens,sn(!o.semfoto),sn(!o.sembook),sn(!o.semdoc),sn(!o.semficha),sn(!o.semmemorial),sn(!o.semregistro),sn(!o.semconvencao),o.avisos.join(' · '),sn(o.video),o.exa,o.ref,o.revisar,o.falta,o.sempr,o.semfx??'Indisponível',o.paginas,o.previas,o.conflitos,o.semarea,o.ofertas,o.pendentes,o.extras,o.tarefa]);}
       const quoted=v=>'"'+String(v??'').replace(/^(\s*[=+\-@])/,"'$1").replace(/"/g,'""')+'"';
       salvarBlob(new Blob(['\ufeff'+dados.map(r=>r.map(quoted).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}),'materiais-'+diaKey(Date.now())+'.csv');
     }
@@ -10982,10 +11067,11 @@
         for(let i=0;i<pendentes.length;i+=lote){
           if(!valida())return;
           const bloco=pendentes.slice(i,i+lote),ids=bloco.map(p=>p.id);
-          const resp=await rpc('espelhos_qualidade',{p_codigo:cod,p_ids:ids},45000);
+          const resp=await rpc('espelhos_conciliacao',{p_codigo:cod,p_ids:ids},45000);
           if(!valida())return;
           if(resp?.erro==='so_admin'){negar();return;}
           if(!Array.isArray(resp?.itens)||resp.itens.length!==ids.length)throw Error('lote');
+          if(resp.itens.some(a=>!a?.conciliar||!Array.isArray(a.dados?.unidades)))throw Error('conciliação incompleta');
           const itens=new Map(resp.itens.map(a=>[a.id,a]));
           for(const p of bloco){
             if(!valida())return;
@@ -11272,7 +11358,7 @@
     const add=f=>{const key=new URL(original(f.src),location.href).href;if(!f.src||vistos.has(key))return;vistos.add(key);itens.push(f);};
     if(cfComum(p.id))add({src:cap.u,t:cap.t+' · consulta interna',interno:true});
     if(window.FortalAcervo?.separarFase?.includes(p.id)){
-      for(const src of qcLista(cap?.reservas))add({src,interno:true,t:(p.id.endsWith('maira')?'Portaria':'Piscina')+' · consulta interna'});
+      for(const src of qcLista(cap?.reservas))add({src,interno:true,t:(cap.fontesReservas?.[src]?.t||(p.id.endsWith('maira')?'Portaria':'Imagem de referência'))+' · consulta interna'});
     }else for(const f of imagens)add(f);
     for(const f of qcLista(window.FortalAcervo?.fotosInternas?.[p.id]))
       add({src:urlImg(f.u),t:f.t+' · '+f.fonte+' · consulta interna',interno:true});
@@ -11546,17 +11632,16 @@
       controle.carregar(det,c,estado.lista,mostrar);
       if(det?.dados&&det.id===p.id){
         const {docs}=qcMateriais(p,det,c);
-        const publicos=docs.filter(x=>{
-          const u=new URL(x.u);
-          return (/\.pdf$/i.test(u.pathname)&&!u.search&&((u.origin===location.origin&&u.pathname.startsWith('/espelhos/'))||['hub.eztec.com.br','files.grupometrocasa.com'].includes(u.hostname))&&x.k==='book');
-        }).slice(0,5);
+        const publicos=docs.filter(x=>EspelhosEquipe.pdfPublico(x,location.origin,cfExtras(p.id))).slice(0,8);
         const arqs=$('#qc-pdfs',d);
         publicos.forEach((x,i)=>{
           const btn=document.createElement('button');btn.type='button';btn.className='btn btn-peq';btn.textContent='Ler '+x.t;
           btn.onclick=()=>lerPdf(async()=>{const response=await fetch(x.u,{credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(20000)});
             if(!response.ok||Number(response.headers.get('content-length'))>26214400)throw Error('arquivo');
-            return response.arrayBuffer();},'Book do projeto '+(i+1));
-          arqs.append(btn);
+            return response.arrayBuffer();},qcTexto(x.t,130)||'Documento do projeto '+(i+1));
+          const fonte=document.createElement('a');fonte.href=x.u;fonte.target='_blank';fonte.rel='noopener noreferrer';fonte.className='link-mais';
+          fonte.textContent='Abrir PDF original ↗';fonte.setAttribute('aria-label','Abrir PDF original de '+x.t);
+          const grupo=document.createElement('div');grupo.className='e35-barra';grupo.append(btn,fonte);arqs.append(grupo);
         });
       }
     })().catch(()=>{estado.falha=true;}).finally(()=>{estado.pendente=false;if(ativo())mostrar();});
@@ -11690,6 +11775,24 @@
       const tabela=[['Projeto','Construtora','Bairro',...colunas],...selecionadas(t).map(x=>[x.nome,x.inc,x.bairro,...(t.aud?[x.livres,data(x.tab),x.sempr,x.fx,x.semfx,x.alteradas,x.mov,x.sai,x.volta,notas(x).join(' • ')]:Object.keys(metricas).map(k=>x[k]))])];
       salvarBlob(new Blob(['\ufeff'+tabela.map(a=>a.map(campo).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}),'espelhos-'+(t.aud?'pendencias':'desempenho')+'-'+dias+'d-'+diaKey(Date.now())+'.csv');
     }
+    async function conversao(t,periodo){
+      const kpi=(rot,v)=>'<div><span>'+esc(rot)+'</span><strong>'+esc(v)+'</strong></div>';
+      const alvo=$('#e35-conversao',t.box);
+      if(!alvo||!valido(t)||S.admin!==true)return;
+      try{
+        const r=await rpc('espelhos_conversao_35',{p_codigo:t.cod,p_dias:periodo},18000);
+        if(!alvo.isConnected||!valido(t)||S.admin!==true||periodo!==dias)return;
+        if(!r||r.erro||!Array.isArray(r.itens))throw Error();
+        const nomes=new Map(t.base.map(x=>[x.id,x.nome]));
+        const registros=r.itens.filter(x=>x.agendadas||x.baixas).sort((a,b)=>b.vendas-a.vendas||b.agendadas-a.agendadas||b.baixas-a.baixas);
+        const indicadores=[['Agendamentos',r.total],['Com visita no CRM',r.crm],['Comparecimentos',r.visitas],['Propostas',r.propostas],['Vendas registradas',r.vendas],['Visita → venda',perc(r.presenca_venda,r.visitas)]];
+        alvo.innerHTML='<h2 class="t-2">Gênio e CRM</h2><div class="g33-kpis">'+indicadores.map(([k,v])=>kpi(k,typeof v==='string'?v:numerar(v))).join('')+'</div>'+
+          '<p class="nota">Agendamentos criados no período e seus resultados. '+numerar(r.nao_identificados)+' sem projeto confirmado entram apenas nos totais. Baixas no espelho podem incluir vendas de outras empresas.</p>'+
+          '<p>'+numerar(r.links)+' links criados · '+numerar(r.abertos)+' abertos · '+numerar(r.reabertos)+' reabertos</p>'+
+          '<details><summary>Resultados por projeto</summary><div class="e35-tabela"><table><thead><tr><th>Projeto</th><th>Agend.</th><th>CRM</th><th>Visitas</th><th>Propostas</th><th>Vendas</th><th>Baixas</th></tr></thead><tbody>'+
+          registros.map(x=>'<tr><th>'+esc(nomes.get(x.id)||x.id)+'</th>'+['agendadas','crm','visitas','propostas','vendas','baixas'].map(k=>'<td>'+numerar(x[k])+'</td>').join('')+'</tr>').join('')+'</tbody></table></div></details>';
+      }catch{if(alvo.isConnected&&valido(t))alvo.textContent='Dados de conversão indisponíveis. Atualize o painel para tentar novamente.';}
+    }
     async function carregar(box,prev){
       if(!box||!rota())return;
       const cod=S.cod,token=++vez,ativo=()=>vez===token&&rota()&&box.isConnected&&S.cod===cod;
@@ -11703,6 +11806,11 @@
         S.admin=true;atualizarNavX();
         const t=estado={cod,box,aud,base:preparar(d),k:prev?.k||(aud?'risco':'links'),f:prev?.f||'pend',pesq:prev?.pesq||'',q:prev?.q||'',n:prev?.n||20};
         painel(t,d);
+        if(!aud){
+          const bloco=document.createElement('section');bloco.id='e35-conversao';bloco.className='e35-bloco';
+          bloco.textContent='Conferindo os resultados do Gênio e do CRM…';
+          $('.g33-kpis',box).after(bloco);conversao(t,dias);
+        }
       }catch(e){if(ativo()){estado=null;box.innerHTML='<p class="aviso fino">Não foi possível ler os indicadores.</p><button class="btn">Tentar novamente</button>';$('button',box).onclick=()=>carregar(box);}}
     }
     MAIS_X.push({aba:'gestao',href:h,rotulo:'Gestão',desc:'Consultas, propostas, links e monitor da carteira',ico:svg('<path d="M3 4v16h18M7 15v-3m5 3V5m5 10V9"/>',1.8),lateral:true,quando:()=>S.admin===true&&!!S.cod});
@@ -11971,7 +12079,8 @@
       const h = anterior(p,det,c,a);
       if(emConferencia(det,a)||a[6] !== 'disponivel' || !precosCampos(det).some(x=>precoU(a,x.k)) || gradeDivergente(det,a)) return h;
       const botao = '<button class="btn p3-abrir" type="button" data-acao="p3-abrir" data-id="'+esc(p.id)+'" data-n="'+esc(a[0])+'">'+ICO.arquivo+'Proposta em PDF</button>';
-      return h.replace('<dl class="un-fatos">',m=>botao+m);
+      const k35=modoTabela(p,det);
+      return h.replace('<dl class="un-fatos">',m=>botao+equipe35.acesso(p,a[0],k35,precoU(a,k35))+m);
     };
 
     const dinheiro = v => esc(BRL2(Math.round(v*100)/100));
@@ -12002,6 +12111,7 @@
           '</tbody><tfoot><tr><td colspan="2">Total</td><td>'+dinheiro(v.total)+'</td></tr></tfoot></table><p>'+esc(v.nota)+'</p>'};
       }
       const {det,a}=o, fx=fluxoDe(det,a,k);
+      if(fx?.linhas?.some(l=>EspelhosEquipe.vencida(l,diaKey(Date.now()))))return {erro:'Há vencimentos anteriores à consulta. Atualize o fluxo antes de imprimir.'};
       if(fx?.bloqueado) return {erro:'Há divergência no fluxo. Confira a tabela ou selecione outra modalidade.'};
       if(k==='pv') return {h:'<h3>Pagamento à vista</h3><p>Parcela única de '+dinheiro(precoU(a,k))+'.</p>'};
       if(!fx?.linhas?.length || fx.aprox) return {h:'<h3>Condições de pagamento</h3><p>Somente o preço está disponível. Entrada, parcelas e prazos dependem de confirmação da incorporadora.</p>'};
@@ -12433,6 +12543,31 @@
   }
 
   try{ matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { if((LS.get(K.tema) || 'escuro') === 'sistema') aplicarTema('sistema'); }); }catch(e){}
+  const equipe35=window.EspelhosEquipe.instalar({
+    S,LS,esc,rpc,dono,copiar,genio:()=>avGenioWa(CFG.genio)||avGenioWa(EN.vinc?.wa),acoes:ACOES_X,toast,enOque,abrirFolha,corpoFolha,detalhe,mtMapa,precoU,areaU,BRL2,fmtM2,emConferencia,gradeDivergente,precosCampos,carregarPromo,AV,
+    selecao:()=>cpItensEnvio(S.cp).map(x=>{
+      const m=S.cpItens.find(t=>t.m.p.id===x.p&&t.m.n===x.n)?.m;
+      return {...x,v:m?.v,k:m?.pr?.k};
+    }),
+    obterBuscas:async()=>{
+      const g=S.geracao;
+      const [buscas,us]=await Promise.all([avCarregarBuscas(true),carregarUnidades(true)]);
+      if(g!==S.geracao||!Array.isArray(buscas)||AV.erroBuscas||!us||S.Uerro||S.offline)throw Error();
+      return buscas.map(b=>[...new Set(avAchadosDe(b).map(x=>x.p.id))].slice(0,3));
+    },
+    apresentar:(p,det,a)=>{
+      const c=S.centralV.get(p.id);
+      const foto=fotosDoProjeto(det,c).find(f=>!f.interno&&!/planta|tabela|mapa/i.test(f.t||'')&&
+        !assinada(f.src)&&!FortalPlantas.retirada(p.id,f.src)&&!(cfComum(p.id)&&f.src===p.capa));
+      const planta=plantasEnvio(det,c,a).filter(x=>x.exata&&!x.interno&&!x.duvida&&!assinada(x.src));
+      return (foto?imgTag(foto.src,'Foto de '+p.nome,'e35-capa',{w:880,prioridade:true}):'')+
+        (planta.length===1?imgTag(planta[0].src,'Planta da unidade '+a[0],'e35-planta',{w:880}):'');
+    }
+  });
+  const observadorCapas=new MutationObserver(cambios=>{
+    if(cambios.some(m=>[...m.addedNodes].some(n=>n.nodeType===1&&(n.hasAttribute('data-repor')||n.querySelector('[data-repor]')))))reporCapas();
+  });
+  observadorCapas.observe($('#app'),{childList:true,subtree:true});
   if(S.cod){
     carregarPromo();
     const c = cacheLido();
@@ -12450,6 +12585,7 @@
   window.addEventListener('online',()=>{
     if(!S.cod)return;
     if(S.offline){S.falhaRede='consulta';sincronizarFaixa();}
+    reporCapas(true);
     const sessao=S.cod,pendente=S.carregando;
     if(!pendente){carregar('auto');return;}
     pendente.then(()=>{
