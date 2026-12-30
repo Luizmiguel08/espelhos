@@ -79,3 +79,97 @@ test('locação mensal e cenário sem ocupação exigem complemento para despesa
   assert.equal(renda({...premissas,taxa:101}),null);
   assert.equal(renda({...premissas,fixos:NaN}),null);
 });
+
+test('somente datas válidas e vigentes permitem calcular as parcelas da unidade',()=>{
+  const noDia = d=>resumo(plano(linha('mensal',2,123,{d})),'2026-12-30');
+  for(const d of ['2026-12-29','2026-11','2027-02-29','2027-01-00','2027-13','inválida']) assert.equal(noDia(d),null,d);
+  for(const d of ['2026-12','2026-12-30','2028-02-29',undefined]) assert.equal(noDia(d).pico,123,d);
+  const vencido=opcoes({...ctx,fluxoDe:()=>plano(linha('mensal',2,100000,{d:'2020-01'}))},p,det,a)[0];
+  assert.equal(vencido.preco,200000);
+  assert.equal(orcamento(resumo(vencido),2000,5000,0).aporte,null);
+});
+
+test('distingue o preço da compra do total com juros e não conta os juros duas vezes',()=>{
+  const juros={...plano(linha('ato',1,20000),linha('pos',40,1500,{rot:'Mensais pós-chaves com juros'}),linha('fin',1,130000)),
+    preco:200000,juros:true,diferenca:10000};
+  const [op]=opcoes({...ctx,fluxoDe:()=>juros},p,det,a);
+  const f=resumo(op);
+  assert.equal(op.preco,200000);assert.equal(f.total,210000);assert.equal(f.acrescimo,10000);
+  assert.equal(f.pico,1500);assert.equal(orcamento(f,5000,1800,0).aporte,85000);
+  assert.equal(resumo({...op,juros:false}),null);
+  assert.equal(resumo({...op,diferenca:1000}),null);
+  assert.equal(resumo({...op,linhas:op.linhas.map(l=>({...l,rot:'Mensais pós-chaves'}))}),null);
+});
+
+test('diferencia o arredondamento comprovável de uma diferença sem composição',()=>{
+  const comPct={...plano(linha('mensal',3,333.33,{p:100})),preco:1000,diferenca:-.01};
+  const r=resumo(comPct);
+  assert.equal(r.arredondamento,-.01);assert.equal(r.total,999.99);
+  assert.equal(orcamento(r,10,400,0).aporte,1009.99);
+  assert.equal(resumo({...comPct,linhas:[linha('mensal',3,333.33)]}),null);
+  assert.equal(resumo({...comPct,linhas:[linha('mensal',3,333.33,{p:99})]}),null);
+  assert.equal(resumo({...plano(linha('mensal',3,333.34,{p:100})),preco:1000}),null);
+  assert.equal(resumo({...comPct,total:999.991}),null);
+});
+
+test('troca de modalidade, preço ou unidade não carrega as parcelas de outra condição',()=>{
+  for(const fx of [{...base,k:'pa'},{...base,preco:205000}]){
+    const [op]=opcoes({...ctx,fluxoDe:()=>fx},p,det,a);
+    assert.equal(op.preco,200000);assert.equal(resumo(op),null);assert.match(op.aviso,/condição/);
+  }
+  assert.deepEqual(opcoes(ctx,p,det,[...a]),[]);
+  assert.deepEqual(opcoes(ctx,p,{id:'p',dados:{id:'outro',unidades:[a]}},a),[]);
+  assert.deepEqual(opcoes(ctx,p,{id:'p'},a),[]);
+});
+
+test('uma condição personalizada vencida não substitui o fluxo vigente e a oferta tem aviso',()=>{
+  const [pp,pv]=opcoes({...ctx,persDe:()=>({}),erroPers:()=>'Vencimento passado.',
+    f3Oferta:(u,k,v)=>k==='pv'&&u===a&&v===185000?'Oferta até 31/12/2026.':''},p,det,a);
+  assert.match(pp.aviso,/Vencimento passado/);assert.equal(resumo(pp).total,200000);
+  assert.match(pv.aviso,/Oferta até 31\/12\/2026/);assert.equal(resumo(pv).total,185000);
+});
+
+test('sem datas comparáveis, não atribui folga ou estouro do teto às parcelas estimadas',()=>{
+  const s=resumo(plano(linha('mensal',20,1200,{ini:1}),linha('mensal',12,600)));
+  assert.equal(s.pico,1800);assert.equal(s.incerto,true);
+  assert.equal(orcamento(s,0,1500,0).margem,null);
+});
+
+test('tela da compra separa o total com juros e retira as parcelas ao mudar o preço ou escolher um plano vencido',()=>{
+  const nos={},eventos={};
+  const no=id=>nos[id]??={
+    value:'',texto:'',insertAdjacentHTML(){},addEventListener(){},
+    set innerHTML(h){this.texto=h;if(h.startsWith('<option'))this.value=h.match(/value="([^"]*)"/)[1];},
+    get innerHTML(){return this.texto;},
+    set textContent(t){this.texto=t;},
+    get textContent(){return this.texto;}
+  };
+  const d={querySelector:s=>s==='.guel'?null:no(s),addEventListener:(k,fn)=>{eventos[k]=fn;}};
+  const el=k=>no('#rend-'+k), gu=k=>no('#gu-'+k);
+  el('extras').value='0';
+  const valores={pp:{...plano(linha('ato',1,180000),linha('pos',20,1200,{rot:'Mensais pós-chaves com juros',d:'2027-01-23'})),juros:true},
+    pa:plano(linha('mensal',100,2000,{d:'2026-12-29'}))};
+  require('../guel.js').iniciar({...ctx,d,p,det,el,unidade:()=>a,esc:String,iaRendimento:renda,calcular:()=>{},
+    iaNumero:v=>v?Number(v.replaceAll('.','').replace(',','.')):NaN,diaKey:()=> '2026-12-30',
+    modoTabela:()=> 'pp',precosCampos:()=>[{k:'pp'},{k:'pa'}],fluxoDe:(_d,_a,k)=>valores[k],
+    ROT_FLUXO:{ato:'Ato'},fxQuando:()=>''});
+  assert.match(gu('plano-a').innerHTML,/23\/01\/2027/);
+  assert.match(gu('custo-a').innerHTML,/Preço-base.*200\.000,00.*Acréscimo com juros.*4\.000,00.*Total das parcelas.*204\.000,00/);
+  el('preco').value='182000';eventos.change({target:el('preco')});
+  assert.match(gu('plano-a').textContent,/desvinculadas/);assert.equal(gu('custo-a').innerHTML,'');
+  gu('modo-a').value='1';eventos.change({target:gu('modo-a')});
+  assert.match(gu('plano-a').innerHTML,/vencimentos passados/);assert.equal(gu('custo-a').innerHTML,'');
+});
+
+test('a proposta e o simulador expõem a mesma conferência de vencimentos e soma',()=>{
+  const vm=require('node:vm'),fs=require('node:fs'),browser={};
+  vm.runInNewContext(fs.readFileSync(require.resolve('../guel.js'),'utf8'),browser);
+  for(const validar of [browser.FortalGuel.pendencia,require('../guel.js').pendencia]){
+    assert.equal(validar(base),'');
+    assert.equal(validar(null),'');
+    assert.match(validar({...base,total:base.total+.01}),/soma/);
+    assert.match(validar({...base,preco:base.total-.01}),/preço/);
+    assert.match(validar(plano(linha('mensal',1,100,{d:'2026-12-29'})),'2026-12-30'),/vencimentos/);
+    assert.match(validar(plano(linha('mensal',1,100,{d:'2027-02-29'})),'2026-12-30'),/inválida/);
+  }
+});

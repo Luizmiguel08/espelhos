@@ -3,6 +3,8 @@
   'use strict';
   const cent = x => Math.round(x * 100);
   const valido = x => Number.isFinite(x) && x >= 0 && x <= 1e10;
+  const valorPositivo = x => valido(x) && cent(x)>0 && Math.abs(cent(x)/100-x)<1e-6;
+  const diaSP = new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'});
   const numero = v => v.toLocaleString('pt-BR', { maximumFractionDigits: 2 });
   const moeda = v => v == null ? '—' : v.toLocaleString('pt-BR', {style:'currency', currency:'BRL'});
   const percentual = v => numero(v) + '%';
@@ -18,13 +20,52 @@
     return 'outros';
   }
 
-  function resumo(plano) {
-    const ls = plano?.linhas;
-    if (!Array.isArray(ls) || !ls.length || ls.length > 8 || plano.bloqueado || plano.aprox || !valido(plano.total) || !plano.total) return null;
+  // Aceitar arredondamento somente se os percentuais recompõem o preço
+  // e reproduzem cada parcela arredondada aos centavos.
+  function porArredondamento(plano) {
+    return plano.linhas.every(l=>l && +l.p>0 && l.n>0 &&
+      cent(plano.preco * +l.p / 100 / l.n + Number.EPSILON)===cent(l.v)) &&
+      Math.abs(plano.linhas.reduce((s,l)=>s + +l.p,0)-100)<1e-7;
+  }
+
+  // Sem o dia, a parcela permanece vigente durante todo o mês informado.
+  function pendencia(plano,hoje=diaSP.format(Date.now())) {
+    // Preço isolado, condição aproximada e bloqueio prévio têm mensagens próprias.
+    if (!plano || plano.bloqueado || plano.aprox) return '';
+    if (!Array.isArray(plano.linhas) || !plano.linhas.length || plano.linhas.length>8 || !valorPositivo(plano.total))
+      return 'Confira as séries e o total da condição de pagamento.';
+    let soma=0;
+    for (const l of plano.linhas) {
+      if (!l || !Number.isSafeInteger(l.n) || l.n<1 || l.n>480 || !valorPositivo(l.v))
+        return 'Confira o valor e a quantidade de parcelas.';
+      soma+=cent(l.v)*l.n;
+      if (l.d==null || l.d==='') continue;
+      const data = /^(\d{4})-(0[1-9]|1[0-2])(?:-(\d{2}))?$/.exec(l.d);
+      if (!data || +data[1]===0 || (data[3] && (+data[3]<1 || +data[3]>new Date(Date.UTC(+data[1],+data[2],0)).getUTCDate())))
+        return 'Há uma data inválida. Confirme os vencimentos.';
+      if (data[0] < hoje.slice(0,data[0].length)) return 'Há vencimentos passados. Solicite o fluxo atualizado.';
+    }
+    if (soma!==cent(plano.total)) return 'A soma das parcelas não confere com o total do fluxo.';
+    if (plano.preco!=null) {
+      const delta=cent(plano.total)-cent(plano.preco);
+      if (!valorPositivo(plano.preco) || (plano.diferenca!=null && (!Number.isFinite(plano.diferenca) || cent(plano.diferenca)!==delta)))
+        return 'O preço e a diferença informada não conferem. Revise a tabela.';
+      // A rotina fluxoDe valida os juros. Nunca presumir juros só por haver diferença.
+      if (delta!==0 && (plano.juros || !porArredondamento(plano))) {
+        const pos=plano.linhas.filter(l=>l?.t==='pos' && /\bcom juros\b/i.test(l.rot || ''));
+        if (delta<0 || plano.juros!==true || !pos.length || pos.reduce((s,l)=>s+cent(l.v)*l.n,0)<delta)
+          return 'A soma das parcelas diverge do preço. Confirme o ajuste antes de simular o aporte.';
+      }
+    }
+    return '';
+  }
+
+  function resumo(plano,hoje) {
+    if (!plano || plano.bloqueado || plano.aprox || pendencia(plano,hoje)) return null;
+    const ls = plano.linhas;
     const partes = {entrada:0, mensais:0, reforcos:0, chaves:0, financiado:0, outros:0};
     const series = [];
     for (const l of ls) {
-      if (!l || !Number.isSafeInteger(l.n) || l.n < 1 || l.n > 480 || !valido(l.v) || !l.v || Math.abs(cent(l.v)/100-l.v)>1e-6) return null;
       const valor = cent(l.v) * l.n;
       if (['ato','sinal','parc'].includes(l.t)) partes.entrada += valor;
       else if (l.t === 'fin') partes.financiado += valor;
@@ -44,42 +85,55 @@
     const pico = Math.max(0, ...series.map(x => series.reduce((s,y) =>
       s + ((incerto || (x.inicio >= y.inicio && x.inicio < y.fim)) ? y.parcela : 0), 0)));
     for (const k in partes) partes[k] /= 100;
+    if (plano.preco!=null && soma!==cent(plano.preco))
+      partes[plano.juros?'acrescimo':'arredondamento']=(soma-cent(plano.preco))/100;
     return {...partes, pico:pico/100, incerto, total:soma/100};
   }
 
   function orcamento(fluxo, extras, teto, saldo) {
     return {
       aporte: fluxo && !fluxo.outros && valido(extras) ? (cent(fluxo.total)-cent(fluxo.financiado)+cent(extras))/100 : null,
-      margem: fluxo?.mensais && valido(teto) ? (cent(teto)-cent(fluxo.pico))/100 : null,
+      margem: fluxo?.mensais && !fluxo.incerto && valido(teto) ? (cent(teto)-cent(fluxo.pico))/100 : null,
       complemento: Number.isFinite(saldo) ? Math.max(0, -cent(saldo))/100 : null
     };
   }
 
   function opcoes(ctx, p, det, a) {
-    if (!a || a[6] !== 'disponivel' || det?.id !== p?.id || ctx.gradeDivergente(det,a) ||
+    const unidades=det?.dados?.unidades;
+    if (!p?.id || !a || a[6] !== 'disponivel' || det?.id !== p.id || (det.dados?.id && det.dados.id!==p.id) ||
+        !Array.isArray(unidades) || !unidades.includes(a) || ctx.gradeDivergente(det,a) ||
         ctx.emConferencia?.(det,a) || ctx.feAberto(p.id,a[0]) ||
-        det.dados.unidades.filter(u => u && String(u[0]) === String(a[0])).length !== 1) return [];
+        unidades.filter(u => u && String(u[0]) === String(a[0])).length !== 1) return [];
     const lista = [];
     for (const c of ctx.precosCampos(det)) {
       const promo = a[7]?._promo;
       const oferta = c.k === 'pv' && +promo?.ov > 0 && /^à vista/i.test(promo.ob || '');
       const preco = oferta ? +promo.ov : ctx.precoU(a,c.k);
-      if (!valido(preco) || !preco) continue;
+      if (!valorPositivo(preco)) continue;
       const label = oferta ? 'Oferta à vista' : c.label || c.k;
+      const promocao=ctx.f3Oferta?.(a,c.k,preco) || (oferta ? 'Confirme a vigência da oferta à vista.' : '');
       if (c.k === 'pv') {
-        lista.push({k:c.k, label, preco, total:preco, linhas:[{t:'ato', n:1, v:preco, rot:'À vista'}]});
+        lista.push({k:c.k, label, preco, aviso:promocao, total:preco, linhas:[{t:'ato', n:1, v:preco, rot:'À vista'}]});
         continue;
       }
       const fx = ctx.fluxoDe(det,a,c.k);
-      const aviso = [fx?.aviso, det.info?.fluxo?.correcao || det.dados.tabela?.correcao].filter(Boolean).join(' ');
+      if ((fx?.k && fx.k!==c.k) || (fx?.preco!=null && (!valorPositivo(fx.preco) || cent(fx.preco)!==cent(preco)))) {
+        lista.push({k:c.k,label,preco,bloqueado:true,aviso:'As parcelas pertencem a outra condição ou preço. Solicite a tabela vigente.'});
+        continue;
+      }
+      const aviso = [promocao,fx?.aviso, det.info?.fluxo?.correcao || det.dados.tabela?.correcao].filter(Boolean).join(' ');
       lista.push({...fx, k:c.k, label:(fx?.src === 'I' ? 'Simulação · ' : '') + label, aviso, preco});
     }
     const pers = ctx.persAtual(det,a,ctx.persDe(p.id,a[0]));
-    if (pers && !ctx.erroPers(pers)) {
+    const erro = pers && ctx.erroPers(pers);
+    if (erro) {
+      for (const op of lista) op.aviso=[op.aviso,'Fluxo personalizado em revisão.',erro].filter(Boolean).join(' ');
+    } else if (pers) {
       const linhas = pers.linhas.map(l => ({n:+l.q, v:+l.valor, rot:l.nome, quando:l.quando, t:tipo(l.nome)}));
       const total = linhas.reduce((s,l) => s + cent(l.v) * l.n,0) / 100;
-      lista.push({k:'pers',label:'Fluxo personalizado',preco:total,total,linhas,
-        aviso:'Proposta local sujeita à aprovação. Confira a classificação das parcelas e os vencimentos.'});
+      const plano={k:'pers',label:'Fluxo personalizado',preco:total,total,linhas,
+        aviso:'Proposta local sujeita à aprovação. Confira a classificação das parcelas e os vencimentos.'};
+      if (resumo(plano)) lista.push(plano);
     }
     return lista;
   }
@@ -106,6 +160,7 @@
       '<div id="gu-resultado" aria-live="polite"></div></details>');
     let projetoB, detB, unidadesB=[], pedido=0;
     const planos = {};
+    const hoje=()=>ctx.diaKey?.(Date.now()) || diaSP.format(Date.now());
     const atual = k => planos[k]?.[gu('modo-'+k).value];
     const outra = () => gu('un').value === '' ? null : unidadesB[+gu('un').value];
     const vinculo = k => {
@@ -124,24 +179,26 @@
       const lista = planos[k] = a ? opcoes(ctx,projeto,info,a) : [];
       const modo = a ? ctx.modoTabela(projeto,info) : '';
       gu('box-'+k).hidden = !lista.length;
-      const ausente = k==='a' && lista.length && !lista.some(x=>x.k===modo);
+      const ausente = lista.length && !lista.some(x=>x.k===modo);
       gu('modo-'+k).innerHTML = (ausente ? '<option value="">Sem preço nesta modalidade. Escolha outra.</option>' : '') +
         lista.map((x,i)=>'<option value="'+i+'"'+(x.k===modo?' selected':'')+'>'+esc(x.label+' · '+moeda(x.preco))+'</option>').join('');
       importar(k);
     }
     function mostrarPlano(k) {
-      const op = vinculo(k), f = resumo(op), box = gu('plano-'+k);
+      const op = vinculo(k), dia=hoje(), f = resumo(op,dia), box = gu('plano-'+k);
       if (!op) box.textContent = atual(k) ? 'Preço manual. As parcelas do fluxo original foram desvinculadas.' : '';
       else {
         const nota = op.aviso ? '<p class="ia-nota">'+esc(op.aviso)+'</p>' : '';
+        const quando=l=>l.quando || (l.d?.length===10 ? (l.n>1?'a partir de ':'em ')+l.d.split('-').reverse().join('/') : ctx.fxQuando(l));
+        const erro=pendencia(op,dia);
         const parcelas = f ? '<details><summary>Parcelas e vencimentos · '+moeda(f.total)+'</summary><dl>'+
-          op.linhas.map(l => item([l.rot || ctx.ROT_FLUXO[l.t] || 'Parcela',l.quando || ctx.fxQuando(l)].filter(Boolean).join(' '), l.n+' × '+moeda(l.v))).join('')+'</dl></details>' :
-          '<p class="ia-nota">Somente o preço. Confirme o fluxo antes de apresentar as parcelas.</p>';
+          op.linhas.map(l => item([l.rot || ctx.ROT_FLUXO[l.t] || 'Parcela',quando(l)].filter(Boolean).join(' '), l.n+' × '+moeda(l.v))).join('')+'</dl></details>' :
+          '<p class="gu-alerta">Somente o preço. '+esc(erro || 'Confirme o fluxo antes de apresentar as parcelas.')+'</p>';
         box.innerHTML = parcelas+nota;
       }
     }
     function calcular(k,teto) {
-      const A = k==='a', op = vinculo(k), f = resumo(op), ler = A ? el : gu;
+      const A = k==='a', op = vinculo(k), f = resumo(op,hoje()), ler = A ? el : gu;
       const v={preco:A ? iaNumero(el('preco').value) : op?.preco, mensal:ler('tipo').value==='mes'};
       for (const nome of valores) v[nome]=iaNumero(ler(nome).value);
       const r = iaRendimento(v), orc = orcamento(f,v.extras,teto,r?.saldo);
@@ -149,7 +206,10 @@
       if (f) {
         const itens = [['Entrada e ato',f.entrada],['Pico das mensais'+(f.incerto?' (estimado)':''),f.pico],['Reforços',f.reforcos],['Chaves',f.chaves],['Saldo a financiar',f.financiado],['Outras parcelas',f.outros],['Aporte próprio com extras',orc.aporte]];
         h = '<dl>'+itens.filter(([,x]) => x!=null && x>0).map(([t,x])=>item(t,moeda(x))).join('')+'</dl>';
-        if (f.incerto) h += '<p class="ia-nota">Sem datas comparáveis, o pico soma as séries mensais como se coincidissem.</p>';
+        if (f.acrescimo || f.arredondamento) h += '<dl>'+item('Preço-base',moeda(op.preco))+
+          item(f.acrescimo?'Acréscimo com juros':'Arredondamento das parcelas',moeda(f.acrescimo || f.arredondamento))+
+          item('Total das parcelas',moeda(f.total))+'</dl><p class="ia-nota">A simulação de aporte usa a soma das parcelas próprias. O retorno operacional usa o preço-base. Ambos incluem os custos iniciais.</p>';
+        if (f.incerto) h += '<p class="ia-nota">O pico pressupõe que todas as séries mensais coincidam. Confirme as datas para comparar com o teto.</p>';
         if (f.outros) h += '<p class="ia-nota">Confirme quais parcelas serão financiadas para apurar o aporte próprio.</p>';
         if (f.financiado && !v.divida) h += '<p class="gu-alerta">Prestação do financiamento excluída. Informe a parcela mensal para descontá-la da renda.</p>';
         if (orc.margem!=null) h += '<p class="'+(orc.margem<0?'gu-alerta':'')+'">'+
@@ -176,8 +236,9 @@
       const cab = (proj,a,op) => '<th scope="col">'+esc(proj.nome)+'<br>'+esc('Un. '+a[0]+' · '+op.label)+'</th>';
       const tr = (nome,fn,fmt=moeda) => '<tr><th scope="row">'+esc(nome)+'</th>'+[A,B].map(x=>'<td>'+fmt(fn(x))+'</td>').join('')+'</tr>';
       out.innerHTML='<table><caption>Comparação das unidades</caption><thead><tr><th scope="col">Indicador</th>'+
-        cab(p,unidade(),A.op)+cab(projetoB,outra(),B.op)+'</tr></thead><tbody>'+tr('Compra',x=>x.v.preco)+tr('Aporte com extras',x=>x.orc.aporte)+
-        tr('Pico das mensais',x=>x.f?.pico)+tr('Saldo a financiar',x=>x.f?.financiado)+
+        cab(p,unidade(),A.op)+cab(projetoB,outra(),B.op)+'</tr></thead><tbody>'+tr('Preço-base',x=>x.v.preco)+
+        tr('Total das parcelas',x=>x.f?.total)+tr('Aporte com extras',x=>x.orc.aporte)+
+        tr('Pico das mensais',x=>x.f,f=>(f?.incerto?'Até ':'')+moeda(f?.pico))+tr('Saldo a financiar',x=>x.f?.financiado)+
         (A.r && B.r ? tr('Líquido operacional por mês',x=>x.r.operacional)+tr('Retorno operacional anual',x=>x.r.anual,percentual)+
           tr('Saldo mensal após prestação',x=>x.r.saldo)+tr('Complemento por mês',x=>x.orc.complemento)+
           tr('Ocupação 10 p.p. menor¹',x=>x.r.cenarios[0].saldo)+tr('Ocupação 10 p.p. maior¹',x=>x.r.cenarios.at(-1).saldo) : '')+
@@ -186,9 +247,9 @@
     function selecionarB() {
       const b=outra();
       selecionar('b',projetoB,detB,b);
-      gu('b').hidden=!atual('b');
+      gu('b').hidden=!planos.b.length;
       mostrarPlano('b');
-      gu('estado').textContent = !b || atual('b') ? '' : 'Unidade sem preço ou em revisão. Selecione outra.';
+      gu('estado').textContent = !b || planos.b.length ? '' : 'Unidade sem preço ou em revisão. Selecione outra.';
       for (const k of valores) gu(k).value = ['aluguel','ocup'].includes(k) ? '' : '0';
       atualizar();
     }
@@ -242,7 +303,7 @@
     });
     selecionar('a',p,det,unidade()); mostrarPlano('a'); atualizar();
   }
-  const api = { iniciar, resumo, orcamento, opcoes, tipo };
+  const api = { iniciar, resumo, orcamento, opcoes, tipo, pendencia };
   if (typeof module === 'object' && module.exports) module.exports = api;
-  else root.FortalGuel = { iniciar };
+  else root.FortalGuel = { iniciar, pendencia };
 })(globalThis);

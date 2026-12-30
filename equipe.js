@@ -1,19 +1,80 @@
 /* Espelhos · funções compartilhadas pelas telas comercial e de gestão. */
 'use strict';
 (function(root){
+  const SETE_DIAS=7*86400000, VALIDADE_RETORNO=15*60000;
+  const motivos=['Interesse declarado','Clique no WhatsApp','Reabertura','Abertura única'];
   function fila(d){
     const agora=Date.parse(d?.agora);
-    if(!Number.isFinite(agora)||!Array.isArray(d?.selecoes)||!Array.isArray(d?.fichas))throw Error('retornos_indisponiveis');
-    const itens=[], vistos=new Set();
+    if(d?.erro||d?.ok===false||!Number.isFinite(agora)||!Array.isArray(d?.selecoes)||!Array.isArray(d?.fichas))throw Error('retornos_indisponiveis');
+    // Um link só ocupa uma posição, mesmo se a fonte devolver o mesmo registro duas vezes.
+    // O acesso mais recente vence. Se os horários coincidirem, preservar o sinal mais forte.
+    const itens=new Map();
     for(const [tipo,ls] of [['sel',d.selecoes],['fic',d.fichas]])for(const s of ls){
-      const t=Date.parse(s?.ultimo_acesso),k=tipo+':'+s?.id;
-      if(s?.expirado!==false||!s.id||typeof s.id!=='string'||s.id.length>160||vistos.has(k)||
-        !(t<=agora&&t>=agora-604800000))continue;
+      if(s?.expirado!==false||typeof s.id!=='string'||!s.id.trim()||s.id.length>160)continue;
+      const t=Date.parse(s.ultimo_acesso),k=tipo+':'+s.id;
+      if(!(t<=agora&&t>=agora-SETE_DIAS))continue;
       const prioridade=+s.interesses>0?0:+s.vistos?.whatsapp>0?1:+s.aberturas>1?2:3;
-      vistos.add(k);
-      itens.push({k,t,tipo,s,prioridade,motivo:['Interesse declarado','Clique no WhatsApp','Reabertura','Abertura única'][prioridade]});
+      const anterior=itens.get(k);
+      if(anterior&&(anterior.t>t||anterior.t===t&&anterior.prioridade<=prioridade))continue;
+      itens.set(k,{k,t,tipo,s,prioridade,motivo:motivos[prioridade]});
     }
-    return itens.sort((a,b)=>a.prioridade-b.prioridade||b.t-a.t||a.s.id.localeCompare(b.s.id));
+    return [...itens.values()].sort((a,b)=>a.prioridade-b.prioridade||b.t-a.t||a.s.id.localeCompare(b.s.id));
+  }
+  // Apenas a tela de gestão, após as duas verificações de acesso, chama este renderizador.
+  // Uma ausência no relatório não equivale a um zero observado.
+  function painelConversao(r,periodo,nomes,esc){
+    if(![1,7,30,90].includes(periodo)||!r||r.erro||r.ok===false||!Array.isArray(r.itens))throw Error('conversao_indisponivel');
+    const campos=['agendadas','crm','visitas','propostas','vendas','baixas'];
+    const valor=v=>{
+      if(v==null)return null;
+      if(typeof v==='string'&&/^\d+$/.test(v))v=Number(v);
+      if(!Number.isSafeInteger(v)||v<0)throw Error('contagem_invalida');
+      return v;
+    };
+    const num=n=>n==null?'—':n.toLocaleString('pt-BR');
+    const taxa=(n,d)=>n!=null&&d>0&&n<=d?(100*n/d).toLocaleString('pt-BR',{maximumFractionDigits:1})+'%':'—';
+    const tot={};
+    for(const k of ['total','nao_identificados','crm','visitas','propostas','vendas','presenca_venda','links','abertos','reabertos'])tot[k]=valor(r[k]);
+    const ids=new Set(),projetos=[];
+    for(const x of r.itens){
+      if(typeof x?.id!=='string'||!x.id.trim()||ids.has(x.id))throw Error('projeto_invalido');
+      ids.add(x.id);
+      const linha={nome:nomes.get(x.id)||x.id};
+      for(const k of campos)linha[k]=valor(x[k]);
+      projetos.push(linha);
+    }
+    const soma=k=>projetos.length&&projetos.every(x=>x[k]!=null)?projetos.reduce((s,x)=>s+x[k],0):null;
+    const registros=projetos.filter(x=>campos.some(k=>x[k]>0))
+      .sort((a,b)=>b.vendas-a.vendas||b.visitas-a.visitas||b.agendadas-a.agendadas||b.baixas-a.baixas||a.nome.localeCompare(b.nome,'pt-BR'));
+    const avisos=[],identificados=soma('agendadas');
+    if(tot.nao_identificados!=null&&tot.total!=null&&(tot.nao_identificados>tot.total||
+      identificados!=null&&identificados+tot.nao_identificados!==tot.total))
+      avisos.push('Os agendamentos por projeto e os sem identificação não fecham com o total. Confira o CRM.');
+    const foraDaBase=tot.presenca_venda!=null&&(tot.visitas!=null&&tot.presenca_venda>tot.visitas||tot.vendas!=null&&tot.presenca_venda>tot.vendas);
+    if(foraDaBase)avisos.push('As vendas com comparecimento precisam de conferência no CRM.');
+    const conversao=foraDaBase?'—':taxa(tot.presenca_venda,tot.visitas);
+    const indicadores=[['Agendamentos',num(tot.total)],['Com visita no CRM',num(tot.crm)],['Comparecimentos',num(tot.visitas)],
+      ['Propostas',num(tot.propostas)],['Vendas registradas',num(tot.vendas)],['Visita → venda',conversao]];
+    const janela=periodo===1?'Hoje':'Últimos '+periodo+' dias';
+    const porProjeto=registros.length?'<div class="e35-tabela" role="region" aria-label="Resultados por empreendimento" tabindex="0">'+
+      '<table><thead><tr>'+['Projeto','Agend.','CRM','Visitas','Propostas','Vendas registradas','Baixas no espelho'].map(t=>'<th scope="col">'+t+'</th>').join('')+'</tr></thead><tbody>'+
+      registros.map(x=>'<tr><th scope="row">'+esc(x.nome)+'</th>'+campos.map(k=>'<td>'+num(x[k])+'</td>').join('')+'</tr>').join('')+
+      '</tbody></table></div>':'<p class="nota">Sem resultados por projeto neste período.</p>';
+    const fonte=Date.parse(r.fonte_em),baixas=soma('baixas');
+    const semProjeto=tot.nao_identificados===1?'1 agendamento sem projeto confirmado entra apenas nos totais.':
+      tot.nao_identificados==null?'Quantidade sem projeto indisponível.':num(tot.nao_identificados)+' agendamentos sem projeto confirmado entram apenas nos totais.';
+    return '<div class="e35-cab"><h2 class="t-2">Gênio e CRM</h2><strong>'+janela+'</strong></div>'+
+      '<p class="nota">Apenas resultados vinculados aos agendamentos do Gênio criados no período. Horário de São Paulo.</p>'+
+      '<div class="g33-kpis">'+indicadores.map(([k,v])=>'<div><span>'+k+'</span><strong>'+v+'</strong></div>').join('')+'</div>'+
+      avisos.map(t=>'<p class="aviso fino" role="alert">'+t+'</p>').join('')+
+      '<p class="nota">'+(conversao!=='—'?'Vendas com comparecimento registrado em '+num(tot.presenca_venda)+' de '+num(tot.visitas)+(tot.visitas===1?' visita. ':' visitas. '):
+        tot.visitas===0?'Sem comparecimentos para calcular a conversão. ':'Sem base confirmada para calcular a conversão. ')+semProjeto+'</p>'+
+      '<p><strong>'+num(baixas)+(baixas===1?' baixa':' baixas')+' no espelho</strong> · Movimento do estoque, separado das vendas da Fortal. Pode incluir outras empresas.</p>'+
+      '<details><summary>Resultados por projeto</summary>'+porProjeto+'</details>'+
+      '<details><summary>Links e critérios da consulta</summary><p class="nota">'+num(tot.links)+' links criados no período · '+num(tot.abertos)+' abertos · '+num(tot.reabertos)+' reabertos.</p>'+
+      '<p class="nota">A conversão divide as vendas com comparecimento pelo total de comparecimentos. O traço indica dado indisponível ou taxa sem base de cálculo.</p>'+
+      (Number.isFinite(fonte)?'<p class="nota">Último agendamento registrado na base em '+new Date(fonte).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'short'})+'.</p>':'')+
+      '</details>';
   }
   function vencida(l,hoje){
     const d=String(l.d||'');
@@ -128,59 +189,115 @@
     }
     acoes['f35-sync']=el=>sincronizar(el,false);
     acoes['f35-apagar']=el=>sincronizar(el,true);
-    let rodando=0, dados=[],ultimo=null,emAcao=false;
+    // A ordem dos números é a da consulta mostrada. Nunca substituir o item por
+    // outro que passou a ocupar seu lugar após uma reabertura ou mudança de sessão.
+    let lista=null,ultimo=null,operacao=null,rodada=0;
+    const agora=ctx.agora||Date.now;
+    const mesmaSessao=x=>!!x&&!!S.cod&&x.g===S.geracao&&x.cod===S.cod&&x.d===dono();
+    const visivel=x=>mesmaSessao(x)&&x===lista&&x.box.isConnected;
     function atalhosCRM(){
-      const contato=ctx.genio();
-      const opcoes=['Minhas tarefas','Minhas visitas de hoje','Meu app está ligado?'];
-      const rotulo=contato?'Abra o WhatsApp e revise o pedido antes de enviar ao Gênio.':'No WhatsApp, envie um destes pedidos ao Gênio.';
+      const wa=ctx.genio(),contato=/^[1-9]\d{7,14}$/.test(wa)?wa:'';
+      const opcoes=['Retomar hoje','Minhas tarefas','Minhas visitas de hoje','Meu app está ligado?','Meus favoritos do Espelhos'];
+      const rotulo=contato?'Abra o WhatsApp e revise o pedido antes de enviar ao Gênio.':'Copie um pedido e envie ao Gênio no WhatsApp.';
       const itens=opcoes.map(t=>contato?'<a class="btn btn-peq" href="https://wa.me/'+contato+'?text='+encodeURIComponent(t)+'" target="_blank" rel="noopener noreferrer">'+esc(t)+'</a>':'<button type="button" class="btn btn-peq" data-acao="f35-copiar" data-texto="'+esc(t)+'">'+esc(t)+' · copiar</button>');
-      return '<details class="e35-hist"><summary>Minhas tarefas e visitas no CRM</summary><p class="nota">'+rotulo+'</p><div class="e35-barra">'+itens.join('')+'</div></details>';
+      return '<details class="e35-hist"><summary>Gênio · Tarefas e visitas no CRM</summary><p class="nota">'+rotulo+'</p><div class="e35-barra">'+itens.join('')+'</div></details>';
     }
     acoes['f35-copiar']=el=>ctx.copiar(el.dataset.texto,'Copiado. Cole na conversa do Gênio.');
-    function pintar(box,confirmado){
+    function pintar(l){
+      const {itens,box,confirmado}=l;
       const estado=confirmado&&Number.isFinite(Date.parse(confirmado))?'Última confirmação do Gênio em '+fmt(confirmado)+'.':'Sem confirmação recente do vínculo. Pergunte “Meu app está ligado?” ao Gênio.';
-      box.innerHTML='<div class="e35-cab"><h2 class="t-2">Retomar hoje</h2>'+btn('f35-atualizar','Atualizar')+'</div><p class="nota">'+esc(estado)+'</p>'+atalhosCRM()+
-       '<p class="nota">Links válidos com acesso nos últimos 7 dias. Uma abertura pode ser um teste. Confira antes de entrar em contato.</p>'+
-       (ultimo?'<div class="e35-cab" role="status"><span>'+esc(ultimo.msg)+'</span>'+btn('f35-desfazer','Desfazer')+'</div>':'')+
-       (dados.length?'<ol class="e35-lista">'+dados.map((it,i)=>{
-        const s=it.s,ref=it.tipo==='sel'?s.refs?.[0]?.p:s.projeto;
-        const link=S.byId.has(ref)?'<a href="#/p/'+encodeURIComponent(ref)+'">Conferir imóvel</a>':'';
-        return '<li><div><small>'+it.motivo+' · '+fmt(it.t)+'</small><strong>'+esc(s.cliente||'Sem nome informado')+'</strong><span>'+esc(enOque(it))+'</span></div><div class="e35-barra">'+link+
-          btn('f35-adiar','Amanhã','data-i="'+i+'"')+btn('f35-ok','Atendido','data-i="'+i+'"')+'</div></li>';
+      const contagem=[0,0,0,0];
+      for(const it of itens)contagem[it.prioridade]++;
+      const grupos=motivos.map((nome,i)=>
+        contagem[i]?'<span><b>'+contagem[i]+'</b> · '+nome+'</span>':'').join('');
+      const versao='data-rodada="'+l.rodada+'"';
+      const qtd=itens.length,visiveis=Math.min(qtd,l.limite);
+      box.innerHTML='<div class="e35-cab"><h2 class="t-2">Retomar hoje'+(qtd?' · '+qtd:'')+'</h2>'+btn('f35-atualizar','Atualizar')+'</div>'+
+       '<p class="nota">Consulta em '+fmt(l.em)+' · '+esc(estado)+'</p>'+
+       (qtd?'<div class="g33-flags" aria-label="Links por sinal de interesse">'+grupos+'</div>':'')+
+       '<p class="nota">Links válidos acessados nos últimos 7 dias. Uma abertura pode ser um teste. Atualize a lista após 15 minutos. Nenhuma ação envia mensagem ao cliente.</p>'+
+       (ultimo?'<div class="e35-cab" role="status"><span>'+esc(ultimo.msg)+'</span>'+btn('f35-desfazer','Desfazer',versao)+'</div>':'')+
+       (qtd?'<ol class="e35-lista">'+itens.slice(0,visiveis).map((it,i)=>{
+        const s=it.s,refs=it.tipo==='sel'?(Array.isArray(s.refs)?s.refs.map(r=>r?.p):[]):[s.projeto];
+        const projetos=[...new Set(refs)].filter(id=>S.byId.has(id));
+        const links=projetos.slice(0,3).map(id=>'<a href="#/p/'+encodeURIComponent(id)+'">'+(projetos.length===1?'Conferir imóvel':esc(S.byId.get(id).nome))+'</a>').join('');
+        const pos=versao+' data-i="'+i+'"';
+        return '<li><div><small>'+(i+1)+'. '+it.motivo+' · '+fmt(it.t)+'</small><strong>'+esc(s.cliente||'Sem nome informado')+'</strong><span>'+esc(enOque(it))+'</span></div><div class="e35-barra">'+links+
+          btn('f35-adiar','Amanhã',pos+' aria-label="Adiar retorno '+(i+1)+' para amanhã"')+
+          btn('f35-ok','Atendido',pos+' aria-label="Marcar retorno '+(i+1)+' como atendido"')+'</div></li>';
        }).join('')+'</ol>':'<p>Nenhum retorno pendente neste aparelho.</p>')+
-       '<small class="nota" role="status" data-erro></small>';
+       (visiveis<qtd?btn('f35-mais','Mostrar mais retornos · '+visiveis+' de '+qtd,versao):'')+
+       '<p class="nota" role="status" data-erro></p>'+atalhosCRM();
+    }
+    function aviso(l,msg){
+      const alvo=l.box.querySelector('[data-erro]');
+      if(alvo)alvo.textContent=msg;
     }
     async function retomar(){
-      const box=document.getElementById('retomar35');if(!box||!S.cod||emAcao)return;
-      const turno=++rodando,g=S.geracao,d=dono(),ok=()=>turno===rodando&&box.isConnected&&g===S.geracao&&d===dono();
+      const box=document.getElementById('retomar35');if(!box||!S.cod)return;
+      if(mesmaSessao(operacao)){
+        if(box!==operacao.box)box.innerHTML='<p role="status">Confirmando o retorno anterior…</p>';
+        return;
+      }
+      const l=lista={box,g:S.geracao,cod:S.cod,d:dono(),rodada:++rodada,limite:8};
       box.innerHTML='<p role="status">Conferindo os últimos acessos…</p>';
       try{
-        const r=await rpc('espelhos_retomar_35',{p_codigo:S.cod,p_dono:d});
-        if(!ok())return;
-        dados=fila(r);
-        if(ultimo?.geracao!==g||ultimo?.dono!==d)ultimo=null;
-        pintar(box,r.confirmado);
-      }catch{if(ok())box.innerHTML='<p>Retornos indisponíveis nesta consulta.</p>'+btn('f35-atualizar','Tentar novamente');}
-    }
-    async function acao(el,acao){
-      const it=acao==='desfazer'?ultimo?.it:dados[+el.dataset.i],box=el.closest('#retomar35');
-      if(!box||!it||emAcao)return;
-      const g=S.geracao,d=dono(),ok=()=>box.isConnected&&g===S.geracao&&d===dono();
-      emAcao=true;box.querySelectorAll('button').forEach(b=>b.disabled=true);
-      try{
-        const recente=await rpc('espelhos_retomar_35',{p_codigo:S.cod,p_dono:d});
-        if(!ok())return;
-        const revisao=fila(recente).find(x=>x.k===it.k);
-        if(acao==='desfazer'?!!revisao:revisao?.t!==it.t)throw Error('retorno_alterado');
-        const r=await rpc('espelhos_retorno_35',{p_codigo:S.cod,p_dono:d,p_tipo:it.tipo,p_id:it.s.id,p_acao:acao});
-        if(!ok())return;
-        if(!r?.ok)throw Error();
-        ultimo=acao==='desfazer'?null:{it,dono:d,geracao:g,msg:acao==='amanha'?'Adiado para amanhã.':'Atendimento registrado.'};
+        const r=await rpc('espelhos_retomar_35',{p_codigo:l.cod,p_dono:l.d});
+        if(!visivel(l))return;
+        l.itens=fila(r);
+        l.em=Date.parse(r.agora);l.confirmado=r.confirmado;l.ate=agora()+VALIDADE_RETORNO;l.ateServidor=l.em+VALIDADE_RETORNO;
+        if(!mesmaSessao(ultimo)||ultimo.ate<=agora()||ultimo.ateServidor<=l.em||l.itens.some(it=>it.k===ultimo.it.k))ultimo=null;
+        pintar(l);
       }catch{
-        if(ok()){box.querySelector('[data-erro]').textContent='Não foi possível confirmar. Atualize a lista.';box.querySelectorAll('button').forEach(b=>b.disabled=false);}
+        if(!visivel(l))return;
+        l.itens=null;
+        box.innerHTML='<p>Retornos indisponíveis nesta consulta.</p>'+btn('f35-atualizar','Tentar novamente');
+      }
+    }
+    function naLista(el,l){
+      return !!l?.itens&&el.isConnected!==false&&el.closest('#retomar35')===l.box&&visivel(l)&&
+        (el.dataset.rodada==null||String(l.rodada)===el.dataset.rodada)&&!mesmaSessao(operacao);
+    }
+    acoes['f35-mais']=el=>{
+      if(!naLista(el,lista))return;
+      lista.limite+=8;
+      pintar(lista);
+    };
+    async function acao(el,acao){
+      const l=lista,desfazer=acao==='desfazer';
+      if(!naLista(el,l))return;
+      const it=desfazer?ultimo?.it:l.itens[+el.dataset.i];
+      if(!it)return;
+      const {ate,ateServidor}=desfazer?ultimo:l;
+      const mudou='A lista mudou ou venceu. Atualize os retornos antes de agir.';
+      if(agora()>=ate||desfazer&&!mesmaSessao(ultimo)){aviso(l,mudou);return;}
+      const {box}=l,args={p_codigo:l.cod,p_dono:l.d};
+      const botoes=box.querySelectorAll('button');
+      operacao=l;botoes.forEach(b=>b.disabled=true);
+      aviso(l,'Conferindo o retorno…');
+      try{
+        const recente=await rpc('espelhos_retomar_35',args);
+        if(!visivel(l))return;
+        const revisao=fila(recente).find(x=>x.k===it.k);
+        if(agora()>=ate||Date.parse(recente.agora)>=ateServidor||
+           (desfazer?!!revisao:revisao?.t!==it.t||revisao.prioridade!==it.prioridade)){
+          aviso(l,mudou);return;
+        }
+        const r=await rpc('espelhos_retorno_35',{...args,p_tipo:it.tipo,p_id:it.s.id,p_acao:acao});
+        if(!mesmaSessao(l))return;
+        if(r?.ok!==true)throw Error();
+        ultimo=desfazer?null:{it,d:l.d,cod:l.cod,g:l.g,ate,ateServidor,msg:acao==='amanha'?'Adiado para amanhã.':'Atendimento registrado.'};
+      }catch{
+        if(visivel(l))aviso(l,'Não foi possível confirmar. Atualize a lista antes de tentar novamente.');
         return;
-      }finally{emAcao=false;if(!ok())retomar();}
-      await retomar();
+      }finally{
+        if(operacao===l){
+          operacao=null;
+          if(visivel(l))botoes.forEach(b=>b.disabled=false);
+          else if(mesmaSessao(l))retomar();
+        }
+      }
+      if(visivel(l))await retomar();
     }
     acoes['f35-atualizar']=retomar;
     acoes['f35-adiar']=el=>acao(el,'amanha');
@@ -220,9 +337,10 @@
           const a=matches.filter(a=>a[6]==='disponivel'&&!gradeDivergente(det,a)&&!emConferencia(det,a)&&precoU(a,k)>0&&areaU(a)>0).sort((a,b)=>precoU(a,k)-precoU(b,k))[0];
           if(!a||linhas.filter(l=>String(l[0])===String(a[0])).length!==1)throw Error();
           const valor=precoU(a,k);
-          if(item.v>0&&Math.abs(item.v-valor)>.51)throw Error();
+          if(!Number.isFinite(areaU(a)) || (item.v>0&&Math.abs(item.v-valor)>.500001) ||
+             (item.ar!=null&&(!(item.ar>0)||Math.abs(item.ar-areaU(a))>.050001)))throw Error();
           const mapa=mtMapa(p,det), foto=apresentar(p,det,a),rot=precosCampos(det).find(x=>x.k===k)?.label||(k==='pv'?'À vista':'Tabela');
-          return '<section class="e35-cartao">'+foto+'<div><small>'+esc([p.bairro,p.construtora].filter(Boolean).join(' · '))+'</small><h3 class="t-2">'+esc(p.nome)+'</h3><p>Unidade '+esc(a[0])+' · '+esc(fmtM2(areaU(a)))+'</p><strong>'+esc(BRL2(valor))+'</strong><p>'+esc(rot)+'</p>'+
+          return '<section class="e35-cartao">'+foto+'<div><small>'+esc([p.bairro,p.construtora].filter(Boolean).join(' · '))+'</small><h3 class="t-2">'+esc(p.nome)+'</h3><p>Unidade '+esc(a[0])+' · '+esc(fmtM2(areaU(a)))+'</p><strong>'+esc(BRL2(valor))+'</strong><p>'+esc(rot)+'</p><div class="e35-metro">'+esc(BRL2(valor/areaU(a)))+' por m²</div>'+
             (mapa?'<a target="_blank" rel="noopener noreferrer" href="'+esc(mapa)+'">Ver no mapa ↗</a>':'')+'</div></section>';
         }));
         if(!ok())return;
@@ -236,9 +354,9 @@
       if(ls.length<2||ls.length>4)return toast('Escolha de duas a quatro opções.');
       return visita(ls,S.cp.modo);
     };
-    return {retomar,acesso,limpar:()=>{rodando++;ultimo=null;dados=[];}};
+    return {retomar,acesso,limpar:()=>{lista=null;ultimo=null;operacao=null;}};
   }
-  const api={fila,vencida,comparar,reconciliar,pdfPublico,instalar};
+  const api={fila,painelConversao,vencida,comparar,reconciliar,pdfPublico,instalar};
   if(typeof module==='object'&&module.exports)module.exports=api;
   else root.EspelhosEquipe=api;
 })(globalThis);

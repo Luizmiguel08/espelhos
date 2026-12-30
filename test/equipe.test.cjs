@@ -29,14 +29,18 @@ test('concilia modalidades, soma, prazo, área e estoque sem duplicar a unidade'
  for(const txt of ['Vencimento','Total difere','Área divergente','Sem preço','fora da lista'])assert.ok(JSON.stringify(r).includes(txt));
 });
 const esc=x=>String(x).replaceAll('<','&lt;').replaceAll('>','&gt;');
-function simular(){
+function simular(opt={}){
  const box={isConnected:true,innerHTML:'',querySelectorAll:()=>[],querySelector:()=>box}, acoes={}, chamadas=[],m=new Map();
  const S={geracao:0,cod:'teste',byId:new Map([['teste',{id:'teste',nome:'Projeto'}]]),det:new Map(),promoEm:Date.now()};
  let lista=[item('ref',{cliente:'<script>',projeto:'teste'})], corpo='';
  global.document={getElementById:()=>box};
- const ctx={S,LS:{get:k=>m.get(k),set:(k,v)=>!!m.set(k,v)},acoes,esc,genio:()=>'',dono:()=>'dono_mock',enOque:()=>'<html>',toast:()=>{},
+ const ctx={S,LS:{get:k=>m.get(k),set:(k,v)=>!!m.set(k,v)},acoes,esc,genio:()=>opt.wa||'',dono:()=>opt.dono||'dono_mock',agora:()=>opt.agora??Date.now(),enOque:()=>'<html>',toast:()=>{},
   rpc:async(fn,args)=>{
    chamadas.push({fn,args});
+   if(opt.interceptar){
+     const r=await opt.interceptar(fn,args);
+     if(r!==undefined)return r;
+   }
    if(fn==='espelhos_retomar_35')return {agora,selecoes:[],fichas:lista};
    if(fn==='espelhos_retorno_35'){lista=args.p_acao==='desfazer'?[item('ref')]:[];return {ok:true};}
    if(fn==='espelhos_favoritos_35')return {ok:true,projetos:['Teste'],buscas:[]};
@@ -89,4 +93,192 @@ test('leitor só aceita PDFs do acervo autorizado para o projeto nas novas fonte
  for(const x of [{u:pdf.u+'?versao=vetada'},{u:'https://example.com/privado.pdf'},{k:'pasta'},{interno:true}]){
    const reg={...pdf,...x};assert.ok(!lib.pdfPublico(reg,'https://example.com',[reg]));
  }
+});
+
+const botaoRetorno=(box,i=0,rodada)=>({closest:()=>box,isConnected:true,dataset:{i:String(i),rodada}});
+const gravacoes=st=>st.chamadas.filter(q=>q.fn==='espelhos_retorno_35');
+const respostaFila=(fichas,extras={})=>({agora,selecoes:[],fichas,...extras});
+
+test('Retomar usa a leitura mais recente, o maior sinal no empate e separa os tipos de link',()=>{
+ const r=respostaFila([item('mesmo',{interesses:1}),item('mesmo',{ultimo_acesso:agora}),
+   item('mesmo',{ultimo_acesso:agora,vistos:{whatsapp:1}}),item('  '),item(7),null],
+   {selecoes:[item('mesmo',{interesses:1})]});
+ for(const fichas of [r.fichas,r.fichas.slice().reverse()]){
+   const fila=lib.fila({...r,fichas});
+   assert.deepEqual(fila.map(x=>[x.k,x.t,x.prioridade]),[['sel:mesmo',Date.parse(ontem),0],['fic:mesmo',Date.parse(agora),1]]);
+ }
+ for(const x of [{ok:false},{erro:'sem_cadastro'}])assert.throws(()=>lib.fila({...r,...x}));
+});
+
+test('Retomar mostra os oito primeiros, abre os demais e oferece comandos para revisão humana',async()=>{
+ const st=simular({wa:'5511000000000'});
+ st.setLista(Array.from({length:10},(_,i)=>item('id'+i,{cliente:'Pessoa '+i,aberturas:i===1?2:1,interesses:i===9?1:0})));
+ await st.a.retomar();
+ const h=st.box.innerHTML;
+ assert.match(h,/Retomar hoje · 10/);
+ assert.match(h,/1\. Interesse declarado/);
+ assert.match(h,/Pessoa 9/);
+ assert.match(h,/Mostrar mais retornos · 8 de 10/);
+ assert.equal((h.match(/data-acao="f35-ok"/g)||[]).length,8);
+ assert.match(h,/Retomar%20hoje/);
+ assert.match(h,/Minhas%20visitas%20de%20hoje/);
+ assert.match(h,/Meu%20app%20est%C3%A1%20ligado/);
+ assert.ok([...h.matchAll(/href="([^"]+)"/g)].every(m=>!m[1].includes('Pessoa')));
+ st.acoes['f35-mais'](botaoRetorno(st.box));
+ assert.equal((st.box.innerHTML.match(/data-acao="f35-ok"/g)||[]).length,10);
+ assert.equal(st.chamadas.length,1);
+});
+
+test('uma posição antiga não identifica outro retorno depois de atualizar a lista',async()=>{
+ const st=simular();await st.a.retomar();
+ const rodada=st.box.innerHTML.match(/data-rodada="(\d+)"/)[1];
+ st.setLista([item('outra')]);await st.a.retomar();
+ await st.acoes['f35-ok'](botaoRetorno(st.box,0,rodada));
+ assert.equal(st.chamadas.length,2);
+ assert.equal(gravacoes(st).length,0);
+});
+
+test('nova ordem preserva a referência e novo sinal de interesse exige revisão',async()=>{
+ const st=simular();await st.a.retomar();
+ st.setLista([item('outra',{interesses:1}),item('ref')]);
+ await st.acoes['f35-ok'](botaoRetorno(st.box));
+ assert.equal(gravacoes(st).length,1);assert.equal(gravacoes(st)[0].args.p_id,'ref');
+ assert.match(st.box.innerHTML,/Atendimento registrado/);
+ st.setLista([item('ref')]);await st.a.retomar();
+ assert.doesNotMatch(st.box.innerHTML,/f35-desfazer/);
+ st.setLista([item('ref',{interesses:1})]);
+ await st.acoes['f35-adiar'](botaoRetorno(st.box));
+ assert.equal(gravacoes(st).length,1);
+ assert.match(st.box.textContent,/Atualize/);
+});
+
+test('validade de 15 minutos vale antes e durante a releitura e independe de ajuste no relógio do aparelho',async()=>{
+ for(const momento of ['antes','durante','servidor']){
+   const opt={agora:1000},st=simular(opt);
+   await st.a.retomar();
+   if(momento==='antes')opt.agora+=900000;
+   opt.interceptar=()=>{
+     if(momento==='durante')opt.agora+=900000;
+     if(momento==='servidor')return respostaFila([item('ref')],{agora:'2026-12-30T13:15:00Z'});
+   };
+   await st.acoes['f35-ok'](botaoRetorno(st.box));
+   assert.equal(gravacoes(st).length,0,momento);
+   assert.equal(st.chamadas.length,momento==='antes'?1:2);
+   assert.match(st.box.textContent,/venceu/);
+ }
+});
+
+test('desfazer não prolonga a validade por meio de nova consulta',async()=>{
+ const opt={agora:0},st=simular(opt);
+ await st.a.retomar();
+ opt.agora=899999;
+ await st.acoes['f35-ok'](botaoRetorno(st.box));
+ assert.match(st.box.innerHTML,/f35-desfazer/);
+ opt.agora=900000;
+ await st.acoes['f35-desfazer'](botaoRetorno(st.box));
+ assert.deepEqual(gravacoes(st).map(x=>x.args.p_acao),['atendido']);
+ assert.match(st.box.textContent,/venceu/);
+});
+
+test('desfazer respeita o prazo original do servidor quando o relógio local está atrasado',async()=>{
+ const opt={agora:0},st=simular(opt);
+ await st.a.retomar();
+ let consultas=0;
+ opt.interceptar=fn=>{
+   if(fn!=='espelhos_retomar_35')return;
+   consultas++;
+   if(consultas===1)return respostaFila([item('ref')],{agora:'2026-12-30T13:10:00Z'});
+   return respostaFila([],{agora:consultas===2?'2026-12-30T13:10:03Z':'2026-12-30T13:15:00Z'});
+ };
+ await st.acoes['f35-ok'](botaoRetorno(st.box));
+ assert.match(st.box.innerHTML,/f35-desfazer/);
+ await st.acoes['f35-desfazer'](botaoRetorno(st.box));
+ assert.equal(gravacoes(st).length,1);
+ assert.match(st.box.textContent,/venceu/);
+});
+
+test('troca de dono ou nova entrada não aproveita uma lista antiga nem bloqueia a consulta seguinte',async()=>{
+ for(const troca of ['dono','entrada']){
+   const opt={},st=simular(opt);
+   await st.a.retomar();
+   let liberar;
+   opt.interceptar=()=>new Promise(resolve=>{liberar=resolve;});
+   const anterior=st.acoes['f35-adiar'](botaoRetorno(st.box));
+   await st.acoes['f35-ok'](botaoRetorno(st.box));
+   assert.equal(st.chamadas.length,2);
+   if(troca==='dono')opt.dono='novo_dono';
+   else{st.ctx.S.geracao++;st.a.limpar();}
+   opt.interceptar=null;st.setLista([item('novo',{cliente:'Atual'})]);
+   await st.a.retomar();
+   liberar(respostaFila([item('ref')]));
+   await anterior;
+   assert.equal(st.chamadas.length,3);
+   assert.equal(gravacoes(st).length,0);
+   assert.match(st.box.innerHTML,/Atual/);
+   assert.doesNotMatch(st.box.innerHTML,/Adiado para amanhã/);
+ }
+});
+
+test('resposta não confirmada não informa atendimento nem oferece desfazer',async()=>{
+ const st=simular({interceptar:fn=>fn==='espelhos_retorno_35'?{ok:'false'}:undefined});
+ await st.a.retomar();
+ await st.acoes['f35-ok'](botaoRetorno(st.box));
+ assert.equal(gravacoes(st).length,1);
+ assert.match(st.box.textContent,/Não foi possível confirmar/);
+ assert.doesNotMatch(st.box.innerHTML,/f35-desfazer|Atendimento registrado/);
+});
+
+const relatorio=()=>({
+ total:5,nao_identificados:1,crm:4,visitas:3,propostas:2,vendas:2,presenca_venda:1,
+ links:9,abertos:6,reabertos:2,fonte_em:'2026-12-30T01:15:00Z',itens:[
+   {id:'b',agendadas:0,crm:0,visitas:0,propostas:0,vendas:0,baixas:12},
+   {id:'a',agendadas:4,crm:3,visitas:2,propostas:1,vendas:1,baixas:0}
+ ]
+});
+const gestor=(r,dias=7)=>lib.painelConversao(r,dias,new Map([['a','<Projeto A>'],['b','Projeto B']]),esc);
+test('gestão separa vendas, comparecimentos, baixas e agendamentos sem projeto nos quatro períodos',()=>{
+ for(const dias of [1,7,30,90]){
+   const html=gestor(relatorio(),dias);
+   assert.ok(html.includes(dias===1?'Hoje':'Últimos '+dias+' dias'));
+   assert.match(html,/Agendamentos<\/span><strong>5</);
+   assert.match(html,/Vendas registradas<\/span><strong>2</);
+   assert.match(html,/Visita → venda<\/span><strong>33,3%/);
+   assert.match(html,/12 baixas no espelho/);
+   assert.match(html,/1 agendamento sem projeto confirmado entra apenas nos totais/);
+   assert.match(html,/9 links criados no período · 6 abertos · 2 reabertos/);
+   assert.match(html,/29\/12\/2026.*22:15/);
+   assert.ok(html.indexOf('&lt;Projeto A&gt;')<html.indexOf('Projeto B'));
+   assert.doesNotMatch(html,/<Projeto A>/);
+   assert.equal((html.match(/scope="row"/g)||[]).length,2);
+ }
+});
+
+test('gestão mostra falta de dados, denominador zero e totais que exigem revisão',()=>{
+ const incompleto=gestor({total:0,visitas:0,presenca_venda:0,itens:[]});
+ assert.match(incompleto,/Agendamentos<\/span><strong>0</);
+ assert.match(incompleto,/Vendas registradas<\/span><strong>—</);
+ assert.match(incompleto,/Visita → venda<\/span><strong>—/);
+ assert.match(incompleto,/Sem comparecimentos/);
+ const incorreto=gestor({...relatorio(),total:8,presenca_venda:4});
+ assert.match(incorreto,/não fecham com o total/);
+ assert.match(incorreto,/precisam de conferência/);
+ assert.match(incorreto,/Visita → venda<\/span><strong>—/);
+ assert.doesNotMatch(incorreto,/133,3%|NaN|undefined/);
+ const r=relatorio();
+ for(const x of [{erro:'so_admin'},{total:-1},{vendas:1.5},{visitas:'inválido'},{itens:[r.itens[0],r.itens[0]]}]){
+   assert.throws(()=>gestor({...r,...x}));
+ }
+ assert.throws(()=>gestor(r,31));
+});
+
+test('modo visita mostra o preço por m² e solicita atualização se a área mudou',async()=>{
+ const {ctx,acoes,getCorpo}=simular();
+ ctx.S.cp={modo:'pp'};
+ ctx.opcoes=['a','b'].map(p=>({p,n:'101',v:110,k:'pp',ar:30}));
+ for (const {p} of ctx.opcoes)ctx.S.byId.set(p,{id:p,nome:'Residencial '+p});
+ await acoes['f35-comparar']();
+ assert.equal((getCorpo().match(/por m²/g)||[]).length,2);
+ ctx.opcoes[0].ar=31;
+ await acoes['f35-comparar']();
+ assert.match(getCorpo(),/Não foi possível confirmar/);
 });

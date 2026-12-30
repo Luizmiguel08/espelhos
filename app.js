@@ -11,7 +11,7 @@
   const ESP = (NO_AR || LOCAL) ? '/espelhos/' : 'https://luizmiguel08.github.io/espelhos/';
   const FN_FOTO = CFG.url + '/functions/v1/corretor-foto';
   let qcPdfCarregar=null;
-  const VERSAO = '3.5.0, de 30/12/2026';
+  const VERSAO = '3.5.1, de 30/12/2026';
   const K = {cod: 'espelhos-codigo', cor: 'espelhos-corretor', dono: 'espelhos-dono', cache: 'corretor-resumo-v2', tema: 'corretor-tema', filtro: 'corretor-filtro-v2'};
   const TZ = 'America/Sao_Paulo';
   const MQ_LARGO = matchMedia('(min-width: 1024px)');
@@ -154,7 +154,7 @@
   // ================= estado =================
   const F0 = () => ({q: '', cons: [], fases: [], zonas: [], bairros: [], pmin: 0, pmax: 0, modo: 'pp', tipos: [], amin: 0, amax: 0, m2: 0, andar: 0, vaga: 0, ent: '', cats: [], semCats: [], extras: [], mov: '', perto: null, be: 0, bm: 0, bf: 0, livres: true, ordem: 'vendidos', ver: 'projetos', mostra: 12});
   const S = {
-    geracao:0, cod: LS.get(K.cod), carregado: false, offline: false, falhaRede: null, sincronizadoEm: 0, carregando: null, resumo: null, geradoEm: 0,
+    geracao:0, cicloRede:0, confirmandoUnidades:false, cod: LS.get(K.cod), carregado: false, offline: false, falhaRede: null, sincronizadoEm: 0, carregando: null, resumo: null, geradoEm: 0,
     P: [], byId: new Map(), M: [], dias7: [], hoje: '', U: null, Uem: 0, Ucarregando: null, Uerro: false,
     det: new Map(), central: new Map(), centralV: new Map(), sel: new Map(),
     f: Object.assign(F0(), SS.get(K.filtro) || {}),
@@ -230,20 +230,38 @@
     return !!v && Array.isArray(v.campos_p) && v.campos_p.includes('id') && Array.isArray(v.p) &&
       v.p.every(Array.isArray) && (v.m==null || (Array.isArray(v.m)&&v.m.every(Array.isArray)));
   }
+  // Uma leitura iniciada antes da queda pode terminar depois da reconexão.
+  // Invalida apenas consultas do catálogo, preservando sessão, filtros e edições.
+  function mudarRede(){
+    S.cicloRede++;
+    S.carregando=S.Ucarregando=S.Bcarregando=S.promoCarregando=null;
+    S.confirmandoUnidades=false;
+    S.promoEm=S.Bem=0;
+    for(const [id,d] of S.det){
+      if(!d.pr)continue;
+      if(d.v)S.det.set(id,{v:d.v,em:0,salvo:true});
+      else S.det.delete(id);
+    }
+  }
+  function leituraAtual(){
+    const {geracao,cicloRede,cod}=S;
+    return ()=>geracao===S.geracao&&cicloRede===S.cicloRede&&cod===S.cod;
+  }
   async function carregar(motivo){
     if(!S.cod) return;
     if(S.carregando) return S.carregando;
     S.carregando = (async () => {
-      const geracao=S.geracao,sessao=S.cod, antes = S.carregado ? assinatura() : null;
+      const vigente=leituraAtual(),sessao=S.cod, antes = S.carregado ? assinatura() : null;
       let recebido=false;
       try{
         const r = await rpc('corretor_resumo', {p_codigo: S.cod});
-        if(geracao!==S.geracao||sessao!==S.cod) return;
+        if(!vigente()) return;
         if(!resumoValido(r))throw new Error('resumo_invalido');
         const retomando=S.offline;
         aplicarResumo(r);
         S.offline=navigator.onLine===false; S.falhaRede=S.offline?'aparelho':null; S.cacheEm=0; S.sincronizadoEm=Date.now();
         if(retomando){
+          S.confirmandoUnidades=!S.offline;
           for(const [id,d] of S.det){ if(d.v && !d.pr){ d.em=0; DD.sig.delete(id); } }
         }
         recebido=true;
@@ -254,8 +272,9 @@
         if(antes===null||rotaAtual===null)render();
         else if(mudou) refrescar();
         if(S.offline){ if(!S.U)recuperarUnidadesSalvas(sessao); }
+        else if(retomando) carregarUnidades(true);
         else if(!S.U || mudou || S.Uerro || Date.now()-S.Uem>=300000){
-          setTimeout(() => { if(geracao===S.geracao&&sessao===S.cod) carregarUnidades(!!S.U); }, S.U?0:900);
+          setTimeout(() => { if(vigente()) carregarUnidades(!!S.U); }, S.U?0:900);
         }
         if(S.B && (mudou || Date.now()-S.Bem>=300000)){
           S.B=null; S.Bem=0;
@@ -263,7 +282,7 @@
         }
         if(!mudou && motivo==='auto') ddAoVivo();
       }catch(e){
-        if(geracao!==S.geracao||sessao!==S.cod)return;
+        if(!vigente())return;
         if(recebido){
           console.error('Falha ao exibir o resumo recebido',e?.name);
           toast('Falha ao atualizar esta tela. Abra a aba novamente.');
@@ -277,7 +296,7 @@
           render();
         }else sincronizarFaixa();
         if(S.carregado&&!S.U) recuperarUnidadesSalvas(sessao);
-      }finally{ if(geracao===S.geracao)S.carregando = null; }
+      }finally{ if(vigente())S.carregando = null; }
     })();
     return S.carregando;
   }
@@ -304,16 +323,16 @@
     if(!S.cod) return null;
     if(S.Ucarregando) return S.Ucarregando;
     if(S.U && !forcar && Date.now() - S.Uem < 120000) return S.U;
-    const geracao=S.geracao,sessao=S.cod;
+    const vigente=leituraAtual(),sessao=S.cod;
     S.Ucarregando = (async () => {
       try{
         const r=await rpc('corretor_unidades',{p_codigo:sessao},40000);
-        if(geracao!==S.geracao||sessao!==S.cod)return null;
+        if(!vigente())return null;
         if(!r?.u||typeof r.u!=='object'||Array.isArray(r.u))throw new Error('unidades_invalidas');
         aplicarUnidades(r); promoNoIndice();
       }
-      catch(e){ if(geracao!==S.geracao||sessao!==S.cod)return null; if(codigoInvalido(e)){ sair('Esse código não vale mais. Digite o código novo do time.'); return null; } S.Uerro = true; }
-      finally{ if(geracao===S.geracao)S.Ucarregando = null; if(geracao===S.geracao&&sessao===S.cod)sincronizarFaixa(); }
+      catch(e){ if(!vigente())return null; if(codigoInvalido(e)){ sair('Esse código não vale mais. Digite o código novo do time.'); return null; } S.Uerro = true; }
+      finally{ if(vigente()){ S.Ucarregando=null; S.confirmandoUnidades=false; sincronizarFaixa(); } }
       if(/^#\/comparar/.test(location.hash)&&$('#cp-sem-unidades')&&S.U)render();
       if(location.hash === '#/imoveis' && !document.querySelector('dialog[open]:not(#folha-filtros)')) atualizarImoveis();
       return S.U;
@@ -637,15 +656,16 @@
   function subtituloImoveis(){
     const n=plural(S.P.length,'projeto','projetos')+(S.U?', '+plural([...S.U.values()].reduce((s,a)=>s+a.length,0),'unidade livre','unidades livres'):'');
     if(S.offline||S.Uerro)return n+' · última consulta';
-    return n+(S.cacheEm?' · atualizando':' nos espelhos, ao vivo');
+    return n+((S.cacheEm||S.confirmandoUnidades)?' · atualizando':' nos espelhos, ao vivo');
   }
   function faixaOffline(){
-    if(!S.cod||!S.carregado||!(S.offline||S.Uerro||S.cacheEm))return '';
-    const conferindo=!S.offline&&!S.Uerro&&S.cacheEm;
-    const titulo=S.offline?tituloRede():S.Uerro?'Unidades sem atualização':'Atualizando o catálogo';
-    const em=S.Uerro?(S.UcacheEm||S.Uem):(S.sincronizadoEm||S.cacheEm||S.geradoEm);
+    if(!S.cod||!S.carregado||!(S.offline||S.Uerro||S.cacheEm||S.confirmandoUnidades))return '';
+    const conferindo=S.falhaRede==='retomando'||(!S.offline&&(S.confirmandoUnidades||(!S.Uerro&&S.cacheEm)));
+    const titulo=conferindo?'Atualizando o catálogo':S.offline?tituloRede():'Unidades sem atualização';
+    const indice=S.Uerro||S.confirmandoUnidades;
+    const em=indice?(S.UcacheEm||S.Uem):(S.sincronizadoEm||S.cacheEm||S.geradoEm);
     const quando=em&&Number.isFinite(+em)?' em '+fDM.format(em)+' às '+hora(em):'';
-    const detalhe=S.Uerro?(em?'Unidades consultadas'+quando+'.':'Unidades sem atualização confirmada.'):'Consulta salva'+quando+'.';
+    const detalhe=indice?(em?'Unidades consultadas'+quando+'.':'Unidades sem atualização confirmada.'):'Consulta salva'+quando+'.';
     const botao=conferindo?'':'<button type="button" class="btn btn-peq" data-acao="tentar">Tentar novamente</button>';
     return '<div class="faixa-aviso" id="aviso-rede"><div class="aviso">'+ICO.relogio+'<div><p role="status"><strong>'+esc(titulo)+'</strong><br>'+esc(detalhe)+' Preços e disponibilidade podem ter mudado.</p>'+botao+'</div></div></div>';
   }
@@ -671,7 +691,7 @@
     const v = $('#lat-vivo'), pf = $('#lat-perfil');
     if(v && S.carregado){
       const st = stats();
-      const salvo=S.offline||S.Uerro||S.cacheEm;
+      const salvo=S.offline||S.Uerro||S.cacheEm||S.confirmandoUnidades;
       v.innerHTML = '<p class="ao-vivo">'+(salvo?'Última leitura, ':'<span class="ponto"><i class="pulso"></i><i></i></span>Ao vivo, ') + esc(hora(S.lidoEm)) + '</p>' +
         '<p class="lat-n"><b class="num ouro">' + esc(BRLmi(st.vgv7)) + '</b><span>VGV estimado em 7 dias</span></p>' +
         '<p class="lat-mini">' + esc(plural(st.vendHoje, 'venda', 'vendas') + ' e ' + plural(st.resHoje, 'reserva', 'reservas') + ' hoje') + '</p>';
@@ -718,7 +738,7 @@
   }
   function sair(msg){
     limparFotos();
-    S.geracao++;equipe35.limpar();
+    S.geracao++;S.confirmandoUnidades=false;equipe35.limpar();
     S.carregando=S.Ucarregando=S.promoCarregando=S.Bcarregando=null;
     S.Uem=S.UcacheEm=0; S.promo=null; S.cp=null; S.cpItens=[];
     S.admin=false; adminP=null; LS.del(K.cache); LS.del(K_PROMO);
@@ -848,17 +868,17 @@
     if(!S.cod) return;
     if(S.promoCarregando) return S.promoCarregando;
     if(S.promoEm && Date.now() - S.promoEm < 300000) return;
-    const geracao=S.geracao,sessao=S.cod;
+    const vigente=leituraAtual(),sessao=S.cod;
     S.promoCarregando=(async()=>{
     try{
       const r = await rpc('corretor_promocoes', {p_codigo:sessao});
-      if(geracao!==S.geracao||sessao!==S.cod || !Array.isArray(r?.itens))return;
+      if(!vigente() || !Array.isArray(r?.itens))return;
       S.promoEm = Date.now(); aplicarPromo(r); LS.set(K_PROMO, JSON.stringify({em: Date.now(), r}));
       if(document.querySelector('dialog[open]')) return;
       const h = location.hash || '#/';
       if(/^#\/tabelas\//.test(h)) atualizarTabela(); else if(/^#\/p\//.test(h)) render(); else if(h === '#/' || h === '#') refrescar();
-    }catch(e){ if(geracao===S.geracao)promoDoCache(); }
-    finally{ if(geracao===S.geracao)S.promoCarregando = null; }
+    }catch(e){ if(vigente())promoDoCache(); }
+    finally{ if(vigente())S.promoCarregando = null; }
     })();
     return S.promoCarregando;
   }
@@ -1749,7 +1769,7 @@
     if(!fxReal(total) || total<=0) return vetar('O total das parcelas é inválido.');
     const juros = pos>0 && L.some(l => l.t==='pos' && /\bcom juros\b/i.test(l.rot || ''));
     const tol = fxTolerancia(preco);
-    if(Math.abs(diferenca)>tol){
+    if(Math.abs(diferenca)>tol || (juros && diferenca!==0)){
       // Juros declarados somente se os percentuais do principal fecham e cada etapa cabe na sua faixa.
       const explicito = juros && diferenca>0 && Math.abs(L.reduce((s,l)=>s+(+l.p || 0),0)-100)<0.01 &&
         L.every(l => +l.p>0 && (/\bcom juros\b/i.test(l.rot || '') && l.t==='pos' ?
@@ -1766,12 +1786,16 @@
     if(juros) avisos.push('Preço-base ' + fmtV(preco) + '. Total com juros ' + fmtV(total) + '.');
     else if(Math.abs(diferenca)>=0.01) avisos.push('Preço ' + fmtV(preco) + '. Diferença de ' + fmtV(Math.abs(diferenca)) + ' na soma. Confirme o ajuste.');
     if(src==='I') avisos.push(ex._promo && k==='pp' ? 'Simulação sobre a oferta. Confirme as condições promocionais.' : 'Simulação pelos percentuais da tabela.');
-    const mes = diaKey(Date.now()).slice(0,7);
-    if(L.some(l => /^\d{4}-\d{2}/.test(l.d || '') && String(l.d).slice(0,7)<mes)) avisos.push('Há datas anteriores ao mês atual. Confirme os vencimentos.');
-    return {T, k, rotulo, preco, linhas:L, total, src, pos, juros, diferenca, bloqueado:false, aviso:avisos.join(' ')};
+    const plano = {T, k, rotulo, preco, linhas:L, total, src, pos, juros, diferenca, bloqueado:false, aviso:avisos.join(' ')};
+    // A mesma conferência se aplica à ficha, às propostas, ao comparativo e ao Guel.
+    const revisao = window.FortalGuel?.pendencia?.(plano,diaKey(Date.now())) ?? 'Atualize o aplicativo para conferir o fluxo.';
+    return revisao ? {...vetar(revisao),revisao} : plano;
   }
   function fxQuando(l){
-    if(l.d) return (l.n > 1 ? 'a partir de ' : 'em ') + mesAnoCurto(l.d);
+    if(l.d){
+      const data=/^\d{4}-\d{2}-\d{2}$/.test(l.d)?l.d.split('-').reverse().join('/'):mesAnoCurto(l.d);
+      return (l.n > 1 ? 'a partir de ' : 'em ') + data;
+    }
     return l.ini>0 ? (l.n>1?'a partir do mês ':'no mês ') + l.ini : '';
   }
   const ROT_FLUXO = {pos: 'Pós-chaves', habite: 'Habite-se', ato: 'Ato', sinal: 'Sinal', parc: 'Parcelas', mensal: 'Mensais', semestral: 'Semestrais', anual: 'Anuais', inter: 'Intermediárias', unica: 'Parcela única', chaves: 'Chaves', fin: 'Financiamento'};
@@ -2536,6 +2560,13 @@
       '<button type="button" class="btn btn-pri btn-alto" data-acao="env-criar" id="env-ok">' + ICO.enviar + 'Criar o link</button>');
     setTimeout(() => { const i = $('#env-cli'); if(i && !ehToque()) i.focus(); }, 80);
   }
+  function conferirMedidas(a,ant,prev,quem){
+    const area=areaU(a);
+    if(!Number.isFinite(area)||area<=0)falhaFx(quem+' está sem metragem válida. Confirme a área antes de enviar.');
+    // A busca guarda décimos de m². A ficha usa a área completa.
+    if((ant && areaU(ant)!==area) || (prev && (!(prev.a>0) || Math.abs(prev.a-area)>.050001)))
+      falhaFx(quem+' mudou de metragem. Reabra a seleção para conferir.');
+  }
   async function conferirEnvio(st,itens,formato){
     const ids=[...new Set(itens.map(x=>x.p))], sessao=S.cod;
     if(itens.length>40 || ids.length>15) falhaFx('Marque até 40 unidades de até 15 projetos.');
@@ -2551,12 +2582,13 @@
         if(!a || a[6]!=='disponivel') falhaFx(quem+' saiu da lista de disponíveis. Revise a seleção.');
         if(emConferencia(det,a))falhaFx(avisoArea);
         if(gradeDivergente(det,a)) falhaFx(quem+' tem situações diferentes na mesma posição do espelho. Solicite a conferência antes de gerar o link.');
+        const ant=st.unidades?.get(String(it.n)), prev=st.previas?.find(x=>x.p.id===id && String(x.n)===String(it.n))?.u;
+        conferirMedidas(a,ant,prev,quem);
         if(formato!=='selecao') continue;
         const v=precoU(a,st.modo);
-        if(!v) falhaFx(quem+' não tem preço nesta modalidade. Revise a seleção.');
-        const ant=st.unidades?.get(String(it.n)), prev=st.previas?.find(x=>x.p.id===id && String(x.n)===String(it.n))?.u;
+        if(!v || (prev?.modoVisto && prev.modoVisto!==st.modo)) falhaFx(quem+' não tem preço nesta modalidade. Revise a seleção.');
         const visto=ant?precoU(ant,st.modo):prev?prU(prev,st):null;
-        if(visto && Math.abs(visto-v)>1) falhaFx(quem+' mudou de preço. Reabra a seleção para conferir.');
+        if((ant && fxCent(visto)!==fxCent(v)) || (prev && (!visto || Math.abs(visto-v)>.500001))) falhaFx(quem+' mudou de preço. Reabra a seleção para conferir.');
       }
       return det;
     };
@@ -3128,14 +3160,20 @@
   function unidadeCorpoHtml(p, det, c, a){
     const n = String(a[0]), ex = exDe(a), pc = precosCampos(det), ar = areaU(a), tl = tipologiaU(det, a), m = recentesDe(det).get(n), st = stDe(det, a, m);
     const vg = vagaDe(det, a), fin = finalNum(det, a), vi = (det.dados.vistas || []).find(v => +a[5] >= +v.col_ini && +a[5] <= +v.col_fim);
-    const base = precoU(a, chaveBase(det));
+    const modoAtual=modoTabela(p,det), base=precoU(a,modoAtual), nomeModo=pc.find(x=>x.k===modoAtual)?.label||modoAtual;
     let h = '<div class="un-topo"><span class="un-st s-' + esc(a[6]) + '"><i aria-hidden="true"></i>' + esc(stLabel(det, a[6])) + '</span>' + (m ? '<span class="sub">' + esc(st.txt) + '</span>' : '') + '</div>';
     if(det.id==='pp-inspire-maua-sonhos')h+=qcAviso(det.id);
     if(emConferencia(det,a))h+='<p role="alert" class="aviso">'+esc(avisoArea)+'</p>';
     if(gradeDivergente(det,a)) h+='<p role="alert" class="aviso">Disponibilidade em revisão. Há registros com situações diferentes nesta posição. Confirme com a construtora antes de oferecer.</p>';
     const precos = pc.map(x => ({l: x.label, v: precoU(a, x.k)})).filter(x => x.v);
-    if(precos.length) h += '<div class="un-precos">' + precos.map(x => '<div><span>' + esc(x.l) + '</span><b class="num">' + esc(BRL(x.v)) + '</b></div>').join('') + (base && ar ? '<div><span>Por m²</span><b class="num">' + esc(BRL(base / ar)) + '</b></div>' : '') + '</div>';
+    if(precos.length) h += '<div class="un-precos">' + precos.map(x => '<div><span>' + esc(x.l) + '</span><b class="num">' + esc(BRL2(x.v)) + '</b></div>').join('') + (base && ar>0 && Number.isFinite(ar) && !emConferencia(det,a) ? '<div><span>Por m² · ' + esc(nomeModo) + '</span><b class="num">' + esc(BRL2(base / ar)) + '</b></div>' : '') + '</div>';
     else if(a[6] === 'disponivel') h += '<p class="aviso fino">' + esc(det.dados.sem_tabela || 'Unidade sem preço na tabela. Confirme o valor com a construtora.') + '</p>';
+    if(a[6]==='disponivel'){
+      const e=fxEstado(det,a,modoAtual,fluxoDe(det,a,modoAtual)), atualizacao=dataHora(det.dados.tabela?.atualizado_em);
+      const semArea=!(ar>0 && Number.isFinite(ar));
+      h+='<div class="e35-revisao"><b>'+esc(nomeModo)+' · '+esc(e.nome)+'</b><span>'+esc(atualizacao?'Tabela de '+atualizacao:'Data da tabela a confirmar')+'</span></div>';
+      if(semArea)h+='<p class="aviso fino">Metragem a confirmar. A proposta e o link exigem uma área válida.</p>';
+    }
     const pr = ex._promo;   // promoção da construtora: o valor extra (SICAQ, à vista para investidor) aparece aqui
     if(pr && pr.ov > 0 && a[6] === 'disponivel') h += '<p class="un-promo"><span class="tag-promo">' + esc(MARCA_PROMO) + '</span><span>' + esc(nbsp(BRL(pr.ov)) + ' ' + (pr.ob || '') + '.') + '</span></p>';
     const fatos = [['Andar', andarTxt(a[4])], ['Tipologia', tl], ['Área', ar ? fmtM2(ar) : ''], ['Planta', a[1] ? String(a[1]).replace(/^TIPO /i, 'Tipo ') : ''], ['Enquadramento', a[3] ? catNomeDe(det, a[3]) : ''],
@@ -3316,8 +3354,9 @@
     for(const c of T.cols){ if(c.t === 'fin') continue; const per = cpPer(c.t), d = ymNum(c.d), k = c.n || 1; if(per) n += k; if(d != null){ const e = d + (k - 1) * per; if(fim == null || e > fim) fim = e; } }
     return fim != null ? Math.max(0, fim - hoje) : n;
   }
-  function cpFluxo(det, a){
-    const fx = fluxoDe(det, a); if(!fx) return null;
+  function cpFluxo(det, a, modo){
+    if(modo==='pv')return precoU(a,modo) ? {txt:'À vista · pagamento único',prazo:null} : null;
+    const fx = fluxoDe(det, a, modo); if(!fx) return null;
     if(fx.bloqueado) return {txt:fx.aviso,prazo:null};
     const prazo = fx.T && fx.T.prazo != null ? +fx.T.prazo : prazoDatas(fx.T);
     if(!fx.linhas || !fx.linhas.length || !(fx.total > 0)) return {txt: null, prazo, aprox: true};
@@ -3448,7 +3487,10 @@
       }
       const fb = $('.cp-fx[data-cpk="' + k + '"] dd');
       if(fb){
-        const fx = det && a ? cpFluxo(det, a) : null;
+        const kPreco=it.m.pr?.k || cp.modo;
+        const mudou=!a || a[6]!=='disponivel' || !(areaU(a)>0) || !(it.m.ar>0) || Math.abs(it.m.ar-areaU(a))>.050001 ||
+          !it.m.v || !precoU(a,kPreco) || Math.abs(it.m.v-precoU(a,kPreco))>.500001;
+        const fx = mudou ? {txt:'Confirme preço, área e disponibilidade. Atualize o comparativo.'} : cpFluxo(det, a, kPreco);
         if(k === 0) prazoRef = fx ? fx.prazo : null;
         const pz = fx && fx.prazo != null && fx.prazo >= 1 ? 'parcelas até ' + mesesTxt(fx.prazo) : '';
         const dif = k > 0 && fx && !cpComparavel(prazoRef, fx.prazo);
@@ -3475,7 +3517,11 @@
     const u = {}; its.forEach(x => { if(!(x.p in u)) u[x.p] = x.n; });
     const o = cp.tipo === 'parecidos' && cp.inc && refIt ? refIt.m.p.id : (cp.tipo === 'escolha' && its[0] ? its[0].p : null);
     const texto = ('Comparativo: ' + (motivo && refIt ? (CP_INTRO[motivo] || CP_INTRO.parecido).replace('%s', refIt.m.p.nome) : its.map(x => x.nome).join(' x '))).slice(0, 200);
-    S.envio = {multi: true, modo: cp.modo, itens: its.map(x => ({p: x.p, n: x.n})), texto, cmp: {o, u, m: motivo || 'escolha'}};
+    const previas = its.map(x=>{
+      const m=S.cpItens.find(t=>t.m.p.id===x.p && t.m.n===x.n).m;
+      return {p:m.p,n:m.n,u:{...m.u,modoVisto:m.pr?.k}};
+    });
+    S.envio = {multi: true, modo: cp.modo, previas, itens: its.map(x => ({p: x.p, n: x.n})), texto, cmp: {o, u, m: motivo || 'escolha'}};
     const lista = its.map(x => { const P = S.byId.get(x.p), it = (S.cpItens || []).find(i => i.m.p.id === x.p && i.m.n === x.n), pr = it && it.m.pr; return '<p class="env-u">' + (P ? miniProj(P, 'peq') : '') + '<span><b>' + esc(x.nome) + '</b><small>' + esc('unidade ' + x.n + (it && it.m.ar ? ', ' + fmtM2(it.m.ar) : '')) + '</small></span><span class="num ouro">' + (pr ? esc(fmtV(pr.v)) : 'Sem preço') + '</span></p>'; }).join('');
     abrirFolha('envio', 'Mandar pro cliente',
       '<p class="texto-2">O cliente recebe uma página com os ' + its.length + ' projetos lado a lado (valores, metragem e entrega) e as fichas de cada um.</p>' +
@@ -3566,10 +3612,30 @@
   const NOTA_VALOR = 'Valor na data do envio, sujeito a alteração e à disponibilidade da unidade.';
   const corta = (s, n) => { s = String(s || '').trim(); if(s.length <= n) return s; const c = s.slice(0, n); const p = c.lastIndexOf('. '); return (p > 80 ? c.slice(0, p + 1) : c.slice(0, n - 1) + '…').trim(); };
   function falhaFx(m){ throw Object.assign(new Error(m), {fluxo:true}); }
+  // "Quando" também aceita prazos relativos, como "nas chaves". Só comparar
+  // referências com ano e mês explícitos, respeitando a precisão informada.
+  function erroDataPers(quando,hoje){
+    const texto=norm(quando);
+    const datas=/\b(?:(\d{4})-(\d{1,2})(?:-(\d{1,2}))?|(?:(\d{1,2})[./-])?(\d{1,2})[./-](\d{4})|(?:(\d{1,2})\s+(?:de\s+)?)?(jan(?:eiro)?|fev(?:ereiro)?|mar(?:co)?|abr(?:il)?|mai(?:o)?|jun(?:ho)?|jul(?:ho)?|ago(?:sto)?|set(?:embro)?|out(?:ubro)?|nov(?:embro)?|dez(?:embro)?)\.?\s*(?:[/-]|\s+de\s+|\s+)\s*(\d{4}))\b/g;
+    for(const m of texto.matchAll(datas)){
+      const ano=m[1]||m[6]||m[9], dia=m[3]||m[4]||m[7];
+      const mes=m[8]?MES3.indexOf(m[8].slice(0,3))+1:+(m[2]||m[5]);
+      if(mes<1||mes>12||(dia&&(+dia<1||+dia>new Date(Date.UTC(+ano,mes,0)).getUTCDate())))
+        return 'Data inválida. Confira o vencimento na condição personalizada.';
+      const d=ano+'-'+String(mes).padStart(2,'0')+(dia?'-'+dia.padStart(2,'0'):'');
+      if(EspelhosEquipe.vencida({d},hoje))return 'Vencimento passado. Atualize a data na condição personalizada.';
+    }
+    return '';
+  }
   function erroPers(pz){
     if(!pz || !Array.isArray(pz.linhas) || !pz.linhas.length || pz.linhas.length>MAX_LINHAS) return 'Confira o número de séries na condição personalizada.';
     if(pz.erroFx) return pz.erroFx;
     if(pz.linhas.some(l=>!l || !String(l.nome||'').trim() || !Number.isSafeInteger(+l.q) || +l.q<1 || +l.q>480 || !fxReal(+l.valor) || +l.valor<=0 || fxCent(+l.valor)!==+l.valor)) return 'Confira os valores e quantidades da condição personalizada.';
+    const hoje=diaKey(Date.now());
+    for(const l of pz.linhas){
+      const erro=erroDataPers(l.quando,hoje);
+      if(erro)return erro+' Série '+l.nome+'.';
+    }
     const total=totalDe(pz.linhas);
     if(!fxReal(total) || total<=0 || (pz.alvo!=null && (!fxReal(+pz.alvo) || +pz.alvo<=0 || Math.round(total*100)!==Math.round(+pz.alvo*100)))) return 'A condição não fecha no total negociado. Edite o fluxo antes de enviar.';
     return '';
@@ -8937,11 +9003,11 @@
     if(!S.cod) return null;
     if(S.Bcarregando) return S.Bcarregando;
     if(S.B && !forcar && Date.now() - S.Bem < 300000) return S.B;
-    const geracao=S.geracao;
+    const vigente=leituraAtual();
     S.Bcarregando = (async () => {
       try{
         const sessao=S.cod, r = await rpc('corretor_bolso', {p_codigo:sessao},40000), mapa=new Map();
-        if(geracao!==S.geracao||S.cod!==sessao) return null;
+        if(!vigente()) return null;
         for(const pid in (r.u || {})){
           const m = new Map();
           for(const lin of String(r.u[pid]).split(';')){
@@ -8952,8 +9018,8 @@
           mapa.set(pid, m);
         }
         S.B = mapa; S.Bem = Date.now(); S.Berro = false; pendurarBolso();
-      }catch(e){ if(geracao!==S.geracao)return null; if(codigoInvalido(e)){ sair('Esse código não vale mais. Digite o código novo do time.'); return null; } S.B=null; S.Berro = true; S.Bfalhou = Date.now(); }
-      finally{ if(geracao===S.geracao)S.Bcarregando = null; }
+      }catch(e){ if(!vigente())return null; if(codigoInvalido(e)){ sair('Esse código não vale mais. Digite o código novo do time.'); return null; } S.B=null; S.Berro = true; S.Bfalhou = Date.now(); }
+      finally{ if(vigente())S.Bcarregando = null; }
       if(location.hash === '#/imoveis' && !document.querySelector('dialog[open]:not(#folha-filtros)')) atualizarImoveis();
       return S.B;
     })();
@@ -10257,7 +10323,7 @@
       calcular();
     });
     carregar(); calcular();
-    window.FortalGuel?.iniciar({d,p,det,el,unidade,modoTabela,precosCampos,precoU,fluxoDe,fxQuando,ROT_FLUXO,persAtual,persDe,erroPers,iaNumero,iaRendimento,gradeDivergente,emConferencia,feAberto,detalhe,projetos:S.byId,calcular,esc});
+    window.FortalGuel?.iniciar({d,p,det,el,unidade,diaKey,f3Oferta,modoTabela,precosCampos,precoU,fluxoDe,fxQuando,ROT_FLUXO,persAtual,persDe,erroPers,iaNumero,iaRendimento,gradeDivergente,emConferencia,feAberto,detalhe,projetos:S.byId,calcular,esc});
   }
   ACOES_X['ia-sim'] = el => iaAtender('', {acao:'sim', id:el.dataset.p, n:el.dataset.n}, el.closest('#folha-un'));
   ACOES_X['ia-sim-voltar'] = el => abrirUnidadeEsp(el.dataset.p, el.dataset.n);
@@ -11776,7 +11842,6 @@
       salvarBlob(new Blob(['\ufeff'+tabela.map(a=>a.map(campo).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}),'espelhos-'+(t.aud?'pendencias':'desempenho')+'-'+dias+'d-'+diaKey(Date.now())+'.csv');
     }
     async function conversao(t,periodo){
-      const kpi=(rot,v)=>'<div><span>'+esc(rot)+'</span><strong>'+esc(v)+'</strong></div>';
       const alvo=$('#e35-conversao',t.box);
       if(!alvo||!valido(t)||S.admin!==true)return;
       try{
@@ -11784,14 +11849,8 @@
         if(!alvo.isConnected||!valido(t)||S.admin!==true||periodo!==dias)return;
         if(!r||r.erro||!Array.isArray(r.itens))throw Error();
         const nomes=new Map(t.base.map(x=>[x.id,x.nome]));
-        const registros=r.itens.filter(x=>x.agendadas||x.baixas).sort((a,b)=>b.vendas-a.vendas||b.agendadas-a.agendadas||b.baixas-a.baixas);
-        const indicadores=[['Agendamentos',r.total],['Com visita no CRM',r.crm],['Comparecimentos',r.visitas],['Propostas',r.propostas],['Vendas registradas',r.vendas],['Visita → venda',perc(r.presenca_venda,r.visitas)]];
-        alvo.innerHTML='<h2 class="t-2">Gênio e CRM</h2><div class="g33-kpis">'+indicadores.map(([k,v])=>kpi(k,typeof v==='string'?v:numerar(v))).join('')+'</div>'+
-          '<p class="nota">Agendamentos criados no período e seus resultados. '+numerar(r.nao_identificados)+' sem projeto confirmado entram apenas nos totais. Baixas no espelho podem incluir vendas de outras empresas.</p>'+
-          '<p>'+numerar(r.links)+' links criados · '+numerar(r.abertos)+' abertos · '+numerar(r.reabertos)+' reabertos</p>'+
-          '<details><summary>Resultados por projeto</summary><div class="e35-tabela"><table><thead><tr><th>Projeto</th><th>Agend.</th><th>CRM</th><th>Visitas</th><th>Propostas</th><th>Vendas</th><th>Baixas</th></tr></thead><tbody>'+
-          registros.map(x=>'<tr><th>'+esc(nomes.get(x.id)||x.id)+'</th>'+['agendadas','crm','visitas','propostas','vendas','baixas'].map(k=>'<td>'+numerar(x[k])+'</td>').join('')+'</tr>').join('')+'</tbody></table></div></details>';
-      }catch{if(alvo.isConnected&&valido(t))alvo.textContent='Dados de conversão indisponíveis. Atualize o painel para tentar novamente.';}
+        alvo.innerHTML=EspelhosEquipe.painelConversao(r,periodo,nomes,esc);
+      }catch{if(alvo.isConnected&&valido(t)&&periodo===dias&&S.admin===true)alvo.textContent='Dados de conversão indisponíveis. Atualize o painel para tentar novamente.';}
     }
     async function carregar(box,prev){
       if(!box||!rota())return;
@@ -12112,7 +12171,7 @@
       }
       const {det,a}=o, fx=fluxoDe(det,a,k);
       if(fx?.linhas?.some(l=>EspelhosEquipe.vencida(l,diaKey(Date.now()))))return {erro:'Há vencimentos anteriores à consulta. Atualize o fluxo antes de imprimir.'};
-      if(fx?.bloqueado) return {erro:'Há divergência no fluxo. Confira a tabela ou selecione outra modalidade.'};
+      if(fx?.bloqueado) return {erro:fx.revisao||'Há divergência no fluxo. Confira a tabela ou selecione outra modalidade.'};
       if(k==='pv') return {h:'<h3>Pagamento à vista</h3><p>Parcela única de '+dinheiro(precoU(a,k))+'.</p>'};
       if(!fx?.linhas?.length || fx.aprox) return {h:'<h3>Condições de pagamento</h3><p>Somente o preço está disponível. Entrada, parcelas e prazos dependem de confirmação da incorporadora.</p>'};
       const corr=texto(det.info?.fluxo?.correcao)||texto(det.dados.tabela?.correcao);
@@ -12144,6 +12203,7 @@
       const fx=condicoes(o,k), renda=aluguel(v.renda?{...v.renda,preco}:null);
       if(fx.erro||renda.erro)return {erro:fx.erro||renda.erro};
       const info=det.info||{},d=det.dados, ar=areaU(a);
+      if(!Number.isFinite(ar)||ar<=0)return {erro:'Confirme a metragem da unidade antes de gerar a proposta.'};
       const end=texto(c?.endereco)||texto(info.endereco)||texto(d.endereco)||texto(p.endereco);
       const local=ponto([end,p.bairro||info.bairro,p.cidade].reduce((a,x)=>{
         const v=texto(x),chave=norm(v);
@@ -12162,7 +12222,7 @@
       let h='<article class="p3-papel"><header><b>F O R T A L</b><span>Proposta comercial · '+esc(diaKey(Date.now()).split('-').reverse().join('/'))+'</span></header>'+
         (v.cli?'<p class="p3-para">Para '+esc(v.cli)+'</p>':'')+'<h2>'+esc(p.nome)+'</h2><p>'+esc(local)+'</p>'+
         '<div class="p3-resumo"><div><b>Unidade '+esc(a[0])+'</b><small>'+esc(ficha)+'</small></div>'+
-        '<div><small>'+esc(campo.label||campo.k)+(promo?' · Oferta sujeita a confirmação':'')+'</small><b>'+dinheiro(preco)+'</b></div></div>';
+        '<div><small>'+esc(campo.label||campo.k)+(promo?' · Oferta sujeita a confirmação':'')+'</small><b>'+dinheiro(preco)+'</b><small>'+dinheiro(preco/ar)+' por m²</small></div></div>';
       if(promo)h+='<p class="p3-aviso">'+esc(promo)+'</p>';
       if(pl||pics.length){
         h+='<div class="p3-midia">'+(pl?'<figure>'+imagem(pl.src,1400,plDescricao(pl))+'<figcaption>'+esc(plDescricao(pl)+' · '+pl.t)+(pl.exata?'':' · Ilustrativa, posição e medidas podem variar.')+'</figcaption></figure>':'')+
@@ -12547,7 +12607,7 @@
     S,LS,esc,rpc,dono,copiar,genio:()=>avGenioWa(CFG.genio)||avGenioWa(EN.vinc?.wa),acoes:ACOES_X,toast,enOque,abrirFolha,corpoFolha,detalhe,mtMapa,precoU,areaU,BRL2,fmtM2,emConferencia,gradeDivergente,precosCampos,carregarPromo,AV,
     selecao:()=>cpItensEnvio(S.cp).map(x=>{
       const m=S.cpItens.find(t=>t.m.p.id===x.p&&t.m.n===x.n)?.m;
-      return {...x,v:m?.v,k:m?.pr?.k};
+      return {...x,v:m?.v,k:m?.pr?.k,ar:m?.ar};
     }),
     obterBuscas:async()=>{
       const g=S.geracao;
@@ -12578,19 +12638,21 @@
   document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible' && S.cod && Date.now() - (S.geradoEm || 0) > 45000) carregar('auto'); });
   window.addEventListener('offline',()=>{
     if(!S.cod)return;
+    mudarRede();
     S.offline=true;S.falhaRede='aparelho';
     if(S.carregado){sincronizarFaixa();if(!S.U)recuperarUnidadesSalvas(S.cod);}
     else render();
   });
   window.addEventListener('online',()=>{
     if(!S.cod)return;
-    if(S.offline){S.falhaRede='consulta';sincronizarFaixa();}
+    if(S.offline){
+      if(S.falhaRede==='retomando'&&S.carregando)return;
+      mudarRede();
+      S.falhaRede='retomando';
+      sincronizarFaixa();
+    }
     reporCapas(true);
-    const sessao=S.cod,pendente=S.carregando;
-    if(!pendente){carregar('auto');return;}
-    pendente.then(()=>{
-      if(sessao===S.cod&&navigator.onLine!==false&&S.offline&&!S.carregando)carregar('auto');
-    });
+    carregar('auto');
   });
 
   if('serviceWorker' in navigator && location.protocol === 'https:'){

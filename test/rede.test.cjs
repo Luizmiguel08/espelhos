@@ -68,7 +68,7 @@ function ambiente(opt={}) {
     if(rel==='app.js') js=js.replace("ACOES_X['p3-abrir']=abrir;", "window.pdfTeste={documento,dados};ACOES_X['p3-abrir']=abrir;")
       .replace("async function conversao(t,periodo){","window.testarConversao=(t,n)=>{estado=t;dias=n;return conversao(t,n)};async function conversao(t,periodo){")
       .replace("function qcResumo(a,p,c){","window.testarQC=qcResumo;function qcResumo(a,p,c){")
-      .replace(/\}\)\(\);\s*$/, 'window.qa={S,carregar,carregarUnidades,carregarBolso,detalhe,sair,render,salvarCapa,faixaOffline,plantasEnvio,projetoHtml,conferirEnvio,fluxoDe,valoresTabela,unidadeCorpoHtml};})();');
+      .replace(/\}\)\(\);\s*$/, 'window.qa={S,carregar,carregarUnidades,carregarBolso,detalhe,sair,render,salvarCapa,faixaOffline,plantasEnvio,projetoHtml,conferirEnvio,conferirMedidas,cpFluxo,fluxoDe,valoresTabela,valoresPers,erroDataPers,linhasDaTabela,unidadeCorpoHtml};})();');
     vm.runInContext(js,ctx,{filename:rel});
   }
   st.ctx=ctx;
@@ -183,8 +183,9 @@ test('reconexão durante uma resposta pendente repete a leitura após falha',asy
   const a=ambiente();await a.drenar();
   a.atrasar='corretor_resumo';
   const antes=a.chamadas.length, pendente=a.carregar('auto');
-  await a.evento('offline');await a.evento('online');
-  a.atrasar=null;
+  await a.evento('offline');
+  a.atrasar=null; // só a consulta anterior à queda deve ficar suspensa
+  await a.evento('online');
   a.liberar(resposta({},503));
   await pendente;await a.drenar();
   assert.equal(a.chamadas.slice(antes).filter(([fn])=>fn==='corretor_resumo').length,2);
@@ -316,4 +317,192 @@ test('Gestão separa baixa de venda e não carrega indicadores sem perfil de ges
     assert.match(alvo.innerHTML,/Residencial Teste/);assert.match(alvo.innerHTML,/<td>1<\/td><td>8<\/td>/);
     assert.ok(alvo.innerHTML.includes('<strong>'+n+'</strong>'));
   }
+});
+
+// Uma só leitura fica suspensa. Se a conexão mudar, a próxima pode responder
+// imediatamente, mesmo que o transporte anterior não tenha observado o cancelamento.
+function suspenderUmaLeitura(a, rpc) {
+  const original=a.ctx.fetch;
+  let liberar, chamadas=0;
+  a.ctx.fetch=async(url,opt)=>{
+    if(new URL(url).pathname.split('/').pop()===rpc && ++chamadas===1){
+      return new Promise(resolve=>{liberar=resolve;});
+    }
+    return original(url,opt);
+  };
+  return {
+    total:()=>chamadas,
+    responder:r=>{assert.equal(typeof liberar,'function','a primeira leitura precisa estar pendente');liberar(r);}
+  };
+}
+
+test('reconexão busca o preço novo sem esperar o resumo antigo e ignora o 200 atrasado',async()=>{
+  const a=ambiente();await a.drenar();
+  const antes=resumo('ALFA',209184);
+  const leitura=suspenderUmaLeitura(a,'corretor_resumo');
+  const pendente=a.carregar('auto');
+  assert.equal(leitura.total(),1);
+  await a.evento('offline');
+  a.preco=220000;
+  await a.evento('online');
+  const novas=leitura.total()-1, precoAntesDaRespostaAntiga=a.S.byId.get(P).preco;
+  leitura.responder(resposta(antes));
+  await pendente;await a.drenar();
+  assert.equal(novas,1,'a reconexão deve iniciar um resumo novo mesmo com o anterior pendente');
+  assert.equal(precoAntesDaRespostaAntiga,220000);
+  assert.equal(a.S.byId.get(P).preco,220000);
+  const salvo=JSON.parse(a.ls.getItem(cache)).r;
+  assert.equal(salvo.p[0][salvo.campos_p.indexOf('preco')],220000);
+  assert.match(a.nos['imv-res'].innerHTML,/220\.000/);
+  assert.equal(a.faixaOffline(),'');
+});
+
+test('reconexão substitui consulta de unidades pendente e ignora o 503 antigo',async()=>{
+  const a=ambiente();await a.drenar();
+  const leitura=suspenderUmaLeitura(a,'corretor_unidades');
+  const pendente=a.carregarUnidades(true);
+  assert.equal(leitura.total(),1);
+  await a.evento('offline');
+  await a.evento('online');
+  const novas=leitura.total()-1;
+  leitura.responder(resposta({},503));
+  await pendente;await a.drenar();
+  assert.equal(novas,1,'o novo índice deve ser pedido antes de terminar a leitura antiga');
+  assert.equal(a.S.Uerro,false);
+  assert.equal(a.S.U.get(P)[0].n,'101');
+  assert.equal(a.faixaOffline(),'');
+  assert.match(a.nos['imv-sub'].textContent,/ao vivo/i);
+});
+
+test('reconexão só indica ao vivo após confirmar o novo índice de unidades',async()=>{
+  const a=ambiente({largo:true});await a.drenar();
+  const leitura=suspenderUmaLeitura(a,'corretor_unidades');
+  await a.evento('offline');
+  await a.evento('online');
+  assert.equal(leitura.total(),1);
+  const subtitulo=a.nos['imv-sub'].textContent, lateral=a.nos['lat-vivo'].innerHTML;
+  const faixa=a.faixaOffline();
+  leitura.responder(resposta({u:{[P]:'202|2|32|2|209184||HIS2|0|1'},versao:'v2'}));
+  await a.drenar();
+  assert.doesNotMatch(subtitulo,/ao vivo/i);
+  assert.doesNotMatch(lateral,/>Ao vivo/i);
+  assert.match(subtitulo+' '+faixa,/última consulta|atualizando|consultando|sincronizando|conferindo|sem atualização/i);
+  assert.equal(a.S.U.get(P)[0].n,'202');
+  assert.equal(a.faixaOffline(),'');
+  assert.match(a.nos['imv-sub'].textContent,/ao vivo/i);
+  assert.match(a.nos['lat-vivo'].innerHTML,/>Ao vivo/i);
+});
+
+for(const destino of ['link','PDF']){
+  test('fluxo personalizado no '+destino+' exige revisão de uma data já vencida e aceita prazos relativos',async()=>{
+    const st=ambiente();await st.drenar();
+    const {p,det,a}=exemplo(), {dados,documento}=st.ctx.pdfTeste;
+    const o=dados(p,det,null,a[0]);
+    o.precos.push({k:'pers',label:'Fluxo personalizado'});
+    const emitir=quando=>{
+      o.personalizado={alvo:210000,linhas:[
+        {nome:'Ato',q:1,valor:10000,quando:'no fechamento'},
+        {nome:'Reforço',q:2,valor:100000,quando}
+      ]};
+      if(destino==='link'){
+        try{return {texto:st.valoresPers(o.personalizado).linhas[1].s};}
+        catch(e){if(!e.fluxo)throw e;return {erro:e.message};}
+      }
+      const {h,erro}=documento(o,{modo:'pers'});return {texto:h,erro};
+    };
+    for(const quando of ['na entrega das chaves','a partir de jan/2099','15/01/2099','2099-01']){
+      const r=emitir(quando);assert.ok(!r.erro,r.erro);assert.ok(r.texto.includes(quando),quando);
+    }
+    for(const quando of ['a partir de jan/2020','em jan/2020','01/02/2020','2020-01']){
+      const r=emitir(quando);assert.match(r.erro||'',/venc|data|prazo/i,quando);assert.ok(!r.texto,quando);
+    }
+  });
+}
+
+test('datas de calendário respeitam o dia, o mês sem dia e o ano bissexto',async()=>{
+  const s=ambiente();await s.drenar();
+  const hoje='2028-03-15';
+  for(const d of ['15/03/2028','03/2028','2028-03','em março de 2028','a partir do mês 3','na entrega das chaves','20 de março de 2028','a partir de abr/2028'])
+    assert.equal(s.erroDataPers(d,hoje),'',d);
+  for(const d of ['29/02/2028','14/03/2028','2028-03-14','em 14 de março de 2028','fev/2028','em 2028-02','a partir de 2028-03-14','a partir de janeiro de 2028','02/2028 a 12/2029'])
+    assert.match(s.erroDataPers(d,hoje),/Vencimento passado/,d);
+  for(const d of ['31/04/2028','29/02/2029','00/02/2028','2028-13'])
+    assert.match(s.erroDataPers(d,hoje),/inválida/,d);
+});
+test('editor mantém o dia da primeira mensal herdada da tabela',async()=>{
+  const st=ambiente();await st.drenar();
+  const {det,a,cols}=exemplo();cols[1].d='2032-01-12';
+  assert.equal(st.linhasDaTabela(det,a,'pp').ls[1].quando,'a partir de 12/01/2032');
+});
+
+test('Parque Náia separa plantas da galeria da proposta sem planta comprovada',async()=>{
+  const st=ambiente();await st.drenar();
+  const {det,a}=exemplo(),pl=st.ctx.FortalPlantas;
+  det.id=det.dados.id=P;det.info=pl.complementar(P,{plantas:[]},true);
+  a[0]='A-4';a[4]='T';a[5]=3;det.dados.grade.rotulos_colunas=['01','02','03','04'];
+  assert.equal(det.info.plantas.length,3);
+  assert.ok(det.info.plantas.every(x=>x.galeria&&x.ilustrativa));
+  assert.equal(st.plantasEnvio(det,null,a).length,0);
+  assert.equal(pl.complementar(P,{plantas:[]},false).plantas.length,0);
+});
+test('uma consulta de ficha anterior à perda da rede não sobrescreve a nova',async()=>{
+  const st=ambiente();await st.drenar();
+  const {det}=exemplo();
+  const leitura=suspenderUmaLeitura(st,'corretor_projeto');
+  const antiga=assert.rejects(st.detalhe(det.id,true),/leitura_superada/);
+  await st.evento('offline');await st.evento('online');
+  st.ctx.fetch=async()=>resposta(det);
+  const atual=await st.detalhe(det.id,true);
+  leitura.responder(resposta({...det,info:{}}));
+  await antiga;await st.drenar();
+  assert.equal(st.S.det.get(det.id).v,atual);
+});
+test('após a reconexão, erro no novo índice mantém a data da última consulta',async()=>{
+  const st=ambiente();await st.drenar();
+  const em=st.S.Uem;await st.evento('offline');st.estado='sem unidades';await st.evento('online');
+  assert.equal(st.S.Uem,em);assert.ok(st.S.Uerro);
+  assert.match(st.faixaOffline(),/Unidades consultadas em/);
+  assert.doesNotMatch(st.nos['imv-sub'].textContent,/ao vivo/);
+  st.estado=null;await st.carregar('auto');await st.drenar();
+  assert.equal(st.faixaOffline(),'');
+});
+
+test('a mesma revisão vale para proposta, link e comparativo, sem trocar a condição à vista',async()=>{
+  const st=ambiente();await st.drenar();
+  const {a,det,p,cols}=exemplo();
+  det.dados.precos_campos.push({k:'pv',label:'À vista'});a[7].pv=194700;
+  const {dados,documento}=st.ctx.pdfTeste, o=dados(p,det,null,'101');
+  for(const [data,valor,motivo] of [['2032-02-30',10000,/inválida/],['2020-01',10000,/vencimentos/],['2032-02',10000.03,/diverge/]]){
+    cols[1].d=data;a[7].fs[1]=valor;
+    const fx=st.fluxoDe(det,a,'pp');
+    assert.equal(fx.bloqueado,true);assert.equal(fx.linhas.length,0);assert.match(fx.aviso,motivo);
+    assert.throws(()=>st.valoresTabela(det,a,'pp'),motivo);
+    assert.match(documento(o,{modo:'pp'}).erro,motivo);
+    assert.match(st.cpFluxo(det,a,'pp').txt,motivo);
+    assert.match(st.cpFluxo(det,a,'pv').txt,/À vista · pagamento único/);
+    const vista=documento(o,{modo:'pv'}).h;
+    assert.match(vista,/6\.000,00 por m²/);assert.doesNotMatch(vista,/160\.000/);
+  }
+});
+test('área ausente ou alterada interrompe a proposta e a conferência de envio',async()=>{
+  const st=ambiente();await st.drenar();
+  const {a,det,p}=exemplo(), {dados,documento}=st.ctx.pdfTeste, o=dados(p,det,null,'101');
+  assert.doesNotThrow(()=>st.conferirMedidas(a,null,{a:32.5},'101'));
+  assert.throws(()=>st.conferirMedidas(a,null,{a:32.6},'101'),/mudou de metragem/);
+  const anterior=JSON.parse(JSON.stringify(a));
+  a[7].a+=.01;
+  assert.throws(()=>st.conferirMedidas(a,anterior,null,'101'),/mudou de metragem/);
+  for(const area of [0,-10,'invalida',Infinity]){
+    a[7].a=area;
+    assert.throws(()=>st.conferirMedidas(a,null,null,'101'),/metragem/);
+    assert.match(documento(o,{modo:'pp'}).erro,/metragem/);
+  }
+});
+test('a ficha exibe o preço por m² da modalidade ativa e o estado da tabela',async()=>{
+  const st=ambiente();await st.drenar();
+  const {a,det,p}=exemplo();
+  det.dados.precos_campos.push({k:'pv',label:'À vista'});a[7].pv=194700;
+  st.S.ui.tabModo[p.id]='pv';
+  const html=st.unidadeCorpoHtml(p,det,null,a);
+  assert.match(html,/Por m² · À vista/);assert.match(html,/6\.000,00/);assert.match(html,/Data da tabela a confirmar/);
 });
