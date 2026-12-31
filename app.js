@@ -11,7 +11,7 @@
   const ESP = (NO_AR || LOCAL) ? '/espelhos/' : 'https://luizmiguel08.github.io/espelhos/';
   const FN_FOTO = CFG.url + '/functions/v1/corretor-foto';
   let qcPdfCarregar=null;
-  const VERSAO = '3.5.1, de 30/12/2026';
+  const VERSAO = '3.5.2, de 30/12/2026';
   const K = {cod: 'espelhos-codigo', cor: 'espelhos-corretor', dono: 'espelhos-dono', cache: 'corretor-resumo-v2', tema: 'corretor-tema', filtro: 'corretor-filtro-v2'};
   const TZ = 'America/Sao_Paulo';
   const MQ_LARGO = matchMedia('(min-width: 1024px)');
@@ -1715,16 +1715,38 @@
   const fxNumerico = v => (typeof v === 'number' || (typeof v === 'string' && /^\d+(?:\.\d+)?$/.test(v.trim()))) && fxReal(+v);
   // A memória de conferência fica fora do fluxo utilizado no envio e na impressão.
   const fxConferenciaRevenda = new WeakMap();
+  function revisaoOne(det,a){
+    const ex=exDe(a);
+    return ex.fs==null && /^rev-/.test(det.id||det.dados.id||'') && ex.fs_revisao?.motivo==='soma' ? ex.fs_revisao : null;
+  }
   function fluxoDe(det, a, modo){
     const ex = exDe(a), tab = det.dados.tabela || {}, F = tab.fluxos, FI = det.info && det.info.fluxo;
     const base = FI && (FI.base || 'pp');
-    const k = modo || (ex.fs != null ? 'pp' : ex.fa != null ? 'pa' : base || chaveBase(det));
+    const retido = revisaoOne(det,a);
+    const k = modo || (ex.fs != null || retido ? 'pp' : ex.fa != null ? 'pa' : base || chaveBase(det));
     const f = k === 'pp' ? ex.fs : k === 'pa' ? ex.fa : null;
     const preco = precoU(a, k);
     let src = f != null ? 'T' : 'I', T;
     const rotulo = (precosCampos(det).find(x => x.k === k) || {}).label || ({pp:'Parcelado', pa:'Associativo', pv:'À vista'}[k] || k);
     const vetar = motivo => ({k, src, rotulo, preco, linhas: [], total: null, pos: 0, juros:false, bloqueado:true,
       aviso: 'Fluxo em revisão. ' + motivo + ' Confira a tabela antes de enviar as parcelas.'});
+    if(k==='pp' && retido){
+      // O original serve para conferência interna. Nunca é usado como cronograma ativo.
+      const r=retido, e=r.entrada, ok=e==null || (Number.isFinite(e) && e>0 && e<=preco);
+      if(!ok || !fxReal(preco) || preco<=0 || !Array.isArray(r.original) || !Number.isFinite(r.soma) || !Number.isFinite(r.restante) ||
+         r.preco!==preco || fxCent(preco-(e||0))!==r.restante || ex._promo || a[6]!=='disponivel')
+        return vetar('Reconfirme o preço e a composição desta revenda.');
+      const aviso='Parcelas sob consulta. Confirme a composição, os vencimentos e o saldo com a equipe de revendas da ONE.';
+      const erro={...vetar(''),soPreco:true,aviso};
+      const cols=F?.[r.original[0]]?.cols;
+      if(!Array.isArray(cols) || r.original.length!==cols.length+1)return vetar('Confira a composição da revenda.');
+      const parcelas=cols.map((c,i)=>({...c,n:c.n??1,v:r.original[i+1]})).filter(l=>l.v!=null && l.v!==0);
+      if(!parcelas.length || parcelas.some(l=>!Number.isSafeInteger(l.n)||l.n<=0||!Number.isFinite(l.v)||l.v<=0) ||
+          fxCent(parcelas.reduce((a,b)=>a+b.n*b.v,0))!==r.soma || fxCent(parcelas.filter(l=>l.t==='ato').reduce((a,b)=>a+b.v*b.n,0))!==(e||0))
+        return vetar('Confira o valor original da revenda.');
+      fxConferenciaRevenda.set(erro,{total:r.soma,diferenca:fxCent(r.soma-preco),parcelas,entrada:e,restante:r.restante});
+      return erro;
+    }
     if(src === 'T'){
       if(!Array.isArray(f) || !F || !Object.prototype.hasOwnProperty.call(F, f[0])) return vetar('Referência de fluxo ausente.');
       T = F[f[0]];
@@ -1830,6 +1852,7 @@
   }
   // A modalidade ativa é sempre explícita. Nunca usar a série de outra chave com o preço selecionado.
   function fxEstado(det,a,k,fx){
+    if(fx?.soPreco)return {r:'Só preço',nome:'Parcelas sob consulta',nota:fx.aviso,pendente:true};
     if(fx?.bloqueado) return {r:'Revisar',nome:'Revisar',nota:fx.aviso,pendente:true};
     if(!precoU(a,k)) return {r:'Sem preço',nome:'Sem preço',nota:'Solicite o preço vigente e as condições desta modalidade.',pendente:true};
     if(k==='pv') return {r:'À vista',nome:'À vista'};
@@ -1860,6 +1883,18 @@
     const pedido='Olá! Podem conferir o fluxo de revenda da unidade '+unidade+' do '+nome+'?\n\n'+
       'A tabela indica '+preco+'. As parcelas somam '+soma+', ficando '+diferenca+'.\n'+etapas.join('\n')+
       '\n\nPor favor, confirmem a disponibilidade, o preço vigente, a entrada, as parcelas já pagas, os vencimentos e o saldo devedor atualizado com a data de referência. Podem enviar o cronograma corrigido?';
+    if(fx.soPreco){
+      const par=(t,v)=>'<div class="ef-linha"><span>'+t+'</span><b class="num">'+esc(v)+'</b></div>';
+      const venc=conf.parcelas.some(l=>EspelhosEquipe.vencida(l,diaKey(Date.now())));
+      return '<section class="ef-un" aria-label="Conferência de revenda">'+
+        '<p class="nota">Conferência interna · O cliente recebe apenas o preço e o aviso de parcelas sob consulta.</p>'+
+        par('Preço anunciado',preco)+par('Entrada de referência (importada)',conf.entrada?BRL2(conf.entrada):'A confirmar')+
+        par(conf.entrada?'Restante a detalhar':'Total a distribuir',BRL2(conf.restante))+
+        '<p class="nota">O restante é a diferença aritmética. Financiamento, reforços e vencimentos dependem de confirmação.</p>'+
+        '<div class="fx-pedido"><button type="button" class="btn btn-peq" data-fx-correcao>Copiar pedido de correção</button>'+
+        '<details><summary>Conferir divergência na origem</summary><p>O fluxo original está bloqueado. '+(venc?'Há datas anteriores à consulta. ':'')+
+        'A soma fica '+esc(diferenca)+'.</p><p class="texto-2" data-fx-texto style="white-space:pre-line">'+esc(pedido)+'</p></details></div></section>';
+    }
     return '<section class="ef-un" aria-label="Conferência do fluxo de revenda">'+
       '<p class="aviso erro" role="alert">Fluxo de revenda em revisão. O envio destas parcelas está bloqueado.</p>'+
       [['Preço da tabela',preco],['Soma das parcelas',soma],['Diferença',diferenca]].map(([t,v])=>
@@ -2494,6 +2529,7 @@
       const label=op.length?op.length===1?'Escolha da planta':'Escolha entre '+op.length+' modelos':'Planta em conferência';
       return '<article class="ef-un"><div class="ef-top"><b>Unidade '+esc(n)+'</b><span>'+esc([dados[5],dados[1]?fmtM2(dados[1]):'',andarTxt(dados[3])].filter(Boolean).join(' · '))+'</span></div>'+
         '<div class="ef-fluxo"><span>'+esc(nome)+'</span><strong>'+esc(fmtV(v.total))+'</strong></div>'+
+        (v.base==='pp' && v.rotulo==='Revenda'?'<p class="nota">'+esc(v.nota)+'</p>':'')+
         '<details'+(pers?' open':'')+'><summary>Condições de pagamento</summary>'+v.linhas.map(l=>'<div class="ef-linha"><span>'+esc(l.t)+(l.s?'<small>'+esc(l.s)+'</small>':'')+'</span><b>'+esc(l.v)+'</b></div>').join('')+'</details>'+
         '<fieldset><legend>'+label+'</legend>'+(op.length&&!op.some(pl=>pl.exata)?'<p class="nota">Confira a imagem antes de enviar. As referências precisam da sua escolha.</p>':'')+op.map(pl=>'<label class="ef-op"><input type="radio" name="ef-'+j+'" value="'+esc(pl.key)+'" data-ef="'+esc(n)+'" '+(v.planta===pl.key?'checked':'')+'><img referrerpolicy="no-referrer" loading="lazy" src="'+esc(pl.src)+'" alt=""><span><b>'+esc(pl.t)+'</b><small>'+esc(pl.exata?'Compatível com a unidade':'Ilustrativa · confirme a posição e as medidas')+'</small></span></label>').join('')+
         (op.length?'<label class="ef-op"><input type="radio" name="ef-'+j+'" value="sem" data-ef="'+esc(n)+'" '+(v.planta==='sem'&&(st.escolhas.has(n)||escolhaRecente(st.id,n,op)==='sem')?'checked':'')+'>Enviar sem a imagem da planta</label>':'<p class="nota">Sem imagem compatível com os dados da unidade. A ficha indicará que a planta está em conferência.</p>')+'</fieldset></article>';
@@ -2519,8 +2555,8 @@
     const sel = daTabela ? new Set(S.ui.tabSel.get(id) || []) : new Set();
     const livres = (det.dados.unidades || []).filter(a => a[6] === 'disponivel'&&!gradeDivergente(det,a)).sort((x, y) => (precoU(x, chave) || 1e12) - (precoU(y, chave) || 1e12));
     if(!sel.size && livres[0]) sel.add(String(livres[0][0]));
-    const comPers = persDoProjeto(id).filter(n => livres.some(a => String(a[0]) === n));
-    const st = {id, sel, modo: S.ui.tabModo[id] || chave, formato: [...sel].some(n => persDe(id, n)) ? 'pers' : sel.size<=4 ? 'ficha' : 'selecao', detInicial:det,centralAtual:c,escolhas:new Map(),central: !!(c && c.pagina)};
+    const comPers = persDoProjeto(id).filter(n => livres.some(a => String(a[0]) === n && !revisaoOne(det,a)));
+    const st = {id, sel, modo: S.ui.tabModo[id] || chave, formato: [...sel].some(n => comPers.includes(n)) ? 'pers' : sel.size<=4 ? 'ficha' : 'selecao', detInicial:det,centralAtual:c,escolhas:new Map(),central: !!(c && c.pagina)};
     S.envio = st;
     st.unidades = new Map(livres.map(a=>[String(a[0]),[...a.slice(0,7),{...exDe(a)}]]));
     const listaU = livres.filter((a, i) => i < 80 || sel.has(String(a[0]))).sort((x, y) => sel.has(String(y[0])) - sel.has(String(x[0]))).map(a => {
@@ -2657,7 +2693,7 @@
         avisos = !!r.avisos;
       }
       const qtd = itens.length, nome1 = primeiroNome(cli);
-      const msg = 'Olá, ' + nome1 + ', tudo bem? ' + (formato === 'pers' ? 'Separei a ficha do ' + p.nome + ' com a condição de pagamento que montei para você: ' : formato === 'ficha' ? 'Separei a ficha do ' + p.nome + ' para você, com os detalhes das unidades e as condições de pagamento: '
+      const msg = 'Olá, ' + nome1 + ', tudo bem? ' + (formato === 'pers' ? 'Separei a ficha do ' + p.nome + ' com a condição de pagamento que montei para você: ' : formato === 'ficha' ? 'Separei a ficha do ' + p.nome + ' para você, com os detalhes e valores das unidades. '
         : st.cmp ? 'Separei ' + qtd + ' opções para você comparar lado a lado, com fotos e valores: ' : st.multi ? 'Separei ' + (qtd === 1 ? 'uma opção' : qtd + ' opções') + ' para você, com fotos e valores: ' : 'Separei ' + (qtd === 1 ? 'uma opção' : qtd + ' opções') + ' do ' + p.nome + ' para você, com fotos e valores: ') + url;
       S.envioPronto = {url, msg};
       const dlg = $('#folha-envio'); if(!dlg) return;
@@ -3651,6 +3687,7 @@
     const nota = corta([tab.regra_curta, corr].filter(Boolean).join(' ') || NOTA_VALOR, 400), rot = tab.nome ? nomeTabela(tab.nome) : '';
     const k = modo || chaveBase(det), tb = linhasDaTabela(det,a,k), fx=tb.fx;
     if(fx?.linhas?.some(l=>EspelhosEquipe.vencida(l,diaKey(Date.now()))))falhaFx('Fluxo com vencimento passado. Confirme a condição vigente antes de compartilhar.');
+    if(fx?.soPreco)return {base:'pp',rotulo:'Revenda',total:fx.preco,linhas:[{t:'Preço anunciado',v:BRL2(fx.preco),s:''}],nota:fx.aviso};
     if(fx && fx.bloqueado) falhaFx('Unidade ' + a[0] + '. ' + fx.aviso + ' Para enviar só o preço, escolha “Só as unidades”.');
     if(tb.fluxo) return {base:'tabela',rotulo:corta(fx.rotulo+(rot ? ' · '+rot : ''),90),total:tb.total,linhas:linhasDe(tb.ls),nota:corta([fx.aviso,nota].filter(Boolean).join(' '),400)};
     const v = precoU(a,k);
@@ -3682,6 +3719,7 @@
       const a = porN.get(String(n));
       if(!a || a[6]!=='disponivel') falhaFx('A unidade '+n+' não está mais livre. Atualize a seleção.');
       if(formato === 'pers'){
+        if(revisaoOne(det,a)) falhaFx('Unidade '+n+' com parcelas sob consulta. Escolha a ficha com o preço da tabela.');
         const pz = persAtual(det, a, persDe(pid, n)) || (fonte ? persDerivado(det, a, fonte) : null);
         if(pz) return {n, valores: valoresPers(pz)};
         pelaTabela.push(n);
@@ -3693,7 +3731,7 @@
 
   // ---------- na folha da unidade ----------
   function persResumoHtml(p, det, a){
-    if(a[6] !== 'disponivel') return '';
+    if(a[6] !== 'disponivel' || revisaoOne(det,a)) return '';
     const n = String(a[0]), pz = persAtual(det, a, persDe(p.id, n));
     if(!pz) return '<div class="pers-cta"><p><b>Fluxo personalizado</b><span>Monte a condição do cliente (ato, mensais, financiamento). Ela vai junto quando você tocar em Mandar.</span></p>' +
       '<button type="button" class="btn btn-peq" data-fe="abrir">' + ICO.lapis + 'Montar fluxo</button></div>';
@@ -8391,6 +8429,7 @@
       return {t, dir: q > 1 ? q + 'x de ' + v : v, sub: qd, saldo: ehFin(l), txt: t + ': ' + (q > 1 ? q + 'x de ' : '') + v + (qd ? ' (' + qd + ')' : '')};
     }
     function modos(det, a, pid, n){
+      if(revisaoOne(det,a)) return [['tabela','Preço anunciado · parcelas sob consulta']];
       const ops = [], fxs = fluxosTabela(det, a), ps = precosUn(det, a), soPv = ps.length === 1 && ps[0].k === 'pv';
       if(persAtual(det, a, persDe(pid, n))) ops.push(['pers', 'Fluxo personalizado']);
       fxs.forEach(f => ops.push(['tab:' + f.k, (f.src==='I'?'Simulação ':'Fluxo ') + minusc(f.rotulo)]));
@@ -8491,6 +8530,10 @@
         }
       }else if(s.modo === 'fluxo'){
         const c = calcFluxo(s.fx); m.nota='Simulação sujeita à aprovação da construtora.'+(c.ajuste?' Confirme o ajuste de '+fmtV(Math.abs(c.ajuste))+' por arredondamento.':''); m.fluxo = {titulo: c.direto ? 'Fluxo de pagamento, direto com a construtora' : 'Fluxo de pagamento', total: c.total, linhas: c.linhas};
+      }
+      if(revisaoOne(det,a)){
+        m.fluxo=null;
+        m.nota=fluxoDe(det,a,'pp').aviso;
       }
       if(!m.fluxo){
         const ps = precosUn(det, a);
@@ -12153,7 +12196,7 @@
       if(!precos.length) return null;
       const alternativas=plantasEnvio(det,c,a);
       const planta=alternativas.length===1?alternativas[0]:null;
-      const pl=planta, personalizado=persAtual(det,a,persDe(p.id,n));
+      const pl=planta, personalizado=revisaoOne(det,a)?null:persAtual(det,a,persDe(p.id,n));
       const excluir=new Set([original(pl?.src)]);
       for(const f of qcLista(det.fotos))if(f?.k==='planta')excluir.add(original(urlImg(f.u)));
       for(const f of qcLista(c?.plantas))if(f?.id)excluir.add(original(imgCentral(c,f.id)));
@@ -12171,6 +12214,7 @@
       }
       const {det,a}=o, fx=fluxoDe(det,a,k);
       if(fx?.linhas?.some(l=>EspelhosEquipe.vencida(l,diaKey(Date.now()))))return {erro:'Há vencimentos anteriores à consulta. Atualize o fluxo antes de imprimir.'};
+      if(fx?.soPreco)return {h:'<h3>Condições de pagamento</h3><p>'+esc(fx.aviso)+'</p>'};
       if(fx?.bloqueado) return {erro:fx.revisao||'Há divergência no fluxo. Confira a tabela ou selecione outra modalidade.'};
       if(k==='pv') return {h:'<h3>Pagamento à vista</h3><p>Parcela única de '+dinheiro(precoU(a,k))+'.</p>'};
       if(!fx?.linhas?.length || fx.aprox) return {h:'<h3>Condições de pagamento</h3><p>Somente o preço está disponível. Entrada, parcelas e prazos dependem de confirmação da incorporadora.</p>'};

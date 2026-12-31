@@ -68,7 +68,7 @@ function ambiente(opt={}) {
     if(rel==='app.js') js=js.replace("ACOES_X['p3-abrir']=abrir;", "window.pdfTeste={documento,dados};ACOES_X['p3-abrir']=abrir;")
       .replace("async function conversao(t,periodo){","window.testarConversao=(t,n)=>{estado=t;dias=n;return conversao(t,n)};async function conversao(t,periodo){")
       .replace("function qcResumo(a,p,c){","window.testarQC=qcResumo;function qcResumo(a,p,c){")
-      .replace(/\}\)\(\);\s*$/, 'window.qa={S,carregar,carregarUnidades,carregarBolso,detalhe,sair,render,salvarCapa,faixaOffline,plantasEnvio,projetoHtml,conferirEnvio,conferirMedidas,cpFluxo,fluxoDe,valoresTabela,valoresPers,erroDataPers,linhasDaTabela,unidadeCorpoHtml};})();');
+      .replace(/\}\)\(\);\s*$/, 'window.qa={S,carregar,carregarUnidades,carregarBolso,detalhe,sair,render,salvarCapa,faixaOffline,plantasEnvio,projetoHtml,conferirEnvio,conferirMedidas,cpFluxo,fluxoDe,valoresTabela,valoresDoEnvio,persGravar,valoresPers,erroDataPers,linhasDaTabela,unidadeCorpoHtml};})();');
     vm.runInContext(js,ctx,{filename:rel});
   }
   st.ctx=ctx;
@@ -505,4 +505,46 @@ test('a ficha exibe o preço por m² da modalidade ativa e o estado da tabela',a
   st.S.ui.tabModo[p.id]='pv';
   const html=st.unidadeCorpoHtml(p,det,null,a);
   assert.match(html,/Por m² · À vista/);assert.match(html,/6\.000,00/);assert.match(html,/Data da tabela a confirmar/);
+});
+
+test('revenda em conferência separa cálculo interno do preço enviado e impresso',async()=>{
+  const st=ambiente();await st.drenar();
+  const {a,det,p}=exemplo();
+  p.id=det.id=det.dados.id='rev-teste';
+  const ex=a[7];delete ex.fs;
+  ex.fs_revisao={motivo:'soma',original:['F',10000,2000,164000],preco:210000,soma:214000,entrada:10000,restante:200000};
+  const {dados,documento}=st.ctx.pdfTeste;
+  const fx=st.fluxoDe(det,a,'pp');
+  assert.ok(fx.bloqueado && fx.soPreco);
+  assert.equal(fx.total,null);assert.equal(fx.linhas.length,0);
+  assert.doesNotMatch(JSON.stringify(fx),/214000|164000|200000/);
+  const html=st.unidadeCorpoHtml(p,det,null,a);
+  assert.match(html,/Restante a detalhar/);assert.match(html,/200\.000,00/);
+  const v=st.valoresTabela(det,a,'pp');
+  assert.equal(v.total,210000);assert.equal(v.linhas.length,1);assert.match(v.nota,/Parcelas sob consulta/);
+  st.persGravar(p.id,a[0],{alvo:211000,linhas:[{nome:'Ato',q:1,valor:211000}]});
+  assert.throws(()=>st.valoresDoEnvio(det,p.id,[a[0]],'pers','pp'),/sob consulta/);
+  const o=dados(p,det,null,a[0]);
+  assert.ok(!o.personalizado && !o.precos.some(x=>x.k==='pers'));
+  const doc=documento(o,{modo:'pp'});
+  assert.ok(!doc.erro);assert.match(doc.h,/Parcelas sob consulta/);
+  for(const txt of [JSON.stringify(v),doc.h]){
+    assert.match(txt,/210\.000/);assert.doesNotMatch(txt,/214\.000|164\.000|200\.000|Conferência interna/);
+  }
+});
+test('revenda sem ato não inventa entrada, bloqueia cópia inconsistente e aceita fluxo novo',async()=>{
+  const st=ambiente();await st.drenar();
+  const {a,det,p}=exemplo();p.id=det.id=det.dados.id='rev-teste';
+  const ex=a[7];delete ex.fs;
+  ex.fs_revisao={motivo:'soma',original:['F',null,2000,160000],preco:210000,soma:200000,entrada:null,restante:210000};
+  const html=st.unidadeCorpoHtml(p,det,null,a);
+  assert.match(html,/Total a distribuir/);assert.match(html,/A confirmar/);
+  for(const [k,v] of [['preco',209999],['soma',200001],['restante',1],['entrada',1],['original',null]]){
+    const anterior=ex.fs_revisao[k];ex.fs_revisao[k]=v;
+    assert.throws(()=>st.valoresTabela(det,a,'pp'));
+    ex.fs_revisao[k]=anterior;
+  }
+  ex.fs=['F',10000,2000,160000];
+  assert.equal(st.fluxoDe(det,a,'pp').total,210000);
+  assert.ok(st.valoresTabela(det,a,'pp').linhas.length>1);
 });
