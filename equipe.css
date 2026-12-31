@@ -37,3 +37,14 @@ dialog.folha.e35-visita{width:min(1100px,100vw);max-width:100vw;background:var(-
 .e35-tabela thead th:first-child{left:0;z-index:2}
 .e35-tabela:focus-visible{outline:2px solid var(--ouro);outline-offset:2px}
 @media(max-width:540px){.e35-tabela :is(th,td){padding:10px 7px}.e35-tabela th:first-child{min-width:110px;max-width:38vw}.e35-tabela tbody th[scope=row]{max-width:38vw}}
+
+/* Vínculo e verificação no celular */
+.genio35 .g35-estado{display:inline-flex;align-items:center;gap:7px;font-size:.83rem;font-weight:640;line-height:1.4;color:var(--apoio2)}
+.genio35 .g35-estado:before{content:"";width:8px;height:8px;border-radius:50%;background:var(--ouro)}
+.genio35.g35-ok .g35-estado:before{background:var(--s-livre-l)}
+.genio35 .en-cod{display:block;width:fit-content;max-width:100%;margin-top:10px;user-select:all;-webkit-user-select:all;color:var(--texto);letter-spacing:.03em}
+.genio35 .g35-aviso{font-size:.94rem;margin:12px 0;color:var(--texto)}
+.genio35 .btn{min-height:44px;max-width:100%;text-align:center;white-space:normal}
+.genio35 .e35-barra{gap:8px}
+.genio35 summary{font-size:.89rem;line-height:1.55}
+@media(max-width:540px){.genio35 .e35-barra{display:grid;grid-template-columns:minmax(0,1fr)}.genio35 .e35-cab{gap:6px 12px}}

@@ -33,7 +33,7 @@ function ambiente(opt={}) {
   for(const id of ['app','lat-vivo','imv-sub','imv-res','imv-chips','imv-n','imv-aviso','cod','cod-ok','cod-erro','f-portao']) nos[id]=no(id);
   const doc={body:no('body'),head:no('head'),documentElement:no('html'), visibilityState:'visible',
     querySelector:s=>s[0]==='#'?nos[s.slice(1)]||null:null, querySelectorAll:()=>[], getElementById:id=>nos[id]||null,
-    addEventListener:nada,createElement:tag=>no(tag)};
+    addEventListener(k,fn){(eventos['doc:'+k]??=[]).push(fn);},createElement:tag=>no(tag)};
   const st={nos,ls,erros,fotos,chamadas,estado:opt.estado,preco:209184};
   const ctx={
     document:doc, navigator:{onLine:true,userAgent:'test'},location:new URL('http://localhost/espelhos/#/imoveis'),
@@ -68,12 +68,17 @@ function ambiente(opt={}) {
     if(rel==='app.js') js=js.replace("ACOES_X['p3-abrir']=abrir;", "window.pdfTeste={documento,dados};ACOES_X['p3-abrir']=abrir;")
       .replace("async function conversao(t,periodo){","window.testarConversao=(t,n)=>{estado=t;dias=n;return conversao(t,n)};async function conversao(t,periodo){")
       .replace("function qcResumo(a,p,c){","window.testarQC=qcResumo;function qcResumo(a,p,c){")
-      .replace(/\}\)\(\);\s*$/, 'window.qa={S,carregar,carregarUnidades,carregarBolso,detalhe,sair,render,salvarCapa,faixaOffline,plantasEnvio,projetoHtml,conferirEnvio,conferirMedidas,cpFluxo,fluxoDe,valoresTabela,valoresDoEnvio,persGravar,valoresPers,erroDataPers,linhasDaTabela,unidadeCorpoHtml};})();');
+      .replace(/\}\)\(\);\s*$/, 'window.qa={S,ACOES_X,genio35,carregar,carregarUnidades,carregarBolso,detalhe,sair,render,salvarCapa,faixaOffline,plantasEnvio,projetoHtml,conferirEnvio,conferirMedidas,cpFluxo,fluxoDe,valoresTabela,valoresDoEnvio,persGravar,valoresPers,erroDataPers,linhasDaTabela,unidadeCorpoHtml};})();');
     vm.runInContext(js,ctx,{filename:rel});
   }
   st.ctx=ctx;
   Object.assign(st,ctx.qa);
   st.evento=async k=>{ctx.navigator.onLine=k==='online';for(const fn of eventos[k]||[])fn();await st.drenar();};
+  st.visibilidade=async estado=>{
+    doc.visibilityState=estado;doc.hidden=estado==='hidden';
+    for(const fn of eventos['doc:visibilitychange']||[])fn();
+    await st.drenar();
+  };
   st.drenar=async()=>{
     for(let n=0;n<3;n++){
       await descanse();
@@ -547,4 +552,158 @@ test('revenda sem ato não inventa entrada, bloqueia cópia inconsistente e acei
   ex.fs=['F',10000,2000,160000];
   assert.equal(st.fluxoDe(det,a,'pp').total,210000);
   assert.ok(st.valoresTabela(det,a,'pp').linhas.length>1);
+});
+
+// A conversa com o WhatsApp é representada só pelas respostas simuladas do servidor.
+// Nenhum teste abre o link. O telefone e o código abaixo são fictícios.
+const telGenio='5511900000000', codGenio='A1B2C3', consultaGenio='-app-353';
+const acaoRetomar=/wa\.me\/5511900000000\?text=Retomar%20hoje|data-acao="en-gretomar"/;
+async function ambienteGenio(op={}){
+  const st=ambiente({ls:op.ls});await st.drenar();
+  st.ctx.location.hash='#/enviadas';
+  const box=st.nos['en-genio']={isConnected:true,innerHTML:'',querySelector:()=>null};
+  const agora=new Date().toISOString(), expira_em=new Date(Date.now()+15*60000).toISOString();
+  const srv={
+    resumo:op.falhaInicial||{ok:true,agora,confirmado_em:null,expira_em:null,whats:telGenio,...op.resumo},
+    criar:{ok:true,codigo:codGenio,expira_em},
+    status:{ok:true,agora,usado:false,expirado:false,movidos:0,confirmado_em:null,expira_em},
+    confirmar(){this.status={...this.status,usado:true,confirmado_em:agora};},
+    pedidos:[],gravouCodigo:false
+  };
+  for(const arm of [st.ls,st.ctx.sessionStorage]){
+    const gravar=arm.setItem;
+    arm.setItem=(k,v)=>{if((k+String(v)).includes(codGenio))srv.gravouCodigo=true;gravar(k,v);};
+  }
+  const fetchSimulado=st.ctx.fetch;
+  st.ctx.fetch=async(url,opt)=>{
+    const fn=new URL(url).pathname.split('/').pop();
+    if(fn!=='vinculo_status'&&fn!=='vinculo_criar')return fetchSimulado(url,opt);
+    const args=JSON.parse(opt.body);
+    srv.pedidos.push({fn,...args});
+    const r=fn==='vinculo_criar'?srv.criar:args.p_vinculo===consultaGenio?srv.resumo:srv.status;
+    return typeof r==='number'?resposta({},r):resposta(r);
+  };
+  const gerar=()=>st.ACOES_X['en-genio']({}), verificar=()=>st.ACOES_X['en-gverificar']({});
+  await st.genio35.abrir();await st.drenar();
+  return {st,srv,gerar,verificar,html:()=>box.innerHTML};
+}
+
+test('Gênio consulta o servidor, prepara o WhatsApp e só exibe o vínculo após a confirmação',async()=>{
+  const {st,srv,gerar,verificar,html}=await ambienteGenio();
+  assert.deepEqual(srv.pedidos.map(p=>p.p_vinculo),[consultaGenio]);
+  assert.match(html(),/data-acao="en-genio"/);
+  assert.equal(st.genio35.numero(),telGenio);
+  await gerar();
+  assert.match(html(),/wa\.me\/5511900000000\?text=ligar%20app%20A1B2C3/);
+  assert.match(html(),/data-acao="en-gverificar"/);
+  assert.equal(srv.gravouCodigo,false);
+  srv.confirmar();await verificar();await st.drenar();
+  assert.deepEqual(srv.pedidos.map(p=>p.p_vinculo||p.fn),[consultaGenio,'vinculo_criar',codGenio]);
+  assert.ok(srv.pedidos.every(p=>p.p_codigo==='ALFA'&&p.p_dono===st.ls.getItem('espelhos-dono')));
+  assert.match(html(),/confirmado/i);assert.match(html(),acaoRetomar);
+  assert.doesNotMatch(html(),/A1B2C3/);assert.equal(srv.gravouCodigo,false);
+  assert.equal(st.genio35.numero(),telGenio);
+});
+
+test('Gênio sem número oferece cópia do comando e não abre uma conversa genérica',async()=>{
+  const {st,gerar,html}=await ambienteGenio({resumo:{whats:null}});
+  await gerar();
+  assert.doesNotMatch(html(),/wa\.me|whatsapp:\/\//i);
+  assert.match(html(),/data-acao="en-gcopiar"/);
+  let copiado='';st.ctx.navigator.clipboard={writeText:async t=>{copiado=t;}};
+  await st.ACOES_X['en-gcopiar']({});
+  assert.equal(copiado,'ligar app '+codGenio);
+});
+
+test('Gênio ignora a marca de vínculo local quando o servidor não confirma',async()=>{
+  const ls=memoria();ls.setItem('espelhos-genio','1');
+  const {html}=await ambienteGenio({ls});
+  assert.match(html(),/data-acao="en-genio"/);
+  assert.match(html(),/Sem confirmação recente/);
+  assert.doesNotMatch(html(),/Vínculo registrado neste aparelho|Vínculo confirmado/i);
+  assert.doesNotMatch(html(),acaoRetomar);
+});
+
+test('Gênio refaz a consulta após HTTP 503 sem criar um código para quem já confirmou',async()=>{
+  const {st,srv,html}=await ambienteGenio({falhaInicial:503});
+  assert.doesNotMatch(html(),acaoRetomar);
+  assert.match(html(),/Tentar novamente/);
+  const agora=new Date().toISOString();
+  srv.resumo={ok:true,agora,confirmado_em:agora,expira_em:null,whats:telGenio};
+  await st.genio35.conferir();
+  assert.match(html(),/confirmado/i);assert.match(html(),acaoRetomar);
+  assert.deepEqual(srv.pedidos.map(p=>p.p_vinculo),[consultaGenio,consultaGenio]);
+});
+
+test('Gênio mantém o código durante falhas e rejeita confirmações malformadas',async()=>{
+  const {st,srv,gerar,html}=await ambienteGenio();
+  await gerar();const pendente=srv.status;
+  for(const r of [503,{...pendente,usado:'false'},{...pendente,usado:true,expirado:true,confirmado_em:pendente.agora},
+    {...pendente,usado:true,confirmado_em:null},{...pendente,ok:null,usado:true,confirmado_em:pendente.agora}]){
+    srv.status=r;await st.genio35.conferir();
+    assert.match(html(),/A1B2C3/);
+    assert.match(html(),/Não foi possível confirmar/);
+    assert.doesNotMatch(html(),acaoRetomar);
+  }
+  srv.status=pendente;srv.confirmar();await st.genio35.conferir();
+  assert.match(html(),acaoRetomar);
+  assert.equal(srv.pedidos.filter(p=>p.fn==='vinculo_criar').length,1);
+});
+
+test('Gênio descarta código vencido e permite gerar outro sem confirmar vínculo',async()=>{
+  const {st,srv,gerar,html}=await ambienteGenio();
+  await gerar();
+  srv.status={...srv.status,usado:false,expirado:true,expira_em:new Date(Date.now()-1000).toISOString()};
+  await st.genio35.conferir();
+  assert.match(html(),/venceu|expirou/i);
+  assert.doesNotMatch(html(),/A1B2C3/);assert.doesNotMatch(html(),acaoRetomar);
+  assert.match(html(),/data-acao="en-genio"/);
+});
+
+test('Gênio remove o código recusado pelo servidor mesmo se vier usado na resposta',async()=>{
+  const {st,srv,gerar,html}=await ambienteGenio();await gerar();
+  srv.confirmar();srv.status.ok=false;await st.genio35.conferir();
+  assert.match(html(),/Código indisponível/);
+  assert.doesNotMatch(html(),/A1B2C3/);assert.doesNotMatch(html(),acaoRetomar);
+});
+
+test('Gênio recupera a confirmação ao reabrir a aba sem armazenar nem emitir outro código',async()=>{
+  const a=await ambienteGenio();await a.gerar();
+  const b=await ambienteGenio({ls:a.st.ls,resumo:{expira_em:a.srv.criar.expira_em}});
+  assert.match(b.html(),/Já enviei/i);assert.doesNotMatch(b.html(),/A1B2C3/);
+  b.srv.resumo.confirmado_em=b.srv.resumo.agora;b.srv.resumo.expira_em=null;
+  await b.verificar();await b.st.drenar();
+  assert.deepEqual(b.srv.pedidos.map(p=>p.p_vinculo),[consultaGenio,consultaGenio]);
+  assert.match(b.html(),/confirmado/i);assert.match(b.html(),acaoRetomar);
+});
+
+test('Gênio evita gerar dois códigos se houver toques simultâneos',async()=>{
+  const {st,srv,gerar,html}=await ambienteGenio();
+  const espera=suspenderUmaLeitura(st,'vinculo_criar');
+  const p=gerar(),q=gerar();await descanse();
+  assert.equal(espera.total(),1);espera.responder(resposta(srv.criar));
+  await Promise.all([p,q]);assert.match(html(),/A1B2C3/);
+});
+
+for(const fn of ['vinculo_criar','vinculo_status']){
+  test('Gênio ignora resposta de '+fn+' após sair e entrar em outra sessão',async()=>{
+    const {st,srv,gerar}=await ambienteGenio();
+    if(fn==='vinculo_status'){await gerar();srv.confirmar();}
+    const espera=suspenderUmaLeitura(st,fn);
+    const anterior=fn==='vinculo_criar'?gerar():st.genio35.conferir();
+    await descanse();assert.equal(espera.total(),1);
+    st.ctx.location.hash='#/imoveis';st.sair('');await st.entrar('BETA');
+    espera.responder(resposta(fn==='vinculo_criar'?srv.criar:srv.status));
+    await anterior;await st.drenar();
+    assert.equal(st.S.cod,'BETA');assert.doesNotMatch(st.genio35.html(),/A1B2C3|Vínculo confirmado/);
+    assert.doesNotMatch(st.genio35.html(),acaoRetomar);assert.equal(st.genio35.numero(),'');
+  });
+}
+
+test('Gênio confere o código pendente ao voltar do WhatsApp',async()=>{
+  const {st,srv,gerar,html}=await ambienteGenio();
+  await gerar();await st.visibilidade('hidden');srv.confirmar();
+  await st.visibilidade('visible');
+  assert.match(html(),acaoRetomar);
+  assert.equal(srv.pedidos.filter(p=>p.p_vinculo===codGenio).length,1);
 });

@@ -204,8 +204,7 @@
     }
     acoes['f35-copiar']=el=>ctx.copiar(el.dataset.texto,'Copiado. Cole na conversa do Gênio.');
     function pintar(l){
-      const {itens,box,confirmado}=l;
-      const estado=confirmado&&Number.isFinite(Date.parse(confirmado))?'Última confirmação do Gênio em '+fmt(confirmado)+'.':'Sem confirmação recente do vínculo. Pergunte “Meu app está ligado?” ao Gênio.';
+      const {itens,box}=l;
       const contagem=[0,0,0,0];
       for(const it of itens)contagem[it.prioridade]++;
       const grupos=motivos.map((nome,i)=>
@@ -213,7 +212,7 @@
       const versao='data-rodada="'+l.rodada+'"';
       const qtd=itens.length,visiveis=Math.min(qtd,l.limite);
       box.innerHTML='<div class="e35-cab"><h2 class="t-2">Retomar hoje'+(qtd?' · '+qtd:'')+'</h2>'+btn('f35-atualizar','Atualizar')+'</div>'+
-       '<p class="nota">Consulta em '+fmt(l.em)+' · '+esc(estado)+'</p>'+
+       '<p class="nota">Consulta em '+fmt(l.em)+'</p>'+
        (qtd?'<div class="g33-flags" aria-label="Links por sinal de interesse">'+grupos+'</div>':'')+
        '<p class="nota">Links válidos acessados nos últimos 7 dias. Uma abertura pode ser um teste. Atualize a lista após 15 minutos. Nenhuma ação envia mensagem ao cliente.</p>'+
        (ultimo?'<div class="e35-cab" role="status"><span>'+esc(ultimo.msg)+'</span>'+btn('f35-desfazer','Desfazer',versao)+'</div>':'')+
@@ -245,7 +244,7 @@
         const r=await rpc('espelhos_retomar_35',{p_codigo:l.cod,p_dono:l.d});
         if(!visivel(l))return;
         l.itens=fila(r);
-        l.em=Date.parse(r.agora);l.confirmado=r.confirmado;l.ate=agora()+VALIDADE_RETORNO;l.ateServidor=l.em+VALIDADE_RETORNO;
+        l.em=Date.parse(r.agora);l.ate=agora()+VALIDADE_RETORNO;l.ateServidor=l.em+VALIDADE_RETORNO;
         if(!mesmaSessao(ultimo)||ultimo.ate<=agora()||ultimo.ateServidor<=l.em||l.itens.some(it=>it.k===ultimo.it.k))ultimo=null;
         pintar(l);
       }catch{

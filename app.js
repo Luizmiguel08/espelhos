@@ -11,7 +11,7 @@
   const ESP = (NO_AR || LOCAL) ? '/espelhos/' : 'https://luizmiguel08.github.io/espelhos/';
   const FN_FOTO = CFG.url + '/functions/v1/corretor-foto';
   let qcPdfCarregar=null;
-  const VERSAO = '3.5.2, de 30/12/2026';
+  const VERSAO = '3.5.3, de 31/12/2026';
   const K = {cod: 'espelhos-codigo', cor: 'espelhos-corretor', dono: 'espelhos-dono', cache: 'corretor-resumo-v2', tema: 'corretor-tema', filtro: 'corretor-filtro-v2'};
   const TZ = 'America/Sao_Paulo';
   const MQ_LARGO = matchMedia('(min-width: 1024px)');
@@ -744,7 +744,7 @@
     S.admin=false; adminP=null; LS.del(K.cache); LS.del(K_PROMO);
     DD.gravado.clear(); DD.sig.clear(); DD.fotosPedidas.clear();
     LS.del('espelhos-dados-idx');
-    EN.vit=[]; EN.carregando=null; EN.confirmado=null; AV.carregando=null;
+    EN.vit=[]; EN.carregando=null; genio35.limpar(); AV.carregando=null;
     if('caches' in window)caches.delete(DD_CACHE).catch(()=>{});
     S.offline=false; S.cacheEm=0; S.falhaRede=null; S.sincronizadoEm=0; S.Uerro=false; S.cod = null; LS.del(K.cod); S.carregado = false; S.msgPortao = msg || ''; S.U = null; S.B=null; S.Bem=0;
     S.det.clear(); S.sel.clear(); S.ui.tabSel.clear(); plantaRevista.clear(); S.envio=null; S.promoEm=0;
@@ -5281,16 +5281,13 @@
   // dos projetos acompanhados, busca salva que achou unidade, cliente que abriu o link), resumo das 8h, buscas salvas
   // ("Me avisa quando aparecer", a partir do filtro do Imóveis), resumo do dia e tudo o que foi mandado deste aparelho,
   // com a ligação ao Gênio. Mesmas funções do servidor e mesmas chaves do aparelho do app anterior.
-  const AV_K = {ep: 'espelhos-endpoint', av: 'espelhos-avisos', genio: 'espelhos-genio', cacheAntigo: 'espelhos-cache'};
+  const AV_K = {ep: 'espelhos-endpoint', av: 'espelhos-avisos', cacheAntigo: 'espelhos-cache'};
   const AV_MAX = 40;                         // buscas salvas por aparelho (o servidor responde limite_buscas)
-  // WhatsApp do Gênio: o build pode pôr em CFG.genio (como a chave do aviso); sem ele, o WhatsApp abre com a mensagem
-  // pronta e o corretor escolhe a conversa do Gênio
-  const avGenioWa = n => /^\d{10,15}$/.test(String(n || '')) ? String(n) : '';
   const AV_INFO = svg('<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 7.6v.01"/>', 2);
   const AV_CODIGO = 'Esse código não vale mais. Digite o código novo do time.';
   const AV = {reg: null, epAtivo: null, epPr: null, ep: null, st: null, buscas: null, buscasEm: 0, carregando: null, erroBuscas: false, resumo8: null,
     admin: false, excluir: null, msg: null, novo: null, marc: null, marcQ: '', memo: null, descBase: null};
-  const EN = {sel: [], fic: [], mer: [], vit: [], em: 0, carregando: null, erro: false, excluir: null, q: '', genio: null, vinc: null};
+  const EN = {sel: [], fic: [], mer: [], vit: [], em: 0, carregando: null, erro: false, excluir: null, q: ''};
   const RS = {cache: new Map(), f: 'tudo', dia: null};
   const avEsq = (...hs) => '<div class="esqueleto" aria-busy="true">' + hs.map(h => '<div class="brilho" style="height:' + h + 'px"></div>').join('') + '</div>';
   const avListaE = a => a.length <= 1 ? (a[0] || '') : a.slice(0, -1).join(', ') + ' e ' + a[a.length - 1];
@@ -5943,18 +5940,19 @@
   ROTAS.push([/^#\/enviadas$/, 'enviadas', () => enTela()]);
   function enTela(){
     EN.excluir = null;
-    pos.push(() => enCarregar());pos.push(equipe35.retomar);
+    pos.push(() => genio35.abrir());pos.push(() => enCarregar());pos.push(equipe35.retomar);
     return '<header class="pg-cab"><div><h1 class="t-1">Enviadas</h1><p class="sub">O que você mandou deste aparelho e quem abriu.</p></div>' +
       '<button type="button" class="btn btn-peq btn-pri" data-acao="vit-abrir">' + ICO.enviar + 'Mandar a vitrine</button></header>' +
+      '<div id="en-genio">'+genio35.html()+'</div>'+
       '<section class="e35-bloco" id="retomar35" aria-label="Retomar hoje"></section>'+
-      '<div id="en-push"></div><div id="en-genio">' + enGenioHtml() + '</div>' +
+      '<div id="en-push"></div>' +
       '<div class="busca-linha" id="en-busca"' + (enItens().length > 5 || EN.q ? '' : ' hidden') + '><label class="busca"><span class="sr">Buscar cliente ou projeto</span>' + ICO.lupa +
       '<input id="en-q" type="search" autocomplete="off" placeholder="Cliente ou projeto" value="' + esc(EN.q) + '" data-input="en-q"></label></div>' +
       '<p class="sub lista-n" id="en-n"></p><div id="en-lista">' + (EN.em ? '' : avEsq(130, 130, 130)) + '</div>';
   }
   function enCarregar(forcar){
     enAvisoPush();
-    if(EN.em){ enPintar(); if(!forcar && Date.now() - EN.em < 20000){ enConferirGenio().then(() => { if(avNaTela('#/enviadas')) enPintarGenio(); }); return Promise.resolve(); } }
+    if(EN.em){ enPintar(); if(!forcar && Date.now() - EN.em < 20000){ return Promise.resolve(); } }
     if(EN.carregando) return EN.carregando;
     const g=S.geracao;
     EN.carregando = (async () => {
@@ -5968,7 +5966,6 @@
         if(Array.isArray(vt)) EN.vit = vt;
         EN.sel = Array.isArray(s) ? s : []; if(Array.isArray(l)) EN.fic = l; if(Array.isArray(m)) EN.mer = m;
         EN.em = Date.now(); EN.erro = false;
-        if(EN.sel.concat(EN.fic).some(x => x && x.origem === 'genio')) LS.set(AV_K.genio, '1');
         // a página da central de cada ficha (a mesma regra do envio: ficha do projeto, senão ver.html)
         const pids = [...new Set(EN.fic.map(x => x && x.projeto).filter(id => id && !S.centralV.has(id)))];
         if(pids.length) await avAte(Promise.all(pids.map(id => fichaCentral(id))), 2500);
@@ -5979,8 +5976,6 @@
       }finally{ if(g===S.geracao)EN.carregando = null; }
       if(g!==S.geracao||!avNaTela('#/enviadas')) return;
       enPintar();
-      await enConferirGenio();
-      if(avNaTela('#/enviadas')) enPintarGenio();
     })();
     return EN.carregando;
   }
@@ -6131,68 +6126,12 @@
   ACOES_X['en-tentar'] = () => { EN.em = 0; const box = $('#en-lista'); if(box) box.innerHTML = avEsq(130, 130); enCarregar(true); };
   INPUTS_X['en-q'] = (el, ev, tipo) => { if(tipo !== 'input') return; EN.q = el.value; depois('en-q', 120, enPintar); };
 
-  // Gênio: o app gera um código, o corretor manda "ligar app CÓDIGO" no WhatsApp do Gênio e os links que ele mandar
-  // passam a aparecer aqui. Sem a função no servidor (404), o quadro fica escondido.
-  async function enConferirGenio(){
-    if(EN.genio !== null || !S.cod) return;
-    const g=S.geracao;
-    try{ await rpc('vinculo_status', {p_codigo: S.cod, p_dono: dono(), p_vinculo: '-'}); if(g===S.geracao)EN.genio = true; }
-    catch(e){ if(g===S.geracao&&e && e.status) EN.genio = e.status !== 404; }
-  }
-  function enPintarGenio(){ const box = $('#en-genio'); if(box) box.innerHTML = enGenioHtml(); }
-  function enGenioHtml(){
-    const v = EN.vinc;
-    if(v && v.codigo && !v.fim){
-      const txt = 'ligar app ' + v.codigo;
-      return '<section class="caixa en-genio" aria-labelledby="en-g-t"><h2 class="t-3" id="en-g-t">Ligar ao Gênio</h2><p class="texto-2">Mande esta mensagem para o Gênio no WhatsApp' +
-        (v.wa ? '' : ': o WhatsApp abre com ela pronta, é só escolher a conversa do Gênio') + '. O código vale 15 minutos.</p>' +
-        '<p class="en-cod">' + esc(txt) + '</p><div class="btn-linha"><a class="btn btn-pri" href="https://wa.me/' + (v.wa || '') + '?text=' + encodeURIComponent(txt) + '" target="_blank" rel="noopener">' + ICO.zap + 'WhatsApp</a>' +
-        '<button type="button" class="btn" data-acao="en-gcopiar">' + ICO.copiar + 'Copiar</button></div><p class="nota" role="status">Esperando o Gênio confirmar…</p></section>';
-    }
-    if(EN.genio !== true) return '';
-    if(LS.get(AV_K.genio) === '1') return '<div class="aviso av-aviso en-genio">' + ICO.ok + '<div><p>Vínculo registrado neste aparelho. Consulte o Gênio para confirmar. Links recebidos aparecem com a marca <span class="en-tag">Gênio</span>.</p>' +
-      '<button type="button" class="link-mais" data-acao="en-genio">Ligar de novo</button></div></div>';
-    return '<section class="caixa en-genio" aria-labelledby="en-g-t"><h2 class="t-3" id="en-g-t">Gênio no WhatsApp</h2><p class="texto-2">Os links que o Gênio manda no WhatsApp também podem aparecer aqui, com o aviso de quando o cliente abre.</p>' +
-      '<button type="button" class="btn" data-acao="en-genio">Ligar ao Gênio</button></section>';
-  }
-  ACOES_X['en-genio'] = async el => {
-    const g=S.geracao;
-    el.disabled = true;
-    try{
-      const ep = await avAte(avEndpoint(), 1600);
-      if(g!==S.geracao)return;
-      const r = await rpc('vinculo_criar', {p_codigo: S.cod, p_dono: dono(), p_endpoint: ep || null});
-      if(g!==S.geracao)return;
-      if(!r || !r.codigo) throw new Error('vinculo sem código');
-      EN.vinc = {codigo: String(r.codigo), ate: Date.now() + 15 * 60e3, n: 0, fim: false, wa: avGenioWa(CFG.genio) || avGenioWa(r.whats || r.wa || r.numero)};
-      enPintarGenio(); enEsperarGenio(EN.vinc);
-    }catch(e){
-      if(g!==S.geracao)return;
-      el.disabled = false;
-      if(codigoInvalido(e)){ sair(AV_CODIGO); return; }
-      if(e && e.status === 404){ EN.genio = false; enPintarGenio(); toast('A ligação com o Gênio ainda não está ativa.'); return; }
-      toast(/limite_vinculos/.test((e && e.body) || '') ? 'Muitos códigos na última hora. Tente daqui a pouco.' : 'Não consegui gerar o código agora. Confira a internet.');
-    }
-  };
-  async function enEsperarGenio(v){
-    while(EN.vinc === v && !v.fim && S.cod){
-      if(Date.now() > v.ate){ v.fim = true; EN.vinc = null; toast('O código venceu. Toque em Ligar ao Gênio para gerar outro.', 5000); if(avNaTela('#/enviadas')) enPintarGenio(); return; }
-      await new Promise(r => setTimeout(r, v.n++ < 20 ? 3000 : 8000));
-      if(EN.vinc !== v || !S.cod) return;
-      try{
-        const r = await rpc('vinculo_status', {p_codigo: S.cod, p_dono: dono(), p_vinculo: v.codigo});
-        if(EN.vinc!==v||!S.cod)return;
-        if(r && r.usado){
-          v.fim = true; EN.vinc = null; EN.em = 0; LS.set(AV_K.genio, '1');
-          const k = +r.movidos || 0;
-          toast('Pronto: o Gênio está ligado a este aparelho' + (k ? ' e ' + (k === 1 ? '1 link dele veio' : k + ' links dele vieram') + ' para cá.' : '.'), 5500);
-          if(avNaTela('#/enviadas')){ enPintarGenio(); enCarregar(true); equipe35.retomar(); }
-          return;
-        }
-      }catch(e){}
-    }
-  }
-  ACOES_X['en-gcopiar'] = () => { if(EN.vinc) copiar('ligar app ' + EN.vinc.codigo, 'Copiado. Cole na conversa com o Gênio.'); };
+  // O servidor informa a última confirmação deste aparelho. Não inferir pelos links recebidos.
+  const genio35=window.EspelhosGenio?.instalar({
+    S,dono,rpc,esc,copiar,acoes:ACOES_X,icone:ICO.zap,endpoint:()=>avAte(avEndpoint(),1600),
+    invalido:e=>{if(!codigoInvalido(e))return false;sair(AV_CODIGO);return true;},
+    atualizar:()=>{EN.em=0;if(avNaTela('#/enviadas')){enCarregar(true);equipe35.retomar();}}
+  })||{abrir(){},limpar(){},numero:()=>'',html:()=>'<p class="nota">Conexão com o Gênio indisponível. Recarregue a página.</p>'};
 
   // ---------- mensagens do service worker: aviso que chegou (atualizar) e toque no aviso (abrir) ----------
   function avAoAtualizar(){
@@ -6234,7 +6173,7 @@
     const manual = !msg;   // o código que deixou de valer (com mensagem) não desliga os avisos, como no app anterior
     if(manual){ LS.del(K.cache); LS.del(AV_K.cacheAntigo); }
     AV.buscas = null; AV.buscasEm = 0; AV.memo = null; AV.resumo8 = null; AV.excluir = null; AV.st = null;
-    EN.sel = []; EN.fic = []; EN.mer = []; EN.em = 0; EN.vinc = null; EN.genio = null; EN.q = ''; RS.cache.clear();
+    EN.sel = []; EN.fic = []; EN.mer = []; EN.em = 0; EN.q = ''; RS.cache.clear();
     const r = _avSair.apply(this, arguments);
     if(manual) avSairDoAparelho();
     return r;
@@ -12648,7 +12587,7 @@
 
   try{ matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { if((LS.get(K.tema) || 'escuro') === 'sistema') aplicarTema('sistema'); }); }catch(e){}
   const equipe35=window.EspelhosEquipe.instalar({
-    S,LS,esc,rpc,dono,copiar,genio:()=>avGenioWa(CFG.genio)||avGenioWa(EN.vinc?.wa),acoes:ACOES_X,toast,enOque,abrirFolha,corpoFolha,detalhe,mtMapa,precoU,areaU,BRL2,fmtM2,emConferencia,gradeDivergente,precosCampos,carregarPromo,AV,
+    S,LS,esc,rpc,dono,copiar,genio:genio35.numero,acoes:ACOES_X,toast,enOque,abrirFolha,corpoFolha,detalhe,mtMapa,precoU,areaU,BRL2,fmtM2,emConferencia,gradeDivergente,precosCampos,carregarPromo,AV,
     selecao:()=>cpItensEnvio(S.cp).map(x=>{
       const m=S.cpItens.find(t=>t.m.p.id===x.p&&t.m.n===x.n)?.m;
       return {...x,v:m?.v,k:m?.pr?.k,ar:m?.ar};
