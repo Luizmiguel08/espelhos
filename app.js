@@ -11,7 +11,7 @@
   const ESP = (NO_AR || LOCAL) ? '/espelhos/' : 'https://luizmiguel08.github.io/espelhos/';
   const FN_FOTO = CFG.url + '/functions/v1/corretor-foto';
   let qcPdfCarregar=null;
-  const VERSAO = '3.5.3, de 31/12/2026';
+  const VERSAO = '3.6.0, de 31/12/2026';
   const K = {cod: 'espelhos-codigo', cor: 'espelhos-corretor', dono: 'espelhos-dono', cache: 'corretor-resumo-v2', tema: 'corretor-tema', filtro: 'corretor-filtro-v2'};
   const TZ = 'America/Sao_Paulo';
   const MQ_LARGO = matchMedia('(min-width: 1024px)');
@@ -636,7 +636,7 @@
     const h = location.hash || '#/';
     if(h === '#/imoveis') return atualizarImoveis();
     if(h === '#/tabelas' || h === '#/posts') return atualizarLista(h.slice(2));
-    if(/^#\/(p|tabelas|posts)\//.test(h) || h === '#/perfil' || /^#\/comparar/.test(h) || /^#\/(avisos|enviadas|docs|mercado|escritorio|resumo|mais|gestao)/.test(h)) return;
+    if(/^#\/(p|tabelas|posts)\//.test(h) || h === '#/perfil' || /^#\/comparar/.test(h) || /^#\/(avisos|enviadas|docs|mercado|escritorio|resumo|mais|gestao|demanda)/.test(h)) return;
     const ae = document.activeElement; if(ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return;
     render();
   }
@@ -738,7 +738,7 @@
   }
   function sair(msg){
     limparFotos();
-    S.geracao++;S.confirmandoUnidades=false;equipe35.limpar();
+    S.geracao++;S.confirmandoUnidades=false;demanda36?.limpar();equipe35.limpar();
     S.carregando=S.Ucarregando=S.promoCarregando=S.Bcarregando=null;
     S.Uem=S.UcacheEm=0; S.promo=null; S.cp=null; S.cpItens=[];
     S.admin=false; adminP=null; LS.del(K.cache); LS.del(K_PROMO);
@@ -5944,6 +5944,7 @@
     return '<header class="pg-cab"><div><h1 class="t-1">Enviadas</h1><p class="sub">O que você mandou deste aparelho e quem abriu.</p></div>' +
       '<button type="button" class="btn btn-peq btn-pri" data-acao="vit-abrir">' + ICO.enviar + 'Mandar a vitrine</button></header>' +
       '<div id="en-genio">'+genio35.html()+'</div>'+
+      (demanda36?'<a class="btn btn-peq" href="#/demanda">'+IX.comparar+'Espelho da Demanda</a>':'')+
       '<section class="e35-bloco" id="retomar35" aria-label="Retomar hoje"></section>'+
       '<div id="en-push"></div>' +
       '<div class="busca-linha" id="en-busca"' + (enItens().length > 5 || EN.q ? '' : ' hidden') + '><label class="busca"><span class="sr">Buscar cliente ou projeto</span>' + ICO.lupa +
@@ -11857,7 +11858,7 @@
     MAIS_X.push({aba:'gestao',href:h,rotulo:'Gestão',desc:'Consultas, propostas, links e monitor da carteira',ico:svg('<path d="M3 4v16h18M7 15v-3m5 3V5m5 10V9"/>',1.8),lateral:true,quando:()=>S.admin===true&&!!S.cod});
     ROTAS.push([/^#\/gestao(?:\/pendencias)?$/,'gestao',()=>{
       pos.push(()=>carregar($('#g33')));
-      return '<header class="pg-cab"><div><h1 class="t-1">Gestão comercial</h1><p class="sub">Uso do Espelhos e pendências da carteira</p></div></header><section id="g33"></section>';
+      return '<header class="pg-cab"><div><h1 class="t-1">Gestão comercial</h1><p class="sub">Uso do Espelhos e pendências da carteira</p></div>'+(demanda36?'<a class="btn btn-peq" href="#/demanda">'+IX.comparar+'Espelho da Demanda</a>':'')+'</header><section id="g33"></section>';
     }]);
     window.addEventListener('hashchange',()=>{if(!rota()){estado=null;vez++;}});
     const antes=sair;sair=function(...a){estado=null;vez++;f3Ultimos.clear();return antes.apply(this,a);};
@@ -12121,7 +12122,8 @@
       if(emConferencia(det,a)||a[6] !== 'disponivel' || !precosCampos(det).some(x=>precoU(a,x.k)) || gradeDivergente(det,a)) return h;
       const botao = '<button class="btn p3-abrir" type="button" data-acao="p3-abrir" data-id="'+esc(p.id)+'" data-n="'+esc(a[0])+'">'+ICO.arquivo+'Proposta em PDF</button>';
       const k35=modoTabela(p,det);
-      return h.replace('<dl class="un-fatos">',m=>botao+equipe35.acesso(p,a[0],k35,precoU(a,k35))+m);
+      return h.replace('<dl class="un-fatos">',m=>botao+equipe35.acesso(p,a[0],k35,precoU(a,k35))+
+        (demanda36 && ['pp','pa'].some(k=>precoU(a,k)>0)?'<a class="btn btn-peq" href="#/demanda?p='+encodeURIComponent(p.id)+'&amp;u='+encodeURIComponent(a[0])+'">'+IX.comparar+'Registrar demanda</a>':'')+m);
     };
 
     const dinheiro = v => esc(BRL2(Math.round(v*100)/100));
@@ -12586,6 +12588,13 @@
   }
 
   try{ matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { if((LS.get(K.tema) || 'escuro') === 'sistema') aplicarTema('sistema'); }); }catch(e){}
+  const demanda36=window.EspelhosDemanda?.instalar({
+    S,rpc,dono,ehAdmin,detalhe,fluxoDe,gradeDivergente,emConferencia,precosCampos,carregarPromo,promoNoDet,precoU,areaU,copiar,genio:genio35.numero,diaKey,pos,BRL2
+  });
+  if(demanda36){
+    ROTAS.push([/^#\/demanda(?:\?.*)?$/,'demanda',()=>demanda36.tela()]);
+    MAIS_X.push({aba:'demanda',href:'#/demanda',rotulo:'Espelho da Demanda',desc:'Limites dos clientes e condições para negociar',ico:IX.comparar,lateral:true,celular:true});
+  }
   const equipe35=window.EspelhosEquipe.instalar({
     S,LS,esc,rpc,dono,copiar,genio:genio35.numero,acoes:ACOES_X,toast,enOque,abrirFolha,corpoFolha,detalhe,mtMapa,precoU,areaU,BRL2,fmtM2,emConferencia,gradeDivergente,precosCampos,carregarPromo,AV,
     selecao:()=>cpItensEnvio(S.cp).map(x=>{
