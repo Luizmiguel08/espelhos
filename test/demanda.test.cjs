@@ -97,7 +97,7 @@ test('o modo flexível usa somente o fluxo alocado e o resumo não inclui client
   assert.doesNotMatch(equipe,/crm-secreto|confidencial|Iniciais|A12B34CD|unidade 301/);
 });
 const drenar=()=>new Promise(resolve=>setImmediate(resolve));
-function ambiente({hash='#/demanda',perfis=[],admin=false}={}){
+function ambiente({hash='#/demanda',perfis=[],admin=false,comercial=false}={}){
   let dono='dono-de-teste',usuarioAdmin=admin;
   const chamadas=[],checagens=[],copias=[];
   const pos=[],p={id:base.projeto,nome:'Residencial'},S={byId:new Map([[p.id,p]]),P:[p],cod:'codigo',geracao:1,admin,det:new Map()};
@@ -109,6 +109,7 @@ function ambiente({hash='#/demanda',perfis=[],admin=false}={}){
   const eventos={},addEventListener=(k,f)=>{eventos[k]=f;};
   const script={document:{getElementById:()=>box,addEventListener},location:{hash},crypto,URLSearchParams,FormData:Dados,FortalDemanda:motor,addEventListener};
   vm.createContext(script);
+  if(comercial)vm.runInContext(fs.readFileSync(path.join(__dirname,'..','comercial.js'),'utf8'),script);
   vm.runInContext(fs.readFileSync(path.join(__dirname,'..','demanda.js'),'utf8'),script);
   const ctx={S,pos,dono:()=>dono,diaKey:()=>dia,copiar:v=>copias.push(v),
     ehAdmin:async forcar=>{checagens.push(forcar);S.admin=usuarioAdmin;return usuarioAdmin;},
@@ -219,4 +220,17 @@ test('retorno do WhatsApp consulta o CRM uma vez e só a resposta confirma o ví
   a.eventos.hashchange();
   assert.equal(a.box.innerHTML,'');
   assert.equal(a.box.onclick,null);
+});
+test('apenas a ficha confirmada oferece memória e proposta, sem acesso em gestão',async()=>{
+  const a=ambiente({admin:true,comercial:true});
+  a.executar=({p_acao})=>({ok:true,agora,perfis:p_acao==='memoria'?[perfil()]:[perfil(),rascunho],eventos:[]});
+  await a.iniciar();
+  assert.equal((a.box.innerHTML.match(/data-dm="cm-memoria"/g)||[]).length,1);
+  assert.equal((a.box.innerHTML.match(/data-dm="cm-criar"/g)||[]).length,1);
+  await a.clicar('cm-memoria',{i:0});
+  assert.match(a.box.innerHTML,/Registrar atendimento/);
+  assert.equal(a.chamadas.at(-1).fn,'espelhos_comercial_37');
+  await a.clicar('cm-voltar');
+  await a.clicar('gestao');
+  assert.doesNotMatch(a.box.innerHTML,/cm-memoria|cm-criar|cm-agenda/);
 });

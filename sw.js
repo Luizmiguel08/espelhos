@@ -1,10 +1,10 @@
 /* Service worker dos Espelhos de Vendas 3.0: abre sem internet, guarda as fotos das fichas e mostra os avisos de venda,
    reserva e buscas salvas. A casca é a do app do corretor; os avisos são os mesmos do app anterior. */
-const VERSAO = 'espelhos-casca-360a';
+const VERSAO = 'espelhos-casca-370a';
 const FOTOS = 'espelhos-fotos';
 const MAX_FOTOS = 250;
 const CASCA = [
-  './', 'index.html', 'app.css?v=350a', 'genio.js?v=353a', 'demanda-motor.js?v=360a', 'demanda.js?v=360a', 'demanda.css?v=360a', 'app.js?v=360a', 'guel.css?v=350a', 'guel.js?v=351a', 'equipe.css?v=353a', 'equipe.js?v=353a', 'acervo-fortal.js?v=350b', 'plantas-fortal.js?v=344a', 'manifest.webmanifest', 'fonts/mona-sans.woff2', 'fonts/big-shoulders-800.woff2', 'fonts/big-shoulders-900.woff2',
+  './', 'index.html', 'app.css?v=350a', 'genio.js?v=353a', 'demanda-motor.js?v=370a', 'comercial.js?v=370a', 'comercial.css?v=370a', 'demanda.js?v=370a', 'demanda.css?v=370a', 'app.js?v=370a', 'guel.css?v=350a', 'guel.js?v=351a', 'equipe.css?v=353a', 'equipe.js?v=353a', 'acervo-fortal.js?v=350b', 'plantas-fortal.js?v=344a', 'manifest.webmanifest', 'fonts/mona-sans.woff2', 'fonts/big-shoulders-800.woff2', 'fonts/big-shoulders-900.woff2',
   'img/logo-fortal.png', 'img/fortal-pregao-2027.webp', 'icons/icon-192.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png', 'icons/favicon-64.png'
 ];
 const ESCOPO = new URL('./', self.location).pathname;
@@ -35,7 +35,7 @@ self.addEventListener('fetch', ev => {
         .catch(() => caches.match('index.html', {ignoreSearch: true}).then(r => r || Response.error())));
       return;
     }
-    if(/^(acervo-fortal\.js|plantas-fortal\.js|(?:app|genio|guel|equipe|demanda|demanda-motor)\.(css|js)|manifest\.webmanifest|fonts\/|icons\/|img\/)/.test(rel)){
+    if(/^(acervo-fortal\.js|plantas-fortal\.js|(?:app|genio|guel|equipe|demanda|demanda-motor|comercial)\.(css|js)|manifest\.webmanifest|fonts\/|icons\/|img\/)/.test(rel)){
       ev.respondWith(caches.match(req).then(r => r || fetch(req).then(res => {
         if(res.ok){ const cp = res.clone(); caches.open(VERSAO).then(c => c.put(req, cp)); }
         return res;

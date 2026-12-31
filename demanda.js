@@ -158,7 +158,8 @@
       '<details><summary>Arquivar demanda</summary>'+nota('Esta demanda sairá das simulações e dos totais ativos. O vínculo do cliente no CRM permanece.')+
       botao('arquivar','Confirmar arquivamento','',at)+'</details></details>'+
       '<div class="dm-linha">'+(rascunho?botao('simular','Simular rascunho','',at)+botao('editar','Editar limites','btn-fino',at):
-        botao('revisar','Revisar limites','btn-fino',at))+'</div></article>';
+        (t.comercial?botao('cm-memoria','Memória do cliente','',at):'')+botao('revisar','Revisar limites','btn-fino',at))+'</div>'+
+      (t.comercial&&!rascunho?t.comercial.proposta(t,p,i):'')+'</article>';
   }
   const badge=(n,t)=>'<div><strong>'+n+'</strong><span>'+t+'</span></div>';
   function grupo(titulo,itens){
@@ -210,6 +211,7 @@
     const consulta=(t,acao,dados={})=>rpc('espelhos_demanda_36',{p_codigo:t.codigo,p_dono:t.dono,p_acao:acao,p_dados:dados},20000);
     const promoRecente=()=>!!S.promoEm&&Date.now()-S.promoEm<300000;
     const buscar=(t,seletor)=>t.box.querySelector(seletor);
+    const comercial=root.EspelhosComercial?.instalar({S,rpc,ativo,esc,data,diaKey,modos,motivos,perfilNome,botao,nota,aviso,reais,listar,mostrar,copiar});
     function limpar(){
       if(atual){
         atual.box.onclick=atual.box.onchange=atual.box.onsubmit=atual.box.oninput=null;
@@ -233,7 +235,7 @@
       const n=++t.ciclo;
       t.box.innerHTML='<p role="status">Consultando demandas…</p>';
       t.perfis=t.grupo=[];
-      t.editando=t.resultado=t.rascunho=t.requisicao=null;
+      t.editando=t.resultado=t.rascunho=t.requisicao=t.memoria=t.envioComercial=null;
       t.conferirVinculo=false;
       t.gestao=gestao;
       try{
@@ -256,7 +258,8 @@
       }catch{if(ativo(t,n))falha(t);}
     }
     function mostrar(t,foco){
-      t.rascunho=t.resultado=t.editando=t.requisicao=null;
+      t.rascunho=t.resultado=t.editando=t.requisicao=t.memoria=t.envioComercial=null;
+      t.comercial=!t.gestao&&t.perfis.some(confirmado)?comercial:null;
       const projetos=[...new Set(t.perfis.map(x=>x.projeto))].map(id=>({id,nome:S.byId.get(id)?.nome||id})).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
       if(!projetos.length){
         t.box.innerHTML=cab(t)+'<section class="dm-caixa dm-vazio"><h2 class="t-2">'+(t.gestao?'Sem clientes vinculados':'Quais unidades cabem no orçamento?')+
@@ -269,13 +272,15 @@
       if(!opcoes.includes(t.modo))t.modo=opcoes[0];
       t.nome=projetos.find(x=>x.id===t.projeto).nome;
       t.grupo=t.perfis.filter(p=>p.projeto===t.projeto&&p.modo===t.modo);
-      t.box.innerHTML=cab(t)+'<div class="dm-dupla dm-filtros"><label>Empreendimento<select name="filtro-projeto">'+projetos.map(p=>opcao(p.id,p.nome,t.projeto)).join('')+
+      t.box.innerHTML=cab(t)+(t.comercial?'<section id="cm-agenda" aria-label="Retornos da carteira"></section>':'')+
+        '<div class="dm-dupla dm-filtros"><label>Empreendimento<select name="filtro-projeto">'+projetos.map(p=>opcao(p.id,p.nome,t.projeto)).join('')+
         '</select></label><label>Tabela<select name="filtro-modo">'+opcoes.map(m=>opcao(m,modos[m],t.modo)).join('')+'</select></label></div>'+
         '<section id="dm-painel" class="dm-caixa"></section>'+
         (t.gestao?'':'<section class="dm-caixa"><h2 class="t-2">Memória dos clientes <span class="q">'+t.grupo.length+'</span></h2>'+
           t.grupo.map((p,i)=>ficha(p,i,t)).join('')+'</section>');
       if(foco)buscar(t,'[name="'+foco+'"]')?.focus();
       analisar(t);
+      if(t.comercial)comercial.retornos(t);
     }
     async function carregar(t,id,n){
       const [det]=await Promise.all([detalhe(id,true),carregarPromo()]);
@@ -444,6 +449,7 @@
     function mudar(t,el){
       if(!ativo(t)||t.ocupado)return;
       if(!autorizado(t))return;
+      if(t.memoria)return comercial?.mudar(t,el);
       if(el.name==='filtro-projeto'){t.projeto=el.value;mostrar(t,el.name);}
       if(el.name==='filtro-modo'){t.modo=el.value;mostrar(t,el.name);}
       if(el.name==='projeto')lerProjeto(t);
@@ -462,6 +468,7 @@
     async function clicar(t,b){
       if(!b||!ativo(t)||t.ocupado||!autorizado(t))return;
       const {dm,i,k}=b.dataset,p=t.grupo[+i];
+      if(dm.startsWith('cm-')&&t.comercial&&!t.gestao)return comercial.clicar(t,dm,i);
       if(dm==='pessoal')return listar(t);
       if(dm==='gestao'&&t.admin&&S.admin===true)return listar(t,true);
       if(dm==='atualizar')return listar(t,t.gestao);
@@ -525,7 +532,7 @@
       buscar(t,'[data-dm="plano"][aria-pressed="true"]')?.focus({preventScroll:true});
     }
     function tela(){
-      if(atual&&ativo(atual)&&(atual.editando||atual.ocupado))return null;
+      if(atual&&ativo(atual)&&(atual.editando||atual.ocupado||atual.memoria))return null;
       limpar();
       const hash=location.hash;
       pos.push(()=>{
@@ -536,7 +543,7 @@
         box.onclick=e=>clicar(t,e.target.closest('[data-dm]'));
         box.onchange=e=>mudar(t,e.target);
         box.oninput=e=>entrada(t,e.target);
-        box.onsubmit=e=>{e.preventDefault();return salvar(t,e.target);};
+        box.onsubmit=e=>{e.preventDefault();return e.target.id==='cm-form'?comercial?.salvar(t,e.target):salvar(t,e.target);};
         listar(t,false,true);
       });
       return '<section id="dm36" class="dm36"><p role="status">Consultando demandas…</p></section>';
