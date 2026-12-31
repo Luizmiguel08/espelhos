@@ -11,7 +11,7 @@
   const ESP = (NO_AR || LOCAL) ? '/espelhos/' : 'https://luizmiguel08.github.io/espelhos/';
   const FN_FOTO = CFG.url + '/functions/v1/corretor-foto';
   let qcPdfCarregar=null;
-  const VERSAO = '3.7.0, de 31/12/2026';
+  const VERSAO = '3.8.0, de 31/12/2026';
   const K = {cod: 'espelhos-codigo', cor: 'espelhos-corretor', dono: 'espelhos-dono', cache: 'corretor-resumo-v2', tema: 'corretor-tema', filtro: 'corretor-filtro-v2'};
   const TZ = 'America/Sao_Paulo';
   const MQ_LARGO = matchMedia('(min-width: 1024px)');
@@ -636,7 +636,7 @@
     const h = location.hash || '#/';
     if(h === '#/imoveis') return atualizarImoveis();
     if(h === '#/tabelas' || h === '#/posts') return atualizarLista(h.slice(2));
-    if(/^#\/(p|tabelas|posts)\//.test(h) || h === '#/perfil' || /^#\/comparar/.test(h) || /^#\/(avisos|enviadas|docs|mercado|escritorio|resumo|mais|gestao|demanda)/.test(h)) return;
+    if(/^#\/(p|tabelas|posts)\//.test(h) || h === '#/perfil' || /^#\/comparar/.test(h) || /^#\/(avisos|enviadas|docs|mercado|escritorio|resumo|mais|gestao|demanda|guel-demanda|inteligencia)/.test(h)) return;
     const ae = document.activeElement; if(ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return;
     render();
   }
@@ -738,7 +738,7 @@
   }
   function sair(msg){
     limparFotos();
-    S.geracao++;S.confirmandoUnidades=false;demanda36?.limpar();equipe35.limpar();
+    S.geracao++;S.confirmandoUnidades=false;demanda36?.limpar();voz37?.limpar();inteligencia37?.limpar();equipe35.limpar();
     S.carregando=S.Ucarregando=S.promoCarregando=S.Bcarregando=null;
     S.Uem=S.UcacheEm=0; S.promo=null; S.cp=null; S.cpItens=[];
     S.admin=false; adminP=null; LS.del(K.cache); LS.del(K_PROMO);
@@ -11858,7 +11858,7 @@
     MAIS_X.push({aba:'gestao',href:h,rotulo:'Gestão',desc:'Consultas, propostas, links e monitor da carteira',ico:svg('<path d="M3 4v16h18M7 15v-3m5 3V5m5 10V9"/>',1.8),lateral:true,quando:()=>S.admin===true&&!!S.cod});
     ROTAS.push([/^#\/gestao(?:\/pendencias)?$/,'gestao',()=>{
       pos.push(()=>carregar($('#g33')));
-      return '<header class="pg-cab"><div><h1 class="t-1">Gestão comercial</h1><p class="sub">Uso do Espelhos e pendências da carteira</p></div>'+(demanda36?'<a class="btn btn-peq" href="#/demanda">'+IX.comparar+'Espelho da Demanda</a>':'')+'</header><section id="g33"></section>';
+      return '<header class="pg-cab"><div><h1 class="t-1">Gestão comercial</h1><p class="sub">Uso do Espelhos e pendências da carteira</p></div>'+(inteligencia37?'<a class="btn btn-peq" href="#/inteligencia">'+IX.resumo+'Inteligência comercial</a>':'')+(demanda36?'<a class="btn btn-peq" href="#/demanda">'+IX.comparar+'Espelho da Demanda</a>':'')+'</header><section id="g33"></section>';
     }]);
     window.addEventListener('hashchange',()=>{if(!rota()){estado=null;vez++;}});
     const antes=sair;sair=function(...a){estado=null;vez++;f3Ultimos.clear();return antes.apply(this,a);};
@@ -12588,6 +12588,14 @@
   }
 
   try{ matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { if((LS.get(K.tema) || 'escuro') === 'sistema') aplicarTema('sistema'); }); }catch(e){}
+  const contextoComercial={S,rpc,dono,ehAdmin,pos,diaKey,BRL2,detalhe,fluxoDe,areaU,precoU,gradeDivergente,emConferencia,carregarPromo,promoNoDet,exDe,precosCampos,persAtual,persDe,erroPers,feAberto,iaRendimento,iaNumero,copiar};
+  const inteligencia37=window.EspelhosInteligencia?.instalar(contextoComercial);
+  const voz37=window.EspelhosVozGuel?.instalar(contextoComercial);
+  if(voz37)ROTAS.push([/^#\/guel-demanda(?:\?.*)?$/,'demanda',()=>voz37.tela()]);
+  if(inteligencia37){
+    ROTAS.push([/^#\/inteligencia$/,'inteligencia',()=>inteligencia37.tela()]);
+    MAIS_X.push({aba:'inteligencia',href:'#/inteligencia',rotulo:'Inteligência comercial',desc:'Abordagens, estoque e resultados da carteira',ico:IX.resumo,lateral:true,celular:true});
+  }
   const demanda36=window.EspelhosDemanda?.instalar({
     S,rpc,dono,ehAdmin,detalhe,fluxoDe,gradeDivergente,emConferencia,precosCampos,carregarPromo,promoNoDet,precoU,areaU,copiar,genio:genio35.numero,diaKey,pos,BRL2
   });

@@ -234,3 +234,20 @@ test('apenas a ficha confirmada oferece memória e proposta, sem acesso em gest�
   await a.clicar('gestao');
   assert.doesNotMatch(a.box.innerHTML,/cm-memoria|cm-criar|cm-agenda/);
 });
+test('atalho do estoque só compara uma confirmação devolvida para o próprio aparelho',async()=>{
+  const alvo=perfil({modo:'pa',apelido:'Selecionada'});
+  const hash='#/demanda?comparar='+alvo.ref;
+  const a=ambiente({hash,perfis:[perfil({id:'outra',ref:'99999999'}),alvo]});
+  await a.iniciar();
+  assert.match(a.box.innerHTML,/value="pa" selected/);
+  assert.match(a.alvos['#dm-painel'].innerHTML,/Em foco · Selecionada/);
+  assert.doesNotMatch(a.box.innerHTML,/Nova demanda<\/h2>/);
+  assert.equal(a.chamadas[0].p_dono,'dono-de-teste');
+  assert.equal(a.chamadas[0].p_acao,'listar');
+  for(const perfis of [[],[rascunho],[perfil({estado:'arquivada'})],[perfil({ref:'77777777'})]]){
+    const b=ambiente({hash,perfis});
+    await b.iniciar();
+    assert.match(b.box.innerHTML,/não encontrada na carteira/);
+    assert.doesNotMatch(b.box.innerHTML,/Memória dos clientes/);
+  }
+});

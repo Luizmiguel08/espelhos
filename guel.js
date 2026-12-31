@@ -305,5 +305,5 @@
   }
   const api = { iniciar, resumo, orcamento, opcoes, tipo, pendencia };
   if (typeof module === 'object' && module.exports) module.exports = api;
-  else root.FortalGuel = { iniciar, pendencia };
+  else root.FortalGuel = { iniciar, pendencia, resumo, orcamento };
 })(globalThis);

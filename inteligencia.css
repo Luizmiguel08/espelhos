@@ -1,0 +1,67 @@
+/* Inteligência comercial · cards e indicadores em claro ou escuro */
+#in37{container-type:inline-size;color:var(--texto);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#in37 .btn{min-height:44px;white-space:normal;text-decoration:none;text-align:center}
+.in-bloco{margin:18px 0;padding:clamp(14px,2vw,24px);border:1px solid var(--linha);background:var(--sup);border-radius:var(--r3)}
+.in-linha{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+.in-linha>*{min-width:0}
+.in-selo{display:block;margin-bottom:6px;color:var(--ouro);text-transform:uppercase;letter-spacing:.065em;font-size:.77rem;font-weight:680}
+.in-nota,.in-vazio{background:var(--sup2);border-radius:var(--r2);padding:12px 14px;font-size:.94rem}
+.in-nota{border-inline-start:3px solid var(--ouro)}
+.in-sub{font-size:.89rem;color:var(--apoio2);line-height:1.55;margin:7px 0}
+.in-base{flex:1 1 290px}
+.in-filtros{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:16px 0 8px}
+.in-filtros label{font-weight:620;font-size:.86rem;color:var(--apoio2);display:grid;gap:5px;min-width:0}
+.in-filtros select{width:100%;min-width:0;background:var(--fundo);border:1px solid var(--contorno);border-radius:var(--r1);min-height:46px;font-size:16px;font-weight:470;color:var(--texto);padding:7px}
+#in-resultados{margin-top:18px}
+.in-grupos{list-style:none;padding:0;margin:0}
+.in-grupos li{display:grid;grid-template-columns:minmax(160px,1.25fr) repeat(2,minmax(0,1fr));border-top:1px solid var(--linha);gap:18px;align-items:center;padding:16px 0}
+.in-identidade,.in-metrica{display:grid;gap:3px}
+.in-identidade span,.in-metrica span,.in-identidade small{font-size:.85rem;color:var(--apoio2)}
+.in-identidade span{color:var(--ouro);font-weight:640}
+.in-identidade strong{font-size:1.03rem;line-height:1.3}
+.in-metrica>div{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:2px 6px}
+.in-metrica b{font-size:1.32rem;line-height:1.28;font-weight:670;letter-spacing:-.02em}
+.in-avancos{--medida:var(--ouro)}
+.in-vendas{--medida:var(--s-livre-l)}
+.in-metrica meter{display:block;width:100%;height:11px;accent-color:var(--medida);background:none;border:none}
+.in-metrica meter::-webkit-meter-bar{background:var(--sup2);border:none}
+.in-metrica meter::-webkit-meter-optimum-value{background:var(--medida)}
+.in-metrica meter::-moz-meter-bar{background:var(--medida)}
+@container(max-width:670px){
+  .in-filtros{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .in-filtros label:last-child{grid-column:1/-1}
+  .in-grupos li{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:end}
+  .in-identidade{grid-column:1/-1}
+}
+@container(max-width:470px){
+  .in-filtros{grid-template-columns:minmax(0,1fr)}
+  .in-metrica>div{display:grid;gap:4px}
+  .in-base{flex-basis:100%}
+}
+.in-filtros.in-filtros-estoque{grid-template-columns:repeat(2,minmax(0,1fr))}
+.in-unidades li{grid-template-columns:minmax(0,1fr) minmax(0,1.5fr) minmax(0,.8fr)}
+.in-unidades p,.in-unidades .in-sub{margin:4px 0}
+.in-unidades .in-volta{display:block;color:var(--ouro);font-size:.91rem;font-weight:620}
+@container(max-width:670px){
+  .in-unidades li,.in-filtros.in-filtros-estoque{grid-template-columns:minmax(0,1fr)}
+  .in-unidades li{gap:7px}
+  .in-unidades .btn{justify-self:start}
+}
+#in37 :is([tabindex="-1"],input,select){scroll-margin-block:90px}
+#in-gestao h3{margin:22px 0 9px}
+.in-atalhos{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.in-contagens{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,143px),1fr));gap:9px;margin:0}
+.in-contagens>div{padding:13px;border-radius:var(--r2);background:var(--sup2);display:flex;flex-direction:column;justify-content:space-between;gap:6px}
+.in-contagens dt{font-size:.87rem;color:var(--apoio2)}
+.in-contagens dd{font-size:1.65rem;line-height:1.18;font-weight:670;color:var(--ouro);margin:0}
+#in-pergunta{display:flex;flex-wrap:wrap;align-items:end;gap:10px;margin-top:15px}
+#in-pergunta label{flex:1 1 230px;font-size:.89rem;font-weight:610;color:var(--apoio2);min-width:0}
+#in-pergunta input{display:block;width:100%;margin-top:6px;border:1px solid var(--contorno);background:var(--fundo);border-radius:var(--r1);padding:9px 11px;font-size:16px;font-weight:450;min-height:46px;color:var(--texto)}
+#in-resposta{margin-top:15px;max-height:52vh;overflow:auto}
+#in-resposta ol{padding-left:20px}
+#in-resposta li{padding-block:5px}
+@container(max-width:420px){
+  .in-contagens{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .in-contagens>div:nth-child(3):last-child{grid-column:1/-1}
+  #in-pergunta button{width:100%}
+}

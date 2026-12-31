@@ -171,11 +171,11 @@
   function parecer(c,t){
     const perfis=new Map(t.grupo.map(p=>[p.id,p])),porUnidade=new Map(c.planos.map(p=>[p.modo+'|'+p.unidade,p]));
     return '<section class="dm-parecer"><h3 class="t-3">Próximo passo por cliente</h3>'+
-      c.perfis.map(p=>{
+      [...c.perfis].sort((a,b)=>Number(b.id===t.foco)-Number(a.id===t.foco)).map(p=>{
         const f=perfis.get(p.id),plano=porUnidade.get(p.modo+'|'+p.unidade),alocado=p.estado==='alocado';
         const status=alocado?'Unidade '+esc(p.unidade)+' · '+reais(p.preco):p.estado==='espera'?'Em disputa':p.estado==='revisar'?'Revisar tabela':'Acima do limite';
         const motivo=alocado?planoNome(p.modo,t.desconto):p.motivo||'Confira as opções disponíveis.';
-        return '<article><div class="dm-cab"><strong>'+esc(f?perfilNome(f):'Demanda')+'</strong><span class="dm-tag '+(alocado?'dm-ok':'')+'">'+status+'</span></div>'+
+        return '<article><div class="dm-cab"><strong>'+(p.id===t.foco?'Em foco · ':'')+esc(f?perfilNome(f):'Demanda')+'</strong><span class="dm-tag '+(alocado?'dm-ok':'')+'">'+status+'</span></div>'+
           nota(esc(motivo)+(p.falta>0?' · Faltam '+reais(p.falta)+(p.mes?' em '+esc(quandoMes(p.mes)):''):'')+
           (p.opcoes?.length>1?' · '+new Set(p.opcoes.map(o=>o.unidade)).size+' opções de unidade':''))+
           (alocado&&plano?calendario(plano):'')+'</article>';
@@ -238,6 +238,7 @@
       t.editando=t.resultado=t.rascunho=t.requisicao=t.memoria=t.envioComercial=null;
       t.conferirVinculo=false;
       t.gestao=gestao;
+      t.foco=null;
       try{
         if(gestao){
           const ok=await ehAdmin(true);
@@ -253,7 +254,13 @@
         t.perfis=r.perfis.filter(p=>p&&p.id&&p.projeto&&Object.hasOwn(modos,p.modo)&&Array.isArray(p.unidades)&&(confirmado(p)||!gestao&&p.estado==='pendente'));
         t.vinculado=r.vinculado===true;
         t.whats=r.whats;
-        if(abrir&&S.byId.has(t.projeto))return editar(t,{projeto:t.projeto,unidades:t.unidade?[t.unidade]:[]});
+        if(abrir&&!gestao&&t.comparar!=null){
+          const p=/^[A-F0-9]{8}$/.test(t.comparar)&&t.perfis.find(x=>x.ref===t.comparar&&confirmado(x));
+          if(!p)return falha(t,'Demanda confirmada não encontrada na carteira deste aparelho.');
+          t.projeto=p.projeto;
+          t.modo=p.modo;
+          t.foco=p.id;
+        }else if(abrir&&S.byId.has(t.projeto))return editar(t,{projeto:t.projeto,unidades:t.unidade?[t.unidade]:[]});
         mostrar(t);
       }catch{if(ativo(t,n))falha(t);}
     }
@@ -539,7 +546,7 @@
         const box=document.getElementById('dm36');
         if(!box||!S.cod||location.hash!==hash)return;
         const qs=new URLSearchParams(hash.split('?')[1]||'');
-        const t=atual={box,hash,geracao:S.geracao,codigo:S.cod,dono:dono(),ciclo:0,grupo:[],projeto:qs.get('p'),unidade:qs.get('u'),desconto:2};
+        const t=atual={box,hash,geracao:S.geracao,codigo:S.cod,dono:dono(),ciclo:0,grupo:[],projeto:qs.get('p'),unidade:qs.get('u'),comparar:qs.get('comparar'),desconto:2};
         box.onclick=e=>clicar(t,e.target.closest('[data-dm]'));
         box.onchange=e=>mudar(t,e.target);
         box.oninput=e=>entrada(t,e.target);
